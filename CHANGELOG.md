@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.10 — One star ask, Colab rounds survive a sleeping laptop, fixed items retire (2026-12-01)
 
 - **One polite star ask, once.** ResearchForge is free, and GitHub stars are how other people find
   it, but nothing in the product ever said so. Now, after the first round that beats your
