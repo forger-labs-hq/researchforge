@@ -9,7 +9,7 @@
   "plugins": [
     {
       "name": "researchforge",
-      "source": "./src/researchforge/claude",
+      "source": "./plugins/researchforge",
       "description": "Kaggle Overnight and an evidence-first research loop: frozen baselines, isolated experiments, repeated validation. Needs the CLI: pip install researchforge.",
       "category": "data-science",
       "homepage": "https://www.researchforgehq.com"
