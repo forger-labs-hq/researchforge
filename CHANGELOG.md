@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **One polite star ask, once.** ResearchForge is free, and GitHub stars are how other people find
+  it, but nothing in the product ever said so. Now, after the first round that beats your
+  baseline:
+  - the CLI prints one line with the GitHub link (on stderr, so `execute-round`'s JSON stays
+    clean) and never again on that machine (`RESEARCHFORGE_NO_STAR_PROMPT=1` turns it off);
+  - the dashboard's Home shows a card that goes away for good once you star or click
+    **Not now**;
+  - the sidebar keeps a small "Star ResearchForge on GitHub" link.
+
+  Nothing is sent anywhere: the link only opens GitHub.
 - **Colab rounds survive a sleeping laptop, or say why they did not.** Before, a Colab round
   could fail with nothing useful on the Runs page. On Generalist Gaming Agent, R9 got an L4
   and started. Then the lid was closed on battery, nothing checked on the VM, and Colab shut it

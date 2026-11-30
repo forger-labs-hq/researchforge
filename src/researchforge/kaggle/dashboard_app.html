@@ -41,6 +41,9 @@ nav { padding: 8px; flex: 1; overflow-y: auto; }
 .nav.active { background: #1e2f4d; color: var(--accent); }
 .nav .count { font-size: 11px; color: var(--dim); }
 .foot { padding: 10px 12px; border-top: 1px solid var(--border); font-size: 11px; color: var(--dim); }
+.foot .star { display: inline-block; margin-bottom: 6px; color: var(--amber); }
+.star-card { border-color: #78350f; background: #1c1607; }
+.star-card .hd { padding: 10px 12px; }
 main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 header { display: flex; align-items: center; gap: 12px; padding: 10px 18px; border-bottom: 1px solid var(--border); background: #0c0f15; }
 header h1 { font-size: 15px; margin: 0; white-space: nowrap; }
@@ -155,7 +158,7 @@ pre.log { background: #0b0e14; border: 1px solid var(--border); border-radius: 6
       <label><input type="checkbox" id="show-copies"> Show backups &amp; worktree copies</label>
     </div>
     <nav id="nav"></nav>
-    <div class="foot" id="foot">Connecting…</div>
+    <div class="foot" id="foot"><a class="star" href="https://github.com/forger-labs-hq/researchforge" target="_blank" rel="noopener">⭐ Star ResearchForge on GitHub</a><br>Connecting…</div>
   </aside>
   <main>
     <header>
@@ -194,6 +197,13 @@ const S = {
    // drv: a driver picked but not saved yet, per project
 };
 function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+const REPO_URL = "https://github.com/forger-labs-hq/researchforge";
+const STAR_LINK = `<a class="star" href="${REPO_URL}" target="_blank" rel="noopener">⭐ Star ResearchForge on GitHub</a><br>`;
+// One-time thank-you card on Home after the first improvement; gone for good once starred or dismissed.
+function starCard(live) {
+  if (lsGet("rf.star") || !live.some(p => p.experiments.some(e => e.status === "improved"))) return "";
+  return `<div class="card star-card mb"><div class="hd"><div style="flex:1"><b>⭐ ResearchForge found an improvement for you.</b> <span class="sub">If it saved you time, a GitHub star helps other people find it. ResearchForge is free and open source.</span></div><a class="right" href="${REPO_URL}" target="_blank" rel="noopener" data-act="star"><button class="primary">Star on GitHub</button></a><button data-act="star">Not now</button></div></div>`;
+}
 function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
 
 // ── Routing: the view, project, node and search live in the URL hash, so a
@@ -350,7 +360,7 @@ function tick() {
   else live.innerHTML = `<span class="dot d-green pulse"></span><span style="color:var(--green)">Live</span><span class="dim">· ${age}s</span>`;
   document.querySelectorAll("[data-ts]").forEach(el => { el.textContent = ago(el.dataset.ts); });
   if (S.data) document.getElementById("foot").innerHTML =
-    `Data changed ${ago(S.data.generated_at)} (built in ${S.data.build_ms}ms)<br>${plural(S.data.totals.projects, "project")} · ${S.data.discovery.scan_roots.length} scan roots${(S.data.discovery.hidden_roots || []).length ? ` · ${S.data.discovery.hidden_roots.length} hidden` : ""}<br>Polling every ${POLL_MS / 1000}s`;
+    `${STAR_LINK}Data changed ${ago(S.data.generated_at)} (built in ${S.data.build_ms}ms)<br>${plural(S.data.totals.projects, "project")} · ${S.data.discovery.scan_roots.length} scan roots${(S.data.discovery.hidden_roots || []).length ? ` · ${S.data.discovery.hidden_roots.length} hidden` : ""}<br>Polling every ${POLL_MS / 1000}s`;
 }
 setInterval(tick, 1000);
 
@@ -932,6 +942,7 @@ function vHome() {
       (n => n ? `${n} failing` : "launchd monitors")(sum(p => p.scheduler && p.scheduler.state === "failing" && p.scheduler.targets_this_dir ? 1 : 0))],
   ];
   let h = `<div class="grid g4 mb">${tiles.map(([l, v, c, s]) => `<div class="card stat"><div class="v" style="color:${c}">${v}</div><div class="l">${l}</div><div class="dim" style="font-size:11px">${esc(s)}</div></div>`).join("")}</div>`;
+  h += starCard(live);
   const qs = questionsOf(ps).filter(x => match(x.p.name, x.q.question));
   const needs = qs.filter(x => !isOffer(x)), offers = qs.filter(isOffer);
   if (needs.length) {
@@ -1594,6 +1605,7 @@ document.addEventListener("toggle", e => {
 document.addEventListener("click", e => {
   const el = e.target.closest("[data-act]"); if (!el) return;
   const a = el.dataset.act, id = el.dataset.id, p = id && byId(id);
+  if (a === "star") { lsSet("rf.star", new Date().toISOString()); render(); return; }
   if (a === "nav") go({ view: el.dataset.view });
   else if (a === "node") { e.preventDefault(); go({ view: "dag", p: id, n: el.dataset.node }); }
   else if (a === "link") location.hash = el.dataset.href;

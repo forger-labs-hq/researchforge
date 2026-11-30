@@ -2218,6 +2218,8 @@ def run(
         best = summary.best_round
         if best is not None and best.full_result is not None:
             typer.echo(f"   Best metric: R{best.round_num} {best.full_result.metric_value:.4f}")
+        if summary.rounds_improved:
+            _star_prompt()
 
     except OvernightError as exc:
         typer.secho(f"❌ {exc}", fg=typer.colors.RED, err=True)
@@ -2269,6 +2271,15 @@ def _mark_hypothesis_tested_locked(
     from researchforge.kaggle.hypothesis_pool import mark_tested
 
     return mark_tested(artifacts_dir, proposal_data, round_num, outcome)
+
+
+def _star_prompt() -> None:
+    """Ask for a GitHub star once per machine, on stderr so JSON output stays clean."""
+    from researchforge.utils.star_prompt import star_prompt_once
+
+    line = star_prompt_once()
+    if line:
+        typer.secho(f"\n{line}", fg=typer.colors.YELLOW, err=True)
 
 
 def _round_outcome(improved: bool, error: str | None) -> str:
@@ -3476,6 +3487,8 @@ def execute_round(
         _round_outcome(bool(result_data["improved"]), str(result_data["error"] or "") or None),
     )
     typer.echo(json.dumps(result_data, indent=2))
+    if result_data["improved"] and not result_data["error"]:
+        _star_prompt()
 
     # Per-experiment push notification
     _notify_round_result(setup, result_data)
@@ -3776,6 +3789,8 @@ def run_parallel(
     typer.echo(json.dumps(summary, indent=2))
     if merge_note:
         typer.secho(merge_note, fg=typer.colors.GREEN)
+    if any(not r.get("error") for r in improved_this_batch):
+        _star_prompt()
 
     # Send one notification for the batch
     if results:

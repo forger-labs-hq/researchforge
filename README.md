@@ -283,6 +283,8 @@ Every competition and repository project on the machine, updating live.
 
 **Where are my keys stored?** Kaggle's in `~/.kaggle/`, the rest in `~/.config/researchforge/auto_run.env`, readable only by you. They're never asked for in a chat and never passed to an experiment unless you list them in the contract.
 
+**Will it ask me for anything?** Once. After the first round that beats your baseline, the CLI prints one line asking for a GitHub star, and the dashboard's Home shows a card you can dismiss. It never asks again. `RESEARCHFORGE_NO_STAR_PROMPT=1` turns the CLI line off. Nothing is sent anywhere: the star link just opens GitHub.
+
 <details>
 <summary><b>All slash commands</b> (Claude Code; the same names work with <code>@</code> in Cursor)</summary>
 
