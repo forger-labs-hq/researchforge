@@ -273,7 +273,7 @@ Every competition and repository project on the machine, updating live.
 
 **Do I need an API key?** No, if you use Claude Code or Cursor: your plan is the AI. A key (or a local Ollama model) is for the terminal-only path and for auto-run's `byok` option.
 
-**Does my computer have to stay on?** Yes, the machine running the loop does. With Kaggle GPU, Colab or a cloud GPU the experiments run there, but the loop that sends them runs on your machine. Use an always-on machine if you want your laptop free.
+**Does my computer have to stay on?** Yes, the machine running the loop does. With Kaggle GPU, Colab or a cloud GPU the experiments run there, but the loop that sends them runs on your machine and checks on them. While a round runs on Colab, ResearchForge keeps the machine from sleeping, but a closed lid on battery still sleeps it, and Colab then shuts the VM down, so keep it plugged in. Use an always-on machine if you want your laptop free.
 
 **Will it submit to Kaggle or push code without me?** No. Kaggle submissions need **Approve & submit**, and code leaves your machine only when you run `researchforge ship pr`. Unattended runs can't submit, approve a plan, delete a round or ship.
 

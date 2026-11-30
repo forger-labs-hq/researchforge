@@ -755,7 +755,8 @@ def agent_prompt(slug: str, rounds: int) -> str:
         "move on to the next idea.\n"
         "Nobody is watching, so never wait for a reply:\n"
         "- If you need a decision from the person, ask it with "
-        f'`researchforge kaggle ask {slug} "<question>" --options "<a>,<b>"` and add '
+        f'`researchforge kaggle ask {slug} "<question>" --options "<a>|<b>"` '
+        "(answers separated by `|`) and add "
         '`--blocks "<exact pool idea>"` for each idea that must wait for the answer; then '
         "carry on with ideas it does not block. Use `--hold` only when no round should run "
         "until they answer, and then stop.\n"

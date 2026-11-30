@@ -262,8 +262,13 @@ class PatchProposer:
 
     def _up_next_section(self) -> str:
         """The person's standing directions and queue, with the rule for its head."""
+        import contextlib
+
+        from researchforge.kaggle.fixes import retire_fixed
         from researchforge.kaggle.steering import FOLLOW_RULE, prompt_lines
 
+        with contextlib.suppress(Exception):  # never let it stop a round
+            retire_fixed(self.setup.artifacts_dir)  # fix items a round already fixed
         lines = prompt_lines(self.setup.artifacts_dir)
         if not lines:
             return "Nothing queued: follow the hypothesis pool.\n"

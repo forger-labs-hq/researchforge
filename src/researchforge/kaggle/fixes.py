@@ -13,7 +13,12 @@ submissions check (``submission.leaderboard_by_round``) and calls :func:`queue_f
   no longer happen (``FIX_CHECK: failed <why>`` otherwise). Only a passing check is
   offered for submission (``submission.steered_candidates``), first in the bell;
 - a fix that fails its check, or whose submission Kaggle fails again, is tried once
-  more; after :data:`MAX_ATTEMPTS` the person is asked in the bell instead.
+  more; after :data:`MAX_ATTEMPTS` the person is asked in the bell instead;
+- a round can fix a failure without following its item: it started before the item
+  was queued (the retry is queued only once the previous fix round's check is known,
+  and the loop runs rounds back to back). A later round that names the failed round
+  and prints a passing check counts as the fix (:func:`retire_fixed`): the item leaves
+  Up next and no retry is queued, instead of every round declining it as done.
 
 Nothing here submits: a fix round is offered like any other, and only the person's
 yes sends it.
@@ -30,6 +35,9 @@ from typing import Any
 MAX_ATTEMPTS = 2
 # Failures older than this are history, not work: the loop has long moved on from them.
 WINDOW_DAYS = 7
+# A round about a failure is waited on for this long before its fix is tried again
+# without it: one that never finished (it crashed) must not hold the retry for ever.
+RUNNING_HOURS = 12
 _TIMEOUT = re.compile(r"exceeded the allowed runtime|timed? ?out|time limit", re.I)
 _MEMORY = re.compile(r"out of memory|memory limit|\bOOM\b|exceeded the allowed memory", re.I)
 
@@ -102,6 +110,98 @@ def fixed_by(artifacts_dir: Path, round_num: int) -> dict[str, Any] | None:
     return None
 
 
+def _about(artifacts_dir: Path, round_num: int, target: int) -> bool:
+    """Whether a round worked on R``target``'s failure.
+
+    A round that followed a fix item is about that item's round. One that followed none
+    (it started before the item was queued) is about R``target`` when its proposal or
+    its FIX_CHECK evidence names it.
+    """
+    from researchforge.kaggle.workspace import read_json
+
+    fix = fixed_by(artifacts_dir, round_num)
+    if fix is not None:
+        return fix.get("round") == target
+    prop = read_json(artifacts_dir / f"proposal_round_{round_num}.json", {}) or {}
+    prop = prop if isinstance(prop, dict) else {}
+    said = [str(prop.get(k) or "") for k in ("title", "description", "rationale")]
+    said.append(str((fix_check(artifacts_dir, round_num) or {}).get("evidence") or ""))
+    return re.search(rf"\bR{target}\b", " ".join(said)) is not None
+
+
+def _rounds_after(artifacts_dir: Path, after: int) -> list[int]:
+    """Rounds numbered after ``after``: finished ones and ones still running."""
+    nums = {
+        int(m.group(1))
+        for f in artifacts_dir.glob("proposal_round_*.json")
+        if (m := re.fullmatch(r"proposal_round_(\d+)\.json", f.name))
+    }
+    db = artifacts_dir / "experiment_log.db"
+    if db.exists():
+        with sqlite3.connect(db) as conn:
+            nums |= {int(r[0]) for r in conn.execute("SELECT round_num FROM experiments")}
+    return sorted(n for n in nums if n > after)
+
+
+def later_fix(artifacts_dir: Path, target: int, after: int) -> tuple[int | None, bool]:
+    """(the first round after ``after`` whose passing FIX_CHECK fixed R``target``, or
+    None; whether a round after ``after`` about R``target`` is still running)."""
+    running = False
+    for num in _rounds_after(artifacts_dir, after):
+        if not _about(artifacts_dir, num, target):
+            continue
+        if not _finished(artifacts_dir, num):
+            started = artifacts_dir / f"proposal_round_{num}.json"
+            if started.is_file():
+                age = datetime.now() - datetime.fromtimestamp(started.stat().st_mtime)
+                running = running or age < timedelta(hours=RUNNING_HOURS)
+            continue
+        check = fix_check(artifacts_dir, num)
+        if check and check.get("passed"):
+            return num, running
+    return None, running
+
+
+def retire_fixed(artifacts_dir: Path) -> list[str]:
+    """Take fix items out of Up next once a later round fixed their round.
+
+    The round is counted as following the item, so it is offered as that fix (and the
+    item is not tried again). Returns a line for each item retired.
+    """
+    from researchforge.kaggle import steering
+
+    items = steering.load(artifacts_dir)
+    lines = []
+    for d in items:
+        if not d.fixes or not d.active or d.kind != "next" or d.fixes.get("asked"):
+            continue
+        target = d.fixes.get("round")
+        if not isinstance(target, int):
+            continue
+        after = max([target, int(d.fixes.get("after_round") or 0), *d.followed_by])
+        passed, _running = later_fix(artifacts_dir, target, after)
+        if passed is None:
+            continue
+        _followed(d, passed)
+        lines.append(f"R{target}'s fix item done: R{passed} passed its FIX_CHECK")
+    if lines:
+        steering._save(artifacts_dir, items)
+    return lines
+
+
+def _followed(d: Any, round_num: int) -> None:
+    """Count a round that fixed an item's failure as following it: the item is done."""
+    from researchforge.kaggle import steering
+
+    if round_num not in d.followed_by:
+        d.followed_by.append(round_num)
+    if d.status != "applied":
+        d.status, d.applied_at = "applied", steering._now()
+    d.replies.append(
+        {"at": steering._now(), "by": "agent", "text": f"R{round_num} fixed it: FIX_CHECK passed"}
+    )
+
+
 def unproven(artifacts_dir: Path, round_num: int) -> bool:
     """A fix round that has not shown its error is gone: never offered for submission."""
     if fixed_by(artifacts_dir, round_num) is None:
@@ -111,10 +211,12 @@ def unproven(artifacts_dir: Path, round_num: int) -> bool:
 
 
 def queue_fixes(artifacts_dir: Path) -> list[str]:
-    """Add fix items for new Kaggle failures and failed fixes. Returns a line for each."""
+    """Retire fix items a later round fixed, then add fix items for new Kaggle failures
+    and failed fixes. Returns a line for each."""
     from researchforge.kaggle import control, steering
     from researchforge.kaggle.submission import leaderboard_by_round
 
+    retired = retire_fixed(artifacts_dir)  # good news: the monitor log, not an alert
     lines: list[str] = []
     items = steering.load(artifacts_dir)
     handled = {
@@ -143,7 +245,8 @@ def queue_fixes(artifacts_dir: Path) -> list[str]:
             str(lb[newest].get("error") or ""),
             others=sorted(r for r in rounds if r != newest),
             before=before,
-            after_round=None,
+            # A fix round Kaggle failed: the next try starts after it (and is queued once).
+            after_round=newest if before else None,
         )
         handled.add(newest)
         lines.append(line)
@@ -158,11 +261,22 @@ def queue_fixes(artifacts_dir: Path) -> list[str]:
         check = fix_check(artifacts_dir, ran)
         if check and check.get("passed"):
             continue
+        target = int(d.fixes.get("round") or ran)
+        passed, running = later_fix(artifacts_dir, target, ran)
+        if passed is not None:  # a later round fixed it without following an item
+            items = steering.load(artifacts_dir)
+            _followed(steering._find(items, d.id), passed)
+            steering._save(artifacts_dir, items)
+            retired.append(f"R{target} fixed by R{passed}: its FIX_CHECK passed")
+            handled.add(ran)
+            continue
+        if running:
+            continue  # a later round is already fixing it: wait for its check
         why = (check or {}).get("evidence") or "it printed no FIX_CHECK line"
         lines.append(
             _queue(
                 artifacts_dir,
-                int(d.fixes.get("round") or ran),
+                target,
                 str(d.fixes.get("error") or ""),
                 others=[],
                 before={"id": d.id, **d.fixes},
@@ -173,7 +287,7 @@ def queue_fixes(artifacts_dir: Path) -> list[str]:
         handled.add(ran)
     if lines:
         control.notify(artifacts_dir, "alert", "🔧 " + " · ".join(lines)[:300])
-    return lines
+    return retired + lines
 
 
 def _queue(

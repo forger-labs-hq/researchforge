@@ -314,6 +314,21 @@ def _beats(metric: Any, best: float | None, direction: str) -> bool:
     return metric < best if direction.startswith("min") else metric > best
 
 
+def _readable_reason(text: Any) -> Any:
+    """A failure reason as a person reads it. Colab failures used to be stored as the
+    CLI's cut-off output ("Colab exit None: │ ╰──…"); show the cause instead."""
+    if not text:
+        return text
+    from researchforge.kaggle import colab
+
+    s = str(text)
+    if s.startswith("Colab exit None:"):
+        return "Colab: " + colab.reason(s.split(":", 1)[1])
+    if colab._FRAME.search(s) or "[colab] A new version" in s:
+        return colab.clean_output(s)
+    return s
+
+
 def _overnight_experiment(
     row: dict[str, Any],
     baseline: float | None,
@@ -370,7 +385,7 @@ def _overnight_experiment(
         "baseline": baseline,
         "branch": row.get("branch_tag") or "",
         "credit": row.get("source_credit") or "",
-        "reason": rejected
+        "reason": _readable_reason(rejected)
         or (
             "experiment_log marks this improved, but it did not beat an earlier round "
             "and no baseline metric was recorded in overnight_setup.json"

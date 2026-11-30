@@ -45,6 +45,8 @@ if cmd in ("new", "stop"):
     (vm / "rf_data").mkdir(parents=True, exist_ok=True); sys.exit(0)
 if cmd == "upload":
     src = pathlib.Path(args[-2]).read_text()
+    if not args[-1].endswith(".py"):  # a data file (the round's credentials): as is
+        here(args[-1]).write_text(src); sys.exit(0)
     code = re.search(r"^CODE = (.*)$", src, re.M).group(1)
     here(args[-1]).write_text("import os\\nos.chdir(%r)\\nexec(%s, {'__name__': '__main__'})\\n"
                               % (str(vm / "rf_data"), code))
@@ -184,10 +186,12 @@ class TestRounds:
         calls = [
             c
             for c in Path(str(state) + ".argv").read_text().splitlines()
-            if c.split()[0] not in ("whoami", "usage")  # the readiness check
+            if c.split()[0] not in ("whoami", "usage", "sessions")  # readiness, running VMs
         ]
         assert calls[0].startswith("new ") and "--gpu L4" in calls[0]
-        assert any(c.startswith("exec ") and "--env KAGGLE_USERNAME=me" in c for c in calls)
+        # Credentials go up as a file, never on an exec line the Colab CLI keeps in history.
+        assert any(c.startswith("upload ") and c.endswith(colab.REMOTE_ENV) for c in calls)
+        assert not any("--env" in c for c in calls)
         assert calls[-1].startswith("stop ")
         kept = Path(res.outputs["submission_file"])
         assert kept.read_text() == "id,y\n1,0\n" and kept.is_relative_to(d / "round_outputs")

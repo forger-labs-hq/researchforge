@@ -1,5 +1,39 @@
 # Changelog
 
+## Unreleased
+
+- **Colab rounds survive a sleeping laptop, or say why they did not.** Before, a Colab round
+  could fail with nothing useful on the Runs page. On Generalist Gaming Agent, R9 got an L4
+  and started. Then the lid was closed on battery, nothing checked on the VM, and Colab shut it
+  down within half an hour. The next morning the round was logged as 12 hours with a cut-off
+  CLI message. Now:
+  - the machine is kept awake while a round runs on Colab (`caffeinate`);
+  - a round starting on battery sends a phone alert to plug the machine in or keep the lid
+    open;
+  - a VM Colab has shut down ends the round at the next check (it used to wait for 15
+    failed checks), and the reason names the hours this machine slept when that is why.
+- **Colab failures read as causes.** The Runs page and the round's error no longer show
+  the CLI's update notice and error frame ("Colab exit None: │ ╰──"). They show, for example:
+  - "Colab has no H100 free right now";
+  - "Colab refused another VM … Running on this account now: rfb-spooky4 (L4)", which names
+    the VMs already running so you can stop the one you no longer need;
+  - "the Colab VM no longer exists".
+
+  Old rounds show the same wording.
+- **The Kaggle token stays out of the Colab CLI's history.** It went to the VM as
+  `colab exec --env`, which the CLI saves in plain text in
+  `~/.config/colab-cli/history/*.jsonl`. It now goes up as a file that the VM reads and
+  deletes.
+- **A fix item leaves Up next once a later round has fixed it.** The loop runs rounds back
+  to back, so a round can fix a failed submission before its fix item reaches the queue. A
+  later round counts as the fix when it names the failed round (Rn) and prints a passing
+  `FIX_CHECK`: the item is marked done, the round is offered as that fix, and no retry is
+  queued. Before, every following round declined the item as already done. A fix round
+  Kaggle fails again is retried only once.
+- **`kaggle ask --options` separates answers with `|`.** The agent's docs now say so, and
+  the command prints the answers it parsed. "Sessions freed, retry the L4 round" had become
+  two buttons.
+
 ## 0.4.9 — Needs you vs Submit?, skip notebooks below our LB, Kaggle's refusal reasons, plugins (2026-11-26)
 
 - **Plugins.** Installed packages can now extend ResearchForge through the

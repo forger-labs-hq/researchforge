@@ -206,6 +206,16 @@ class BenchmarkRunner:
                 duration_seconds=0.0,
                 error_message=f"Colab is not ready ({detail}); nothing ran. Fix: {fix}",
             )
+        if colab.on_battery():
+            from researchforge.kaggle import control
+
+            control.notify(
+                self.setup.artifacts_dir,
+                "alert",
+                "☁️ A round is starting on Colab and this Mac is on battery: closing the lid "
+                "will sleep it, nothing will check on the VM, and Colab shuts it down. Plug "
+                "it in, or keep the lid open, until the round ends.",
+            )
         start = time.monotonic()
         with tempfile.TemporaryDirectory() as tmpdir:
             script = self._write_patched_script(patch_code, Path(tmpdir))
@@ -220,7 +230,11 @@ class BenchmarkRunner:
         duration = time.monotonic() - start
         metric = self._parse_metric(result) if result["ok"] else None
         if metric is None:
-            err = (result.get("stderr_text") or "").strip()[-300:]
+            err = (result.get("stderr_text") or "").strip()
+            # A failed script's log matters at its end; ResearchForge's own reasons
+            # (no VM, VM shut down, lost contact) lead with the cause.
+            code = result.get("exit_code")
+            err = err[-300:] if code is not None else err[:400]
             return BenchmarkResult(
                 passed=False,
                 metric_value=0.0,
@@ -229,7 +243,7 @@ class BenchmarkRunner:
                 error_message=(
                     (UNSCORED_REASON if kept else "Could not parse metric from the Colab output")
                     if result["ok"]
-                    else f"Colab exit {result.get('exit_code')}: {err}"
+                    else (f"Colab exit {code}: {err}" if code is not None else f"Colab: {err}")
                 ),
                 outputs={"submission_file": kept} if kept and result["ok"] else None,
             )

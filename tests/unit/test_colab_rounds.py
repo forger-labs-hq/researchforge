@@ -34,15 +34,27 @@ def _overnight(root: Path, gpu: str = "colab_gpu", **extra: Any) -> Path:
 class FakeColab:
     """Google's Colab CLI, scripted: what each poll answers, and what was asked."""
 
-    def __init__(self, polls: list[dict[str, Any] | None], log: str = "", sub: str = "") -> None:
-        self.polls, self.log, self.sub = list(polls), log, sub
+    def __init__(
+        self,
+        polls: list[dict[str, Any] | str | None],
+        log: str = "",
+        sub: str = "",
+        sessions: str = "",
+    ) -> None:
+        self.polls, self.log, self.sub, self.sessions = list(polls), log, sub, sessions
         self.calls: list[list[str]] = []
         self.env: list[str] = []
+        self.uploaded: dict[str, str] = {}
 
     def __call__(self, args: list[str], timeout: float) -> tuple[int | None, str, str]:
         self.calls.append(args)
         cmd = args[0]
-        if cmd in ("new", "upload", "stop"):
+        if cmd == "sessions":
+            return 0, self.sessions, ""
+        if cmd == "upload":
+            self.uploaded[args[-1]] = Path(args[-2]).read_text()
+            return 0, "", ""
+        if cmd in ("new", "stop"):
             return 0, "", ""
         if cmd == "download":
             remote, local = args[-2], Path(args[-1])
@@ -57,6 +69,8 @@ class FakeColab:
             answer = self.polls.pop(0) if len(self.polls) > 1 else self.polls[0]
             if answer is None:  # the connection dropped on this check
                 return 1, "", "RuntimeError: Connection was lost."
+            if answer == "gone":  # Colab shut the VM down
+                return 1, "", "[colab] Session 'rf-x' not found.\n"
             return 0, "RF_POLL " + json.dumps(answer) + "\n", ""
         if "RF_SUB" in code:
             return 0, "RF_SUB " + json.dumps(self.sub) + "\n", ""
@@ -80,6 +94,7 @@ def fake(monkeypatch: pytest.MonkeyPatch):
         f = FakeColab(*args, **kwargs)
         monkeypatch.setattr(colab, "_cli", f)
         monkeypatch.setattr(colab, "kaggle_env", lambda: {"KAGGLE_API_TOKEN": "test-token"})
+        monkeypatch.setattr(colab, "keep_awake", lambda: None)
         return f
 
     return install
@@ -111,9 +126,14 @@ class TestColabRound:
         assert "CV Score: 0.4100" in out["stdout_text"]
         assert Path(out["submission_file"]).read_text() == "PK-zip-bytes"
         assert f.calls[-1][0] == "stop"
-        assert f.env == ["KAGGLE_API_TOKEN=test-token"]
-        assert [c[0] for c in f.calls[:2]] == ["new", "upload"]
-        assert f.calls[0][-2:] == ["--gpu", "L4"]
+        # The token goes up as a file the VM reads and deletes, never as an exec --env
+        # line (the Colab CLI keeps every exec in its history).
+        assert f.env == []
+        assert not any("--env" in c for c in f.calls)
+        assert json.loads(f.uploaded[colab.REMOTE_ENV]) == {"KAGGLE_API_TOKEN": "test-token"}
+        assert not (tmp_path / "w" / "rf_round_env.json").exists()
+        assert [c[0] for c in f.calls[:3]] == ["sessions", "new", "upload"]
+        assert f.calls[1][-2:] == ["--gpu", "L4"]
 
     def test_a_round_past_the_time_limit_is_stopped_and_the_vm_released(self, tmp_path, fake):
         f = fake([{"done": False, "rc": None}], log="still going\n")
@@ -151,9 +171,99 @@ class TestColabRound:
 
         monkeypatch.setattr(colab, "_cli", cli)
         monkeypatch.setattr(colab, "kaggle_env", lambda: {"KAGGLE_API_TOKEN": "t"})
+        monkeypatch.setattr(colab, "keep_awake", lambda: None)
         out = _run(tmp_path)
         assert not out["ok"] and "Allocation refused" in out["stderr_text"]
-        assert [c[0] for c in calls] == ["new"]
+        # Colab's refusal is asked again before the round fails, with no VM to stop.
+        assert [c[0] for c in calls] == ["sessions", "new"] * colab.ALLOC_TRIES
+        assert "try 1:" in out["stderr_text"]
+
+    def test_a_gpu_that_frees_up_on_a_later_try_runs_the_round(self, tmp_path, fake, monkeypatch):
+        f = fake([{"done": True, "rc": 0}], log="CV Score: 0.5\n")
+        refusals = iter([(1, "", "accelerator=L4: Service Unavailable")])
+        real = colab._cli
+
+        def cli(args, timeout):
+            if args[0] == "new":
+                return next(refusals, None) or real(args, timeout)
+            return real(args, timeout)
+
+        monkeypatch.setattr(colab, "_cli", cli)
+        out = _run(tmp_path)
+        assert out["ok"] and "CV Score: 0.5" in out["stdout_text"]
+        assert [c[0] for c in f.calls].count("new") == 1  # the second ask reached Colab
+
+    def test_a_refused_vm_names_the_vms_already_running(self, tmp_path, monkeypatch):
+        def cli(args, timeout):
+            if args[0] == "sessions":
+                return 0, "[rfb-spooky4] gpu-l4-s-x | Hardware: L4 | Shape: Standard\n", ""
+            return 1, "", "[colab] Allocation refused (precondition failed)."
+
+        monkeypatch.setattr(colab, "_cli", cli)
+        monkeypatch.setattr(colab, "kaggle_env", lambda: {"KAGGLE_API_TOKEN": "t"})
+        monkeypatch.setattr(colab, "keep_awake", lambda: None)
+        out = _run(tmp_path)
+        assert "rfb-spooky4 (L4)" in out["stderr_text"]
+        assert "colab stop -s" in out["stderr_text"]
+
+    def test_a_vm_colab_shut_down_ends_the_check_at_once_and_runs_again(self, tmp_path, fake):
+        f = fake(
+            [{"done": False, "rc": None}, "gone", {"done": True, "rc": 0}], log="CV Score: 1\n"
+        )
+        out = _run(tmp_path)
+        assert out["ok"] and "CV Score: 1" in out["stdout_text"]
+        assert "Colab shut the VM down" in out["stderr_text"]
+        assert "ran it again on a new VM" in out["stderr_text"]
+        assert [c[0] for c in f.calls].count("new") == 2
+        assert [c[0] for c in f.calls].count("stop") == 2
+
+    def test_a_vm_lost_twice_fails_the_round_without_waiting(self, tmp_path, fake):
+        f = fake(["gone"])
+        out = _run(tmp_path)
+        assert not out["ok"] and out["exit_code"] is None
+        assert [c[0] for c in f.calls].count("new") == 2  # one rerun, then give up
+        assert not f.did("download")
+
+    def test_a_vm_lost_while_this_machine_slept_says_so(self, tmp_path, fake):
+        fake([{"done": False, "rc": None}, "gone"])
+        times = [0.0, 61.0, 61.0, 61.0 + 11 * 3600]  # asleep for 11 hours on the 2nd check
+        ticks = iter(times + [times[-1]] * 50)
+        out = colab.run_round(
+            "print('hi')",
+            SLUG,
+            colab.ColabConfig(gpu="L4"),
+            tmp_path / "w",
+            3600.0,
+            sleep=lambda _s: None,
+            clock=lambda: next(ticks),
+        )
+        assert "asleep" in out["stderr_text"] and "lid open" in out["stderr_text"]
+
+    def test_colab_reasons_read_as_causes_not_cut_off_frames(self):
+        wrapped = (
+            "│ x │\n╰──────╯\nColabRequestError: Failed to issue request POST \n"
+            "https://colab.research.google.com/tun/m/assign?nbh=6ad8ad73_2f84_4870_8897_5e73e\n"
+            "48df842........&variant=GPU&accelerator=H100: Service Unavailable\n"
+        )
+        assert colab.reason(wrapped).startswith("Colab has no H100 free right now")
+        noisy = (
+            "[colab] A new version of Colab CLI is available: 0.8.0 (current: 0.7.5)\n"
+            "[colab] Run 'colab update' to update.\n"
+            "[colab] Session 'rf-3c73ae76' not found.\n"
+        )
+        assert colab.reason(noisy) == "the Colab VM no longer exists: Colab shut it down"
+        assert "new version" not in colab.clean_output(noisy)
+
+    def test_the_runs_page_shows_old_colab_failures_as_causes(self):
+        from researchforge.kaggle.dashboard_state import _readable_reason
+
+        stored = (
+            "Colab exit None:                       │\n╰────╯\nColabRequestError: Failed "
+            "to issue request POST \nhttps://x/assign?nbh=1&variant=GPU&accelerator=A100: "
+            "Service Unavailable"
+        )
+        assert _readable_reason(stored).startswith("Colab: Colab has no A100 free")
+        assert _readable_reason("Kernel failed") == "Kernel failed"
 
     def test_the_vm_snippets_are_valid_python(self):
         for code in (colab._START, colab._POLL, colab._STOP, colab._FIND_SUBMISSION):

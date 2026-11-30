@@ -710,6 +710,85 @@ def test_a_fix_that_does_not_fix_it_is_tried_once_more_then_asks(tmp_path: Path)
     assert fixes.answered(d) == []
 
 
+def _fixes_r5_unasked(d: Path, num: int, passed: bool | None = True) -> None:
+    """Round ``num`` worked on R5's failure without following a fix item (it started
+    before one was queued); ``passed`` None: it is still running."""
+    proposal = {"title": "Fix R5: guard the hidden rerun", "description": "attempt 2"}
+    (d / f"proposal_round_{num}.json").write_text(json.dumps(proposal))
+    if passed is None:
+        return
+    f = d / f"r{num}.csv"
+    f.write_text("id,y\n")
+    check = {"passed": passed, "evidence": "rerun path forced in the commit: 40 min"}
+    submission.record_round_outputs(d, num, {"submission_file": str(f), "fix_check": check})
+
+
+def test_a_fix_item_leaves_up_next_once_a_round_that_did_not_follow_it_fixed_it(
+    tmp_path: Path,
+) -> None:
+    """R6 (fix 1) failed its check, so fix 2 was queued, but R7 had already started on
+    it and passed: the item is done, not declined by every round after."""
+    from researchforge.kaggle import fixes, steering
+
+    d = _project(tmp_path)
+    _log(d, [(5, 0.6, 1, 1), (6, 0.5, 1, 0), (7, 0.55, 1, 0), (8, 0.5, 1, 0)], minimize=False)
+    _failed_on_kaggle(d, 5)
+    fixes.queue_fixes(d)
+    steering.record_round(d, 6, {"follows": [steering.up_next(d)[0]["id"]]})
+    submission.record_round_outputs(d, 6, {"fix_check": {"passed": False, "evidence": "9h"}})
+    (line,) = fixes.queue_fixes(d)
+    assert "fix round 2 queued" in line
+    retry = steering.up_next(d)[0]
+    _fixes_r5_unasked(d, 7)
+    steering.record_round(d, 7, {"follows": []})  # R7 started before the retry existed
+    (d / "proposal_round_8.json").write_text(json.dumps({"title": "Builds on R7"}))
+    assert fixes.queue_fixes(d) == ["R5's fix item done: R7 passed its FIX_CHECK"]
+    assert steering.up_next(d) == []
+    assert steering.check_proposal(d, {"follows": []}) == ""  # R9 need not decline it
+    assert fixes.fixed_by(d, 7)["id"] == retry["id"] and not fixes.unproven(d, 7)
+    submission.offer_missed(d)
+    (q,) = [q for q in control.open_interactions(d) if q.answer_key == "round:7"]
+    assert "fixes R5 (timed out on Kaggle)" in q.question
+    assert fixes.queue_fixes(d) == []
+
+
+def test_no_second_fix_is_queued_while_a_round_already_fixing_it_runs(tmp_path: Path) -> None:
+    from researchforge.kaggle import fixes, steering
+
+    d = _project(tmp_path)
+    _log(d, [(5, 0.6, 1, 1), (6, 0.5, 1, 0)], minimize=False)
+    _failed_on_kaggle(d, 5)
+    fixes.queue_fixes(d)
+    first = steering.up_next(d)[0]
+    steering.record_round(d, 6, {"follows": [first["id"]]})
+    submission.record_round_outputs(d, 6, {"fix_check": {"passed": False, "evidence": "9h"}})
+    _fixes_r5_unasked(d, 7, passed=None)  # R7 runs, not yet in the log
+    assert fixes.queue_fixes(d) == [] and steering.up_next(d) == []
+    _log(d, [(7, 0.55, 1, 0)], minimize=False)
+    _fixes_r5_unasked(d, 7)
+    assert fixes.queue_fixes(d) == ["R5 fixed by R7: its FIX_CHECK passed"]
+    assert fixes.fixed_by(d, 7)["id"] == first["id"] and steering.up_next(d) == []
+    assert fixes.queue_fixes(d) == []
+
+
+def test_a_passing_fix_kaggle_fails_again_is_retried_once_not_retired(tmp_path: Path) -> None:
+    from researchforge.kaggle import fixes, steering
+
+    d = _project(tmp_path)
+    _log(d, [(5, 0.6, 1, 1), (6, 0.5, 1, 0)], minimize=False)
+    _failed_on_kaggle(d, 5)
+    fixes.queue_fixes(d)
+    steering.record_round(d, 6, {"follows": [steering.up_next(d)[0]["id"]]})
+    submission.record_round_outputs(d, 6, {"fix_check": {"passed": True, "evidence": "40 min"}})
+    _failed_on_kaggle(d, 5, 6)  # it passed its check, yet Kaggle failed R6 too
+    (line,) = fixes.queue_fixes(d)
+    assert "fix round 2 queued" in line
+    (head,) = steering.up_next(d)
+    assert head["fixes_round"] == 5 and "attempt 2 of 2" in head["text"]
+    assert fixes.queue_fixes(d) == []  # neither retired by R6's own pass nor queued again
+    assert steering.up_next(d) == [head]
+
+
 def test_old_failures_are_left_alone(tmp_path: Path) -> None:
     from researchforge.kaggle import fixes
 

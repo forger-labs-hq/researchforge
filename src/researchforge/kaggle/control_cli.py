@@ -205,8 +205,9 @@ def ask_cmd(
         str,
         typer.Option(
             "--options",
-            help="Allowed answers, comma-separated (e.g. yes,no). Commas inside brackets or "
-            "quotes stay in the answer; separate with | to keep every comma.",
+            help='Allowed answers, separated by | (e.g. "yes|no"), so a comma inside an '
+            "answer stays in it. Without a |, commas separate (except inside brackets or "
+            "quotes).",
         ),
     ] = "",
     default: Annotated[str, typer.Option("--default", help="Suggested answer")] = "",
@@ -262,6 +263,8 @@ def ask_cmd(
         typer.secho(f"❌ {exc}", fg=typer.colors.RED, err=True)
         raise typer.Exit(1) from None
     typer.secho(f"✅ Asked {item.id}: {item.question}", fg=typer.colors.GREEN)
+    if item.options:  # shown as buttons, one each: a wrong split is plain to see here
+        typer.echo("   Answers: " + " · ".join(f"[{o}]" for o in item.options))
     if item.kind == "submission_approval":
         typer.echo("   It is this round's submission question: answering yes submits it.")
     if item.blocks:

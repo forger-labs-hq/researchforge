@@ -2477,7 +2477,12 @@ def prepare_round(
 
     # The person's directions for this round (dashboard Steer or `kaggle steer`).
     from researchforge.kaggle import steering as _steering
+    from researchforge.kaggle.fixes import retire_fixed
 
+    try:
+        retire_fixed(artifacts_dir)  # a fix item a round already fixed is not this round's work
+    except Exception as exc:  # never let it stop a round
+        typer.echo(f"[prepare-round] retire_fixed: {exc}", err=True)
     directions = _steering.mark_round(artifacts_dir, round_num)
     up_next = _steering.up_next(artifacts_dir)
 
