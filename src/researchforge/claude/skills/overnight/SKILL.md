@@ -506,7 +506,7 @@ Always require explicit user approval. Show remaining submissions for today firs
 **SSH own server:** Configure once, then use `--gpu ssh`.
 ```bash
 # One-time setup (tests connection, saves ssh_config.json)
-researchforge kaggle ssh-setup <slug> --host user@myserver.com --key ~/.ssh/id_rsa
+researchforge kaggle ssh-setup <slug> --host user@myserver.com --key <path-to-your-ssh-key>
 
 # If you want competition data copied to server:
 researchforge kaggle ssh-setup <slug> --host user@myserver.com --rsync-data
@@ -518,8 +518,8 @@ Code is rsync'd per-experiment; output is parsed locally. Data stays on server (
 
 **Cloud GPU (RunPod / Lambda Labs / vast.ai / AWS EC2):** Each `execute-round` provisions a fresh instance, runs the experiment, and terminates it automatically.
 ```bash
-# One-time setup
-export RUNPOD_API_KEY=your_key          # or LAMBDA_API_KEY for Lambda Labs
+# One-time setup: the user saves the provider key on the dashboard's Keys & accounts page,
+# or runs `researchforge kaggle keys set runpod` (or lambda, vast) in their own terminal.
 researchforge kaggle cloud-gpu-setup <slug> --provider runpod
 
 # Optional: see available GPU types and prices
@@ -528,7 +528,7 @@ researchforge kaggle cloud-gpu-setup <slug> --provider runpod --list-gpus
 # Pick a specific GPU type (defaults to cheapest)
 researchforge kaggle cloud-gpu-setup <slug> --provider runpod --gpu-type "NVIDIA RTX A4000"
 
-# vast.ai (VAST_API_KEY) — cheapest matching offer, optional price cap
+# vast.ai — cheapest matching offer, optional price cap
 researchforge kaggle cloud-gpu-setup <slug> --provider vast --gpu-type "RTX 4090" --max-price 0.5
 
 # AWS EC2 — uses your aws CLI credentials; needs a GPU AMI, key pair and an SSH security group
