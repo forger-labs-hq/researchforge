@@ -37,12 +37,18 @@ Hard constraints the engine enforces (do not fight them):
   description;
 - keep variants small and single-idea: the funnel measures one change at a
   time;
+- **never swallow the change you are testing.** Don't wrap it in
+  `try/except` and carry on without it, and don't print "continuing without
+  …". If the change can't run (out of memory, a missing package, an error),
+  let the run fail. A run that silently falls back measures its parent: it is
+  rejected as "no effect", or for the error its log shows, and an honest
+  crash is retried when the machine was at fault;
 - to BUILD ON a prior result, set `parent:` on an entry (another key in this
   plan or an `exp-NNN` from the context's `prior_experiments`) — the
   parent's patch chain is applied first and your diff must be written
-  against that combined state. A branched child's improvement is still
-  measured against the baseline; report its increment over the parent
-  separately and honestly.
+  against that combined state. A branched child must beat **both** the
+  baseline and its parent to count as an improvement; one that beats only
+  the baseline is rejected as worse than its parent.
 
 ## 3. Import (engine validates, six layers)
 

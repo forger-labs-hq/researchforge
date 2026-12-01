@@ -269,10 +269,17 @@ disk file.
 - Rejected and failed experiments are first-class records; they appear in
   `results show`, the engineering report, and the research package.
 - Every percentage on the graph is measured against the **frozen baseline**,
-  never against a parent, which is what makes two cards comparable. The cost is
-  that a child inherits its parent's gain, so a node that measured exactly what
-  it was built on is badged `NO CHANGE`: the number is real, the experiment's own
-  contribution was nothing the benchmark could see.
+  never against a parent, which is what makes two cards comparable. Judging is
+  stricter: a child counts as an improvement only when it beats **both** the
+  baseline and its parent (for a merge, the better parent). A child that beats
+  only the baseline is rejected as worse than its parent.
+- A node that measured exactly what it was built on is badged `NO CHANGE` and
+  rejected as "no effect": its change most likely never ran. So is a run that
+  exited cleanly but logged an error its parent didn't (out of memory, a step
+  "continuing without" its change). The search never builds on either.
+- A run that fails because of the machine (out of memory, a GPU error, a
+  killed process, a full disk, a dropped connection) is retried once as it is,
+  and doesn't count against its hypothesis.
 
 ## Shipping safety
 
