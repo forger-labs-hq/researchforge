@@ -7,10 +7,12 @@ description: Improve a Kaggle score overnight. Use when the user says /overnight
 
 Two steps for the user. Everything else is automatic.
 
-## Step 1 — Install (once ever)
+## Step 1 — Install (once ever, by the user)
 ```bash
 pip install researchforge
 ```
+This installs the `researchforge` Python package. The user runs it; never run a
+`pip install` for them without their yes.
 
 Before Phase 1, run `researchforge --version`. If the command is missing or the
 version is below 0.4.0 (for example when these skills came from the Claude Code
@@ -121,8 +123,11 @@ and let the user pick. Say up front where each one sends the data and what it co
 - **`colab` picked:** ask which Colab plan they have (Free, Pro, Pro+, Pay as you go, or Colab
   Enterprise — not supported yet), which GPU (Free: T4 only; paid plans: T4, L4, G4, A100, H100 —
   A100/H100 spend compute units fastest) and, on Pro/Pro+, whether they want a high-RAM machine.
-  If `colab.reason` says the CLI is not installed, ask before installing it, then run
-  `researchforge kaggle colab-setup <slug> --plan <plan> --gpu <GPU> [--high-mem] --install`.
+  If `colab.reason` says the CLI is not installed, ask before installing it, and say what
+  that changes: it installs Google's Colab CLI (`google-colab-cli`) for their user, with
+  `uv tool install` or `pip install --user`. Only on a clear yes, run
+  `researchforge kaggle colab-setup <slug> --plan <plan> --gpu <GPU> [--high-mem] --install`;
+  otherwise run it without `--install` and they run the notebooks themselves.
   Signing in is theirs: the dashboard's Run configs has a **Sign in** button, or they run
   `researchforge kaggle driver-login colab` in their own terminal. They can change all of it
   later in Run configs.
@@ -160,7 +165,7 @@ for the API-key driver). Auto-run starts on the next monitor cycle
 once the driver is ready. The same driver also does the sensors' AI work (notebook ideas, arXiv
 scans, re-synthesis) unless they say `--no-sensors`. They can switch drivers at any time with
 `/overnight driver <driver>`.
-Also ask: "Install them as a background service so they run every N hours even when Claude Code is closed? [yes, 6h]" (launchd on macOS, a systemd user timer on Linux, Task Scheduler on Windows) and whether they want any custom check (any shell command; exit 0 = healthy).
+Also ask: "Install them as a background service so they run every N hours even when Claude Code is closed? [no]" and say what that changes on their machine: a launchd agent (`~/Library/LaunchAgents/com.researchforge.watcher.<slug>.plist`) on macOS, a systemd user timer on Linux, or a Task Scheduler task on Windows, which keeps running until they remove it with `researchforge kaggle scheduler-install <slug> --uninstall`. Only a clear yes installs it. Also ask whether they want any custom check (any shell command; exit 0 = healthy).
 
 **Q4: Domain knowledge** — "Anything you already know about this competition?"
 *This is the most valuable question. Examples: "CoAtNet is the winning backbone", "patient age is leakage", "external data NOT allowed"*
@@ -205,7 +210,7 @@ the dashboard's Automation view edits the same file):
 ```bash
 researchforge kaggle sensors <slug> --disable arxiv_scanner_sensor        # only those they turned off
 researchforge kaggle sensors <slug> --add <name> --command "<shell cmd>"  # optional custom sensor
-researchforge kaggle scheduler-install <slug> --interval-hours <N>        # if they said yes
+researchforge kaggle scheduler-install <slug> --interval-hours <N>        # only on their clear yes
 ```
 
 Setup also starts the live dashboard and prints its URL (`📊 Dashboard: http://localhost:7842`).

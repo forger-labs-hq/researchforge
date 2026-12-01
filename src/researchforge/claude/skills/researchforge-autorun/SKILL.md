@@ -107,7 +107,11 @@ autorun --explore N         UCB1 constant for node selection (0 = always best)
 
 When the person wants the loop to keep running without this chat, point them to
 `researchforge auto-run settings --on --driver claude|cursor|byok`, then
-`researchforge auto-run service`.
+`researchforge auto-run service`. Say what the second one changes on their machine:
+it installs a background service (a launchd agent on macOS, a systemd user timer on
+Linux, a Task Scheduler task on Windows) that keeps starting rounds until they remove
+it with `researchforge auto-run service --uninstall`. Run it only on their clear yes,
+or let them run it themselves.
 Each plan it writes waits for their **Approve plan**. A standing approval is something they
 type themselves with `researchforge auto-run approval standing`. Never run that for them.
 

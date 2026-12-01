@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+- **Nothing changes your machine for good without asking first.** The Claude plugin directory
+  turned down 0.4.10 because a skill could make a standing change without saying so. Now every
+  step that leaves something behind says what it changes and runs only on your yes:
+  - the background service (`kaggle scheduler-install`, `auto-run service`) names the launchd
+    agent, systemd timer or Task Scheduler task it adds, and how to remove it;
+  - the `/overnight` question now defaults to **no**, and so does the terminal's own offer
+    (`[y/N]`; pressing Enter used to install it);
+  - installing Google's Colab CLI names the package and how it's installed;
+  - the doctor skill never runs `researchforge claude install` from inside the plugin, which
+    already provides the skills; elsewhere it asks first and says it writes `~/.claude/skills`.
+
+  The plugin's README has a new section, "What this plugin can change on your machine". The
+  plugin icon no longer has the ribbon seal, which could read as a verified badge.
+
 ## 0.4.10 — One star ask, Colab rounds survive a sleeping laptop, fixed items retire (2026-12-01)
 
 - **One polite star ask, once.** ResearchForge is free, and GitHub stars are how other people find

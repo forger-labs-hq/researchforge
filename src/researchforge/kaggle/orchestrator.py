@@ -215,6 +215,20 @@ class OvernightSetup:
 # ---------------------------------------------------------------------------
 
 
+def service_description(slug: str, platform: str | None = None) -> str:
+    """What `scheduler-install` adds to this machine, in words a person can check."""
+    import sys
+
+    platform = platform or sys.platform
+    if platform == "darwin":
+        return f"a launchd agent, ~/Library/LaunchAgents/com.researchforge.watcher.{slug}.plist"
+    from researchforge.kaggle.service_install import task_name, unit_name
+
+    if platform.startswith("win"):
+        return f"a Task Scheduler task for your user, {task_name(slug)}"
+    return f"a systemd user timer, ~/.config/systemd/user/{unit_name(slug)}.timer (and .service)"
+
+
 def _offer_scheduler_install(slug: str, artifacts_dir: Path) -> None:
     """Ask whether to install the persistent launchd kernel watcher.
 
@@ -245,16 +259,18 @@ def _offer_scheduler_install(slug: str, artifacts_dir: Path) -> None:
     print(
         "   Install a system service that checks for better public kernels\n"
         "   every 6 hours and sends you a push notification — even when\n"
-        "   Claude Code is closed."
+        "   Claude Code is closed. It stays installed until you remove it:\n"
+        f"   {service_description(slug)}\n"
+        f"   Remove it with: researchforge kaggle scheduler-install {slug} --uninstall"
     )
     print("─" * 60)
 
     try:
-        answer = input("   Install now? [Y/n] ").strip().lower()
+        answer = input("   Install now? [y/N] ").strip().lower()
     except (EOFError, KeyboardInterrupt):
         return
 
-    if answer in ("", "y", "yes"):
+    if answer in ("y", "yes"):  # a standing change to the machine: only on a clear yes
         hours_input = ""
         with contextlib.suppress(EOFError, KeyboardInterrupt):
             hours_input = input("   Poll interval in hours [6]: ").strip()
