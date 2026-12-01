@@ -1220,6 +1220,8 @@ def _read_repo(root: Path, repo_dir: Path) -> dict[str, Any]:
                 "credit": "",
                 "is_merge": bool(e.get("is_merge")),
                 "reason": decision.get("reason") or (best_exec or {}).get("failure_reason") or "",
+                # no_effect | hidden_error | worse_than_parent | infrastructure | plateau
+                "flag": decision.get("flag") or "",
                 "started_at": _norm_ts(
                     (runs[0] if runs else {}).get("started_at") or e.get("created_at")
                 ),

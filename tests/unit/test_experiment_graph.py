@@ -64,7 +64,7 @@ diff --git a/src/algo.py b/src/algo.py
  PAD_C = 0
 """
 
-# Drops latency to 120; leaves f1 alone.
+# Drops latency to 120 and adds BONUS = 2 (f1 +0.02) from the bottom of the file.
 LATENCY_BRANCH_PATCH = """\
 diff --git a/src/algo.py b/src/algo.py
 --- a/src/algo.py
@@ -72,8 +72,9 @@ diff --git a/src/algo.py b/src/algo.py
 @@ -6,4 +6,4 @@
  PAD_E = 0
  PAD_F = 0
- PAD_G = 0
+-PAD_G = 0
 -LATENCY = 150.0
++BONUS = 2
 +LATENCY = 120.0
 """
 
@@ -381,12 +382,12 @@ class TestMergeExecution:
 
         report = json.loads(cli_runner.invoke(app, ["results", "show", "run-001", "--json"]).output)
         rows = {row["experiment_id"]: row for row in report["candidates"]}
-        # accuracy alone: f1 0.85 at 150ms. latency alone: f1 0.81 at 120ms.
-        # The merge shows accuracy's f1 AND latency's ms — only reachable if
-        # both ancestor patches landed in the same worktree.
+        # accuracy alone: f1 0.85 at 150ms. latency alone: f1 0.83 at 120ms.
+        # The merge shows both gains (f1 0.87) AND latency's ms — only reachable
+        # if both ancestor patches landed in the same worktree.
         assert rows["exp-002"]["primary_value"] == 0.85
-        assert rows["exp-003"]["primary_value"] == 0.81
-        assert rows["exp-004"]["primary_value"] == 0.85
+        assert rows["exp-003"]["primary_value"] == 0.83
+        assert rows["exp-004"]["primary_value"] == 0.87
         assert rows["exp-004"]["secondary_values"]["p95_latency_ms"] == 120.0
         assert rows["exp-002"]["secondary_values"]["p95_latency_ms"] == 150.0
 

@@ -68,6 +68,10 @@ def install_command(
                 "untouched; re-run with [bold]--force[/] to overwrite them."
             )
         console.print(f"  [rf.muted]→[/]  [rf.path]{report.skills_dir}[/]")
+        if user:
+            from researchforge.utils.star_prompt import TEAMS_LINE
+
+            typer.echo(TEAMS_LINE, err=True)
 
 
 @claude_app.command("uninstall")

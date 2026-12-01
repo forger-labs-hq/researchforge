@@ -183,9 +183,20 @@ def start_cmd(path: PathOption = None) -> None:
 
 @auto_run_app.command("stop")
 def stop_cmd(path: PathOption = None) -> None:
-    """Stop the running launch. Experiments it finished are kept."""
+    """Stop the running launch and wait until it has. Experiments it finished are kept."""
     stopped = ua.stop_launch(_root(path))
-    typer.echo(f"Asked pid {stopped['pid']} to stop." if stopped else "No launch is running.")
+    typer.echo(_stopped_line(stopped))
+
+
+def _stopped_line(stopped: dict[str, object] | None) -> str:
+    if stopped is None:
+        return "No launch is running."
+    if stopped.get("forced"):
+        return (
+            f"Launch pid {stopped['pid']} didn't stop within {ua.STOP_WAIT_SECONDS} s of the "
+            "request, so it was killed. Experiments it finished are kept."
+        )
+    return f"Stopped launch pid {stopped['pid']} (it exited after {stopped['waited_seconds']} s)."
 
 
 @auto_run_app.command("pause")
@@ -213,18 +224,39 @@ def monitor_cmd(
     path: PathOption = None,
     once: Annotated[bool, typer.Option("--once", help="One cycle, then exit.")] = False,
 ) -> None:
-    """Run the monitor: a cycle every poll_minutes (the service runs one per interval)."""
+    """Run the monitor: a cycle every poll_minutes (the service runs one per interval).
+
+    One monitor per project: a second one refuses to start. The loop ends by
+    itself once the project is gone or there is nothing left to watch.
+    """
     root = _root(path)
-    while True:
-        state = ua.monitor_cycle(root)
-        with contextlib.suppress(Exception):
-            flush_held_pushes()  # pushes the hourly cap held back go out as one digest
-        stamp = state.get("last_cycle_at")
-        for name, rec in (state.get("sensors") or {}).items():
-            typer.echo(f"[{stamp}] {name}: {rec.get('status')} — {rec.get('detail')}")
-        if once:
-            return
-        time.sleep(ua.RepoAutoRunConfig.load(root).poll_minutes * 60)
+    if not once:
+        holder = ua.claim_monitor(root)
+        if holder is not None:
+            typer.echo(
+                f"Another monitor (pid {holder}) is already watching this project; "
+                "not starting a second one.",
+                err=True,
+            )
+            raise typer.Exit(code=1)
+    try:
+        while True:
+            state = ua.monitor_cycle(root)
+            with contextlib.suppress(Exception):
+                flush_held_pushes()  # pushes the hourly cap held back go out as one digest
+            stamp = state.get("last_cycle_at")
+            for name, rec in (state.get("sensors") or {}).items():
+                typer.echo(f"[{stamp}] {name}: {rec.get('status')} — {rec.get('detail')}")
+            if once:
+                return
+            done = ua.monitor_done(root)
+            if done:
+                typer.echo(f"Monitor exiting: {done}.")
+                return
+            time.sleep(ua.RepoAutoRunConfig.load(root).poll_minutes * 60)
+    finally:
+        if not once:
+            ua.release_monitor(root)
 
 
 @auto_run_app.command("service")

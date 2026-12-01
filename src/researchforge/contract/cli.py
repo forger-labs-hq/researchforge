@@ -110,6 +110,21 @@ def validate(
     )
 
 
+def _screening_advice_for(contract: ExperimentContract) -> str | None:
+    """The slow-benchmark warning, when an earlier baseline already timed it."""
+    from researchforge.execution.baseline import screening_advice
+    from researchforge.storage.baseline_repository import get_latest_baseline
+
+    with closing(open_project_db()) as conn:
+        baseline = get_latest_baseline(conn)
+    if baseline is None or baseline.duration_seconds is None:
+        return None
+    runs = len(baseline.repeats.values) if baseline.repeats is not None else 1
+    return screening_advice(
+        contract.spec.execution.screening_command, baseline.duration_seconds / max(runs, 1)
+    )
+
+
 @contract_app.command()
 def approve(
     yes: Annotated[bool, typer.Option("--yes", help="Skip the interactive confirmation.")] = False,
@@ -174,6 +189,9 @@ def approve(
     else:
         if created:
             typer.echo(f"Approved as contract version {contract.contract_version}.")
+            advice = _screening_advice_for(contract)
+            if advice is not None:
+                typer.echo(f"warning: {advice}")
             typer.echo("Next: researchforge baseline run")
         else:
             typer.echo(f"Already approved as version {contract.contract_version} (file unchanged).")

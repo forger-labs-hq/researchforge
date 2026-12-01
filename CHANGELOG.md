@@ -11,6 +11,82 @@
   own words. Replaying that day's real pushes (with B8's empty-launch pushes gone): 89
   messages instead of 535, carrying all 160 updates. `RESEARCHFORGE_PUSHES_PER_HOUR` changes
   the cap; 0 turns it off.
+- **"ResearchForge for teams: book a pilot" in the dashboard.** The sidebar now has this link
+  under "Star ResearchForge on GitHub", and `researchforge claude install --user` ends with the
+  same link (on stderr). It opens the website's pilot page in a new tab and sends nothing.
+- **Kaggle auto-run stops relaunching when there's nothing to run.** With back-to-back
+  launches on, a launch that ran 0 rounds was followed by another about 5 minutes later, all
+  day. On 1 Dec that was 100 Claude sessions on one project (about $65) and 135 on another
+  (about $47). Each one correctly found nothing worth running. Now a launch that runs nothing
+  records what it was waiting on, and the next one waits until something it could use changes:
+  a new or answered question, a scored submission, a finished round, a new top idea, your
+  steering or settings. Even then it waits at least 30 minutes. If nothing changes, it waits an
+  hour, doubling up to six. The dashboard says why it is waiting, in the agent's own words, and
+  when it will try next. Replaying that day's real timelines, the 100 and 135 launches become
+  10 and 6.
+- **Auto-run respects the experiment budget.** When the setup's `max_experiments` is used up,
+  auto-run doesn't launch. It says so on the dashboard and in one push, and you can raise the
+  budget in Run configs. Before, the budget was shown (as low as −136) but never enforced.
+- **No more "0 round(s) ran" pushes, and no repeats.** A launch that ran nothing no longer
+  pushes anything, in Kaggle and repository auto-run alike. No project pushes the same message
+  twice in a row within a day. The "0 round(s) ran" messages had used up ntfy's daily quota for
+  the whole machine, so that day's other messages never arrived.
+- **A result counts only when it beats what it was built on.** Before, every experiment was
+  judged against the baseline alone, so every child of a good parent was "promising". On the
+  Spooky benchmark that included five runs whose change never ran (they hit an error, printed
+  "continuing WITHOUT …" and measured their parent), and the search built its next round on
+  one of them. Now a child must beat both the baseline and its parent. A child that beats only
+  the baseline is rejected as worse than its parent. A score identical to the parent's is
+  rejected as "no effect". A run that exited cleanly but logged an error its parent didn't
+  (out of memory, a step skipped) is rejected for that error, and the reason quotes the line.
+  The search never builds on either. The planner is also told never to swallow the change it
+  is testing.
+- **Auto-run tries every idea once before going deep on any.** It used to run hypotheses in
+  the order they were written, each with a full plan of 3-4 variants. On Spooky the winning
+  idea, transformer fine-tuning, waited 9 hours behind three ideas that gained under 0.004
+  each. Now:
+  - each idea's first plan is a single variant, the most direct test;
+  - more variants of an idea come only once that single try beats its parent;
+  - untried ideas go first, ordered by the expected gain the synthesis step now records,
+    then by effort;
+  - once 2 variants of an idea fail to beat their parent, the rest of its plan is cancelled
+    ("plateau").
+  Replaying the Spooky run's real hypotheses and outcomes, the winning idea is tried 5th
+  instead of 12th and produces its winner 6th instead of 21st.
+- **A crash the machine caused isn't held against the idea.** Running out of memory, a GPU
+  error, a killed process, a full disk or a dropped connection now marks the run as an
+  infrastructure failure. The stage is retried once as it is. If it fails again, the idea
+  gets one more plan written to need less (smaller batch, gradient accumulation, shorter
+  inputs) before it counts as tried. On Spooky, two 35-second out-of-memory crashes, caused by
+  other processes holding the GPU, had parked the winning idea for most of the night.
+- **A warning when there's no quick screening step.** `baseline run` warns, and `contract
+  approve` warns once a baseline has been timed, when the full benchmark takes over 15 minutes
+  and the contract has no `screening_command`: every variant then pays for a full run. The
+  baseline skill now proposes a screening command for slow benchmarks.
+- **`auto-run stop` stops, and says so only once it has.** Before, it sent the stop signal and
+  returned. A launch that got it while writing a plan logged "planning failed:" and carried on
+  to its next round and its next paid AI call, because the stop was an ordinary error the loop
+  is built to survive. Now the stop can't be caught that way, `auto-run stop` (and the Kaggle
+  and dashboard Stop) waits up to a minute for the launch to finish, kills it if it doesn't,
+  and ends any AI call or benchmark command it left running. The message says which happened.
+- **One monitor per project, and it ends by itself.** `researchforge auto-run monitor` used to
+  run until killed, even after auto-run was turned off or the project was deleted. A monitor
+  left over in a reused folder kept scanning papers and sending briefings there, and could
+  start launches, beside the new one. Now a second monitor on
+  the same project refuses to start, and a monitor exits once the project is gone or auto-run,
+  the paper scan and the briefing are all off.
+- **An older ResearchForge no longer rewrites your Claude skills.** With two versions on one
+  machine (say, a pinned one in a benchmark or project environment), every command from each
+  printed "Updated ResearchForge Claude skills … overnight" and swapped `~/.claude/skills` to
+  its own copy, so the older one kept downgrading them. Installed skills now record the version
+  that wrote them, and the automatic refresh never replaces them from an older version. It also
+  no longer brings back a skill you deleted when it updates another one. Versions before this
+  one still don't know to hold back: set `RESEARCHFORGE_NO_SKILL_REFRESH=1` in those
+  environments.
+- **Contributors: CI and your checkout use the same linters again.** The `dev` extra now pins
+  `ruff>=0.17.6,<0.18` and `mypy>=2.4.1,<2.5`. Before, it asked only for `ruff>=0.4`, so CI
+  picked up a newer ruff that also formats Python blocks in Markdown and failed on
+  `docs/plugins.md`, while older local installs passed. Run `pip install -e ".[dev]"` to match.
 
 ## 0.4.10 — One star ask, Colab rounds survive a sleeping laptop, fixed items retire (2026-12-01)
 
