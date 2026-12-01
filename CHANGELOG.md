@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **`researchforge demo`: see it work in under a minute, with nothing to set up.** No GPU, no API
+  key, no Kaggle account. It copies a small sentiment classifier into `./researchforge-demo`,
+  approves its contract (raise F1, keep p95 latency at or under 200 ms), freezes the baseline,
+  and runs three changes through the real funnel, each in its own git worktree: one is kept
+  (F1 0.75 → 0.90), one is rejected for breaking the latency budget, and one is rejected for
+  making F1 worse. The folder is a real project afterwards, so `validate`, `dashboard` and
+  `ship branch` work from it. It's now the first step of the README quickstart. The example ships
+  inside the wheel, so it works from a plain `pip install`.
+- **Repository projects now ask for a star once, too.** 0.4.10's one-time GitHub star line only
+  appeared after a Kaggle round; now `experiment run`, `autorun` and `researchforge demo` show it
+  the first time an experiment beats the baseline on your machine (on stderr, once,
+  `RESEARCHFORGE_NO_STAR_PROMPT=1` turns it off). Not with `--json`, where a program reads the
+  output and nobody would see it.
 - **Phone pushes no longer use up ntfy's daily limit.** ntfy.sh counts messages per machine
   (per IP), across every topic. On 30 Nov–1 Dec ResearchForge tried 535 pushes in 24 hours,
   ntfy started refusing them, and other alerts on the same machine were lost with them. Now

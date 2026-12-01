@@ -515,13 +515,19 @@ def _emit_summary(summary: object, json_output: bool) -> None:
                 indent=2,
             )
         )
-        return
-    typer.echo(f"Run {summary.run_id} complete:")
-    for status, count in sorted(summary.counts.items()):
-        typer.echo(f"  {status}: {count}")
-    if summary.promising:
-        typer.echo(f"Promising: {', '.join(summary.promising)}")
-    typer.echo(f"Next: {summary.next_action}")
+    else:
+        typer.echo(f"Run {summary.run_id} complete:")
+        for status, count in sorted(summary.counts.items()):
+            typer.echo(f"  {status}: {count}")
+        if summary.promising:
+            typer.echo(f"Promising: {', '.join(summary.promising)}")
+        typer.echo(f"Next: {summary.next_action}")
+    # The first experiment to beat the baseline on this machine. Not with --json: the
+    # reader is a program, and the one-time ask would be spent where nobody sees it.
+    if summary.promising and not json_output:
+        from researchforge.utils.star_prompt import echo_star_prompt
+
+        echo_star_prompt()
 
 
 def _announce_monitor(json_output: bool, want_monitor: bool | None) -> None:

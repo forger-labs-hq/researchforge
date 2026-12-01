@@ -2284,11 +2284,9 @@ def _mark_hypothesis_tested_locked(
 
 def _star_prompt() -> None:
     """Ask for a GitHub star once per machine, on stderr so JSON output stays clean."""
-    from researchforge.utils.star_prompt import star_prompt_once
+    from researchforge.utils.star_prompt import echo_star_prompt
 
-    line = star_prompt_once()
-    if line:
-        typer.secho(f"\n{line}", fg=typer.colors.YELLOW, err=True)
+    echo_star_prompt()
 
 
 def _round_outcome(improved: bool, error: str | None) -> str:
