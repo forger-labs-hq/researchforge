@@ -48,6 +48,13 @@ leaves them**, and `applied` lists the experiments already baked into what you
 are reading. Write the change against those contents: do not re-apply the
 parent's change, and do not expect the baseline's values.
 
+The command may end in `--move`. `probe` means this hypothesis has never
+run here: write **exactly one** variant, the most direct and cheapest test
+of the idea. More variants come only after it beats what it was built on;
+then the next move is `deepen` (2-4 new variants; don't repeat the probe).
+`retry` means the last try crashed because of the machine (out of memory, a
+GPU error): write one variant of the same idea that needs less.
+
 Then follow the researchforge-plan skill to write `plan.yaml` and the patches.
 Set `parent: exp-008` on every entry — on this path nothing sets it for you, and
 a patch written against the parent but imported without it will be applied to
@@ -72,9 +79,10 @@ researchforge results show --json
 ```
 
 Report what was measured, including when it did not work — a rejected
-experiment is a result, not a failure to hide. Watch for a `NO CHANGE` badge:
-an experiment can inherit its parent's improvement while contributing exactly
-zero of its own.
+experiment is a result, not a failure to hide. A child counts only when it
+beats both the baseline and its parent. Watch for a `NO CHANGE` badge: an
+experiment that scored exactly what its parent did is rejected as "no effect"
+(its change most likely never ran) and is never built on.
 
 Then return to step 1. The next `--dry-run` accounts for what just happened.
 

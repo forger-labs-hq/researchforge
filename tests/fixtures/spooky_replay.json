@@ -1,0 +1,131 @@
+{
+  "source": "benchmarks/runs/spooky-author-identification/seed0 (ResearchForge 0.4.9, 2026-11-30)",
+  "metric": "log_loss",
+  "direction": "minimize",
+  "baseline": 0.3601365972812943,
+  "original_order": [
+    "exp-001 hyp-001",
+    "exp-002 hyp-001",
+    "exp-003 hyp-001",
+    "exp-004 hyp-002",
+    "exp-005 hyp-002",
+    "exp-006 hyp-002",
+    "exp-007 hyp-002",
+    "exp-008 hyp-003",
+    "exp-009 hyp-003",
+    "exp-010 hyp-003",
+    "exp-011 hyp-003",
+    "exp-012 hyp-004",
+    "exp-013 hyp-004",
+    "exp-015 hyp-005",
+    "exp-016 hyp-005",
+    "exp-017 hyp-005",
+    "exp-018 hyp-006",
+    "exp-019 hyp-006",
+    "exp-020 hyp-006",
+    "exp-021 hyp-004",
+    "exp-022 hyp-004",
+    "exp-023 hyp-004"
+  ],
+  "hypotheses": [
+    {
+      "hypothesis_id": "hyp-001",
+      "title": "Diverse classical stylometric ensemble (NB-SVM / multinomial NB / shrunken centroids) stacked with a calibrated meta-learner",
+      "feasibility": "high",
+      "estimated_effort": "low",
+      "runs": [
+        {
+          "experiment_id": "exp-001",
+          "parent": null,
+          "minutes": 8.2,
+          "value": 0.2885565692843942
+        }
+      ]
+    },
+    {
+      "hypothesis_id": "hyp-002",
+      "title": "Multi-prototype (mixture-of-styles) author representation",
+      "feasibility": "medium",
+      "estimated_effort": "medium",
+      "runs": [
+        {
+          "experiment_id": "exp-004",
+          "parent": "exp-001",
+          "minutes": 9.0,
+          "value": 0.29427279593467515
+        }
+      ]
+    },
+    {
+      "hypothesis_id": "hyp-003",
+      "title": "Pseudo-labeling high-confidence unlabeled test sentences (transductive SSL)",
+      "feasibility": "high",
+      "estimated_effort": "low",
+      "runs": [
+        {
+          "experiment_id": "exp-008",
+          "parent": "exp-007",
+          "minutes": 46.9,
+          "value": 0.2857010697151157
+        }
+      ]
+    },
+    {
+      "hypothesis_id": "hyp-004",
+      "title": "Pretrained transformer fine-tuning blended with n-gram model",
+      "feasibility": "medium",
+      "estimated_effort": "high",
+      "runs": [
+        {
+          "experiment_id": "exp-012",
+          "parent": "exp-011",
+          "minutes": 0.6,
+          "log": "torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 20.00 MiB. GPU 0 has a total capacity of 22.03 GiB of which 4.88 MiB is free. Process 30573 has 12.48 GiB memory in use. Process 64038 has 8.59 GiB memory in use. Including non-PyTorch memory, this process has 960.00 MiB memory in use. Of",
+          "failure_reason": "Evaluation command exited 1; see stderr.log."
+        },
+        {
+          "experiment_id": "exp-013",
+          "parent": "exp-011",
+          "minutes": 0.8,
+          "log": "torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 28.00 MiB. GPU 0 has a total capacity of 22.03 GiB of which 24.88 MiB is free. Process 30573 has 12.48 GiB memory in use. Process 64038 has 8.59 GiB memory in use. Including non-PyTorch memory, this process has 940.00 MiB memory in use. O",
+          "failure_reason": "Evaluation command exited 1; see stderr.log."
+        },
+        {
+          "experiment_id": "exp-022",
+          "parent": "exp-020",
+          "minutes": 83.8,
+          "value": 0.255314618931063
+        }
+      ]
+    },
+    {
+      "hypothesis_id": "hyp-005",
+      "title": "Richer aggregation of local stylistic features for short sentences",
+      "feasibility": "medium",
+      "estimated_effort": "medium",
+      "runs": [
+        {
+          "experiment_id": "exp-015",
+          "parent": "exp-011",
+          "minutes": 33.6,
+          "value": 0.2829258166944179
+        }
+      ]
+    },
+    {
+      "hypothesis_id": "hyp-006",
+      "title": "Author-conditioned synthetic sentence augmentation",
+      "feasibility": "low",
+      "estimated_effort": "high",
+      "runs": [
+        {
+          "experiment_id": "exp-018",
+          "parent": "exp-015",
+          "minutes": 43.2,
+          "value": 0.2829258166944179,
+          "log": "!!! synthetic generation FAILED (OutOfMemoryError: CUDA out of memory. Tried to allocate 968.00 MiB. GPU 0 has a total capacity of 22.03 GiB of which 736.81 MiB is free. Process 123023 has 7.39 GiB memory in use. Including non-PyTorch memory, this process has 8.07 GiB memory in use. Process 126127 h"
+        }
+      ]
+    }
+  ]
+}

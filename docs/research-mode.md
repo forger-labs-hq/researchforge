@@ -258,6 +258,7 @@ hypotheses:
     expected_impact: {metric: string | null, direction: increase | decrease | unknown}
     feasibility: low | medium | high
     estimated_effort: low | medium | high
+    expected_gain: low | medium | high   # optional; auto-run tries high first
     estimated_experiment_count: int | null
     novelty_confidence: low | medium | unknown   # no "high" — by design
     status: speculative

@@ -16,7 +16,7 @@ from __future__ import annotations
 import copy
 import sqlite3
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -25,9 +25,13 @@ from typing import TYPE_CHECKING, Any
 import yaml
 
 from researchforge.autorun.frontier import (
+    PLATEAU_VARIANTS,
+    PROBE_VARIANTS,
     Attempt,
+    Move,
     available_hypotheses,
     lineage_hypotheses,
+    move_at,
     rank_hypotheses,
     round_breadth,
 )
@@ -42,6 +46,8 @@ from researchforge.autorun.state import (
 from researchforge.config.paths import research_log_path
 from researchforge.domain.contract import MetricDirection
 from researchforge.domain.experiment import (
+    NOT_A_PARENT,
+    DecisionFlag,
     Experiment,
     ExperimentStatus,
     PlanApproval,
@@ -49,8 +55,14 @@ from researchforge.domain.experiment import (
     advance,
 )
 from researchforge.domain.hypothesis import Hypothesis
+from researchforge.execution.metrics import MetricResult
 from researchforge.experiments.graph import ancestor_order
-from researchforge.experiments.measurements import latest_full_execution, measured_values
+from researchforge.experiments.measurements import (
+    latest_full_execution,
+    measured_metrics,
+    measured_values,
+    same_measurement,
+)
 from researchforge.experiments.selection import (
     BASELINE_NODE,
     MergeProposal,
@@ -222,6 +234,32 @@ MEASURED_STATUSES = (
 BRANCHABLE_STATUSES = (*MEASURED_STATUSES, ExperimentStatus.REJECTED)
 
 
+def measured_something_else(
+    experiment: Experiment,
+    metrics: Mapping[str, MetricResult],
+    baseline: MetricResult | None,
+) -> bool:
+    """Whether this result measures something other than its own change.
+
+    Flagged at judging time (no effect, or an error the run hid), or, for
+    records judged before those flags existed, a result identical to its
+    parent's (every metric, to full precision). The search never builds on such
+    a node: on the Spooky benchmark it expanded one whose change had silently
+    never run.
+    """
+    decision = experiment.decision
+    if decision is not None and decision.flag in NOT_A_PARENT:
+        return True
+    mine = metrics.get(experiment.experiment_id)
+    if mine is None:
+        return False
+    for parent in experiment.parent_experiment_ids or [BASELINE_NODE]:
+        reference = baseline if parent == BASELINE_NODE else metrics.get(parent)
+        if reference is not None and same_measurement(mine, reference):
+            return True
+    return False
+
+
 def get_pending_hypotheses(conn: sqlite3.Connection) -> list[Hypothesis]:
     """Hypotheses that have no plan yet and were not rejected in review.
 
@@ -250,14 +288,25 @@ def collect_attempts(
     for experiment in experiments:
         value = values.get(experiment.experiment_id)
         gain = gain_over_baseline(value, baseline_value, direction) if value is not None else None
+        decision = experiment.decision
+        infra = decision is not None and decision.flag is DecisionFlag.INFRASTRUCTURE
         for parent in experiment.parent_experiment_ids or [BASELINE_NODE]:
             reference = baseline_value if parent == BASELINE_NODE else values.get(parent)
+            measured = value is not None and reference is not None
             attempts.append(
                 Attempt(
                     hypothesis_id=experiment.hypothesis_id,
                     node_id=parent,
                     gain=gain,
-                    no_op=value is not None and reference is not None and value == reference,
+                    no_op=measured and value == reference,
+                    plan_id=experiment.plan_id,
+                    beat_parent=(
+                        value is not None
+                        and reference is not None
+                        and experiment.status in MEASURED_STATUSES
+                        and is_better(value, reference, direction)
+                    ),
+                    infra=infra,
                 )
             )
     return attempts, hypothesis_of
@@ -307,9 +356,17 @@ def build_graph_view(
     A node's visit count is how many children were spawned from it, so the
     baseline's visits are the experiments that were written against it directly.
     """
-    values = measured_values(list_executions(conn))
+    executions = list_executions(conn)
+    values = measured_values(executions)
+    metrics = measured_metrics(executions)
+    baseline = get_latest_baseline(conn)
     experiments = list_experiments(conn)
-    branchable = [e for e in experiments if e.status in BRANCHABLE_STATUSES]
+    branchable = [
+        e
+        for e in experiments
+        if e.status in BRANCHABLE_STATUSES
+        and not measured_something_else(e, metrics, baseline.metrics if baseline else None)
+    ]
 
     visits: dict[str, int] = {BASELINE_NODE: 0}
     for experiment in experiments:
@@ -368,6 +425,13 @@ def choose_next_move(
     attempts, hypothesis_of = collect_attempts(conn, loop.baseline_value, loop.direction)
     by_id = {h.hypothesis_id: h for h in list_hypotheses(conn) if h.is_plannable}
     candidates = sorted(by_id)
+    priors = {
+        h.hypothesis_id: (
+            h.expected_gain.value if h.expected_gain is not None else None,
+            h.estimated_effort.value,
+        )
+        for h in by_id.values()
+    }
 
     order = (
         selection_order(view.nodes, config.explore)
@@ -382,7 +446,7 @@ def choose_next_move(
         open_here = available_hypotheses(candidates, node.node_id, attempts, lineage)
         if not open_here:
             continue
-        ranked = rank_hypotheses(open_here, attempts)
+        ranked = rank_hypotheses(open_here, attempts, priors)
         take = round_breadth(
             len(ranked),
             remaining_minutes,
@@ -427,6 +491,8 @@ class NextMove:
 
     summary: str
     command: str
+    move: str = ""
+    """What planning the first hypothesis is: probe (one variant), deepen or retry."""
 
     def as_payload(self) -> dict[str, object]:
         return {
@@ -438,6 +504,7 @@ class NextMove:
             "needs_resynthesis": self.needs_resynthesis,
             "summary": self.summary,
             "command": self.command,
+            "move": self.move,
         }
 
 
@@ -473,9 +540,11 @@ def preview_next_move(conn: sqlite3.Connection, config: AutorunConfig) -> NextMo
 
     node_id = node.node_id if node is not None and node.node_id != BASELINE_NODE else None
     head = pending[0].hypothesis_id
+    moves = planning_moves(conn, loop.baseline_value, loop.direction, node_id, pending)
     command = f"researchforge experiment plan {head}"
     if node_id is not None:
         command += f" --parent {node_id}"
+    command += f" --move {moves[head]}"
 
     return NextMove(
         node_id=node_id,
@@ -486,6 +555,7 @@ def preview_next_move(conn: sqlite3.Connection, config: AutorunConfig) -> NextMo
         needs_resynthesis=False,
         summary=_move_summary(node, pending, loop),
         command=command,
+        move=moves[head],
     )
 
 
@@ -527,6 +597,92 @@ def _compound_instruction(context: Any, parent_experiment_id: str) -> Any:
         "expect the baseline's values."
     )
     return instructed
+
+
+def planning_moves(
+    conn: sqlite3.Connection,
+    baseline_value: float,
+    direction: MetricDirection,
+    node_id: str | None,
+    hypotheses: list[Hypothesis],
+) -> dict[str, Move]:
+    """What planning each hypothesis at this node is: a probe, a deepen or a retry."""
+    attempts, _ = collect_attempts(conn, baseline_value, direction)
+    node = node_id or BASELINE_NODE
+    return {
+        h.hypothesis_id: move_at(h.hypothesis_id, node, attempts) or "probe" for h in hypotheses
+    }
+
+
+def _pair_experiments(
+    conn: sqlite3.Connection, hypothesis_id: str, node_id: str | None
+) -> list[Experiment]:
+    node = node_id or BASELINE_NODE
+    return [
+        e
+        for e in list_experiments(conn)
+        if e.hypothesis_id == hypothesis_id and node in (e.parent_experiment_ids or [BASELINE_NODE])
+    ]
+
+
+def move_instruction(
+    conn: sqlite3.Connection, hypothesis_id: str, node_id: str | None, move: Move
+) -> str:
+    """The planning instruction for this move, with what earlier tries here showed."""
+    if move == "probe":
+        return (
+            "PROBE: this is the first try of this hypothesis here. Write exactly ONE "
+            "variant: the most direct, cheapest test of the idea. More variants follow "
+            "only if it beats what it is built on."
+        )
+    earlier = _pair_experiments(conn, hypothesis_id, node_id)
+    if move == "deepen":
+        values = measured_values(list_executions(conn))
+        tried = ", ".join(
+            f"{e.experiment_id} ({e.title}: {values[e.experiment_id]})"
+            for e in earlier
+            if e.experiment_id in values
+        )
+        return (
+            f"DEEPEN: a single probe of this hypothesis already beat what it was built on "
+            f"here — {tried}. Write 2-4 NEW variants that push the idea further (other "
+            "settings, stronger versions of it). Do not repeat the probe."
+        )
+    crashed = [e for e in earlier if e.decision is not None]
+    why = crashed[-1].decision.reason if crashed and crashed[-1].decision else "a machine failure"
+    return (
+        "RETRY AFTER A MACHINE FAILURE: the last try of this hypothesis here failed "
+        f"because of the machine, not the idea ({why}). Write exactly ONE variant of the "
+        "same idea that needs less: a smaller batch with gradient accumulation, a shorter "
+        "maximum length, a smaller model, mixed precision done correctly, or freeing memory "
+        "between stages. Let it fail loudly if it still cannot run."
+    )
+
+
+def with_instruction(context: Any, instruction: str) -> Any:
+    """A copy of the planning context with one more authoring instruction."""
+    instructed = copy.deepcopy(context)
+    instructed.instructions.append(instruction)
+    return instructed
+
+
+def limit_plan_variants(plan_yaml: str, limit: int) -> str:
+    """Keep only the first `limit` experiments of a plan.
+
+    A probe is one variant whatever the model wrote: the engine decides how much
+    a try costs, the AI only writes the change.
+    """
+    try:
+        document = yaml.safe_load(plan_yaml)
+    except yaml.YAMLError:
+        return plan_yaml  # import will report the malformed document
+    if not isinstance(document, dict):
+        return plan_yaml
+    entries = document.get("experiments")
+    if not isinstance(entries, list) or len(entries) <= limit:
+        return plan_yaml
+    document["experiments"] = entries[:limit]
+    return yaml.safe_dump(document, sort_keys=False)
 
 
 MERGE_PLAN_TEMPLATE = """\
@@ -708,11 +864,13 @@ def plan_all_hypotheses(
     model_hint: str | None,
     parent_experiment_id: str | None,
     on_progress: ProgressFn | None = None,
+    moves: Mapping[str, Move] | None = None,
 ) -> list[str]:
     """Plan each hypothesis with the AI. Returns the plan ids that imported.
 
     `parent_experiment_id` is the graph node the caller chose to expand; None
-    means write the diffs against the baseline.
+    means write the diffs against the baseline. `moves` (auto-run's) says what
+    each plan is: a probe or a retry is held to one variant.
     """
     from researchforge.ai.plan_gen import (
         describe_plan,
@@ -762,6 +920,12 @@ def plan_all_hypotheses(
                 write_experiment_context(context)
                 if compound_parent is not None:
                     context = _compound_instruction(context, compound_parent)
+                move = (moves or {}).get(hypothesis.hypothesis_id)
+                if move is not None:
+                    context = with_instruction(
+                        context,
+                        move_instruction(conn, hypothesis.hypothesis_id, compound_parent, move),
+                    )
 
                 live.phase(planning_phase_label(context, ai_provider.name))
                 plan_yaml, patches = generate_experiment_plan(context, ai_provider)
@@ -769,6 +933,8 @@ def plan_all_hypotheses(
                 live.phase("Writing plan.yaml and patches…")
                 if compound_parent is not None:
                     plan_yaml = force_plan_parent(plan_yaml, compound_parent)
+                if move in ("probe", "retry"):
+                    plan_yaml = limit_plan_variants(plan_yaml, PROBE_VARIANTS)
 
                 plan_path = Path(context.expected_artifacts.plan_path)
                 patches_dir = Path(context.expected_artifacts.patches_dir)
@@ -884,6 +1050,7 @@ def run_single_plan(
                 prep,
                 run,
                 stall_override=stall,
+                plateau=PLATEAU_VARIANTS,
                 on_phase=live.phase,
                 on_result=live.note,
             )
@@ -1356,6 +1523,7 @@ def _run_autorun(
             config.model,
             expand_from,
             on_progress,
+            moves=planning_moves(conn, loop.baseline_value, loop.direction, expand_from, pending),
         )
         if not plan_ids:
             result.global_stall_count += 1

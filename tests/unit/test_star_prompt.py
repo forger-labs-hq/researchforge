@@ -50,3 +50,37 @@ def test_dashboard_has_star_link_and_one_time_card() -> None:
     # The card only shows after an improvement and is gone once starred or dismissed.
     assert 'lsGet("rf.star")' in html and 'e.status === "improved"' in html
     assert 'if (a === "star") { lsSet("rf.star"' in html
+
+
+def test_dashboard_has_a_teams_link_that_only_opens_a_page() -> None:
+    html = Path(kaggle_cli.__file__).with_name("dashboard_app.html").read_text()
+    # Static footer (HTML-escaped &) and the TEAMS_URL constant the live footer uses.
+    assert star_prompt.TEAMS_URL.replace("&", "&amp;") in html
+    assert f'const TEAMS_URL = "{star_prompt.TEAMS_URL}";' in html
+    assert "${STAR_LINK}${TEAMS_LINK}" in html
+    for link in ('class="teams" href="https://www.researchforgehq.com/', 'class="teams" href="${'):
+        tag = html[html.index(link) : html.index(">", html.index(link))]
+        assert 'target="_blank" rel="noopener"' in tag
+    # It points at the website, so the booking tool can change without a release.
+    assert "cal.com" not in html
+    assert star_prompt.TEAMS_URL.startswith("https://www.researchforgehq.com/enterprise?")
+    assert "utm_source=dashboard" in star_prompt.TEAMS_URL
+
+
+def test_user_install_ends_with_the_teams_line_on_stderr(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from typer.testing import CliRunner
+
+    from researchforge.cli import app
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    runner = CliRunner()
+    result = runner.invoke(app, ["claude", "install", "--user"])
+    assert result.exit_code == 0, result.output
+    assert star_prompt.TEAMS_URL in result.stderr
+    assert star_prompt.TEAMS_URL not in result.stdout
+
+    as_json = runner.invoke(app, ["claude", "install", "--user", "--json"])
+    assert as_json.exit_code == 0
+    assert star_prompt.TEAMS_URL not in as_json.output  # machine output stays clean
