@@ -101,6 +101,27 @@ def prepare_baseline(
     )
 
 
+SLOW_BENCHMARK_SECONDS = 15 * 60
+"""A full benchmark slower than this, with no screening step, gets a warning."""
+
+
+def screening_advice(screening_command: str | None, full_seconds: float) -> str | None:
+    """Advice when every variant would pay for a slow full benchmark, or None.
+
+    On the Spooky benchmark the contract had no screening command, so each
+    variant ran the full 8 to 222 minute benchmark, including ones a quick
+    subset would have thrown out in minutes.
+    """
+    if screening_command or full_seconds <= SLOW_BENCHMARK_SECONDS:
+        return None
+    return (
+        f"the full benchmark took {full_seconds / 60:.0f} min and the contract has no "
+        "execution.screening_command, so every variant pays for a full run. Add a quick "
+        "screening command (a data subset, fewer epochs or steps) that writes the same "
+        "result file: variants that fail it are rejected in minutes."
+    )
+
+
 def _redact_logs(paths: list[Path], secrets: dict[str, str]) -> None:
     """Replace forwarded secret values with <redacted:NAME> in persisted logs."""
     if not secrets:
@@ -269,6 +290,12 @@ def run_baseline(
         )
 
     completed_at = datetime.now(UTC)
+    advice = screening_advice(
+        spec.execution.screening_command,
+        (completed_at - started_at).total_seconds() / max(n_runs, 1),
+    )
+    if advice is not None and status is BaselineStatus.SUCCEEDED:
+        warnings.append(advice)
     run = BaselineRun(
         baseline_id=baseline_id,
         contract_id=prep.contract.contract_id,

@@ -48,6 +48,9 @@ literature" — never claim novelty.
 - novelty_confidence must be "low", "medium", or "unknown" — NEVER "high".
 - feasibility must be "low", "medium", or "high".
 - estimated_effort must be "low", "medium", or "high".
+- expected_gain must be "low", "medium", or "high": how far the primary metric \
+would move if the hypothesis holds. Judge the size of the effect, not how easy \
+it is; a costly idea can still have a high expected gain.
 - ImpactDirection must be "increase", "decrease", or "unknown".
 - direction_id pattern: dir-001, dir-002, ...
 - evidence_id pattern: ev-001, ev-002, ...

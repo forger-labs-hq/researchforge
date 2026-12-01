@@ -44,6 +44,13 @@ researchforge experiment plan hyp-002 --parent exp-008 --json
 The exported context's `repository` section shows the files **as `exp-008`
 leaves them**. Write the change against those contents.
 
+The command may end in `--move`. `probe` means this hypothesis has never
+run here: write **exactly one** variant, the most direct and cheapest test
+of the idea. More variants come only after it beats what it was built on;
+then the next move is `deepen` (2-4 new variants; don't repeat the probe).
+`retry` means the last try crashed because of the machine (out of memory, a
+GPU error): write one variant of the same idea that needs less.
+
 **To combine two independent improvements (merge)** — when `merge_opportunities` is set:
 
 ```bash

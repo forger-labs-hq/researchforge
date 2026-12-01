@@ -132,6 +132,7 @@ class FakeAI:
         model_hint: str | None,
         parent_experiment_id: str | None,
         on_progress: Callable[[str], None] | None = None,
+        moves: object = None,
     ) -> list[str]:
         self.plan_calls += 1
         self.parents_seen.append(parent_experiment_id)
@@ -248,16 +249,16 @@ class TestMeasuredOutcome:
         assert result.baseline_value == pytest.approx(0.80)
         assert result.metric_name == "f1"
 
-    def test_a_second_round_is_planned_from_a_resynthesized_hypothesis(
-        self, fake_ai: FakeAI
-    ) -> None:
-        _run(AutorunConfig(global_stall=1, compound=False, yes=True))
+    def test_new_hypotheses_come_once_the_known_ones_are_spent(self, fake_ai: FakeAI) -> None:
+        """Round 1 is hyp-001's single first try; it wins, so round 2 deepens it.
+        Only then is there nothing left, and round 3 plans a resynthesized idea."""
+        _run(AutorunConfig(global_stall=2, compound=False, yes=True))
 
         assert fake_ai.resynth_calls == 1
-        assert fake_ai.plan_calls == 2
+        assert fake_ai.plan_calls == 3
 
     def test_the_research_log_is_fed_back_into_resynthesis(self, fake_ai: FakeAI) -> None:
-        _run(AutorunConfig(global_stall=1, compound=False, yes=True))
+        _run(AutorunConfig(global_stall=2, compound=False, yes=True))
 
         assert "Current best" in fake_ai.last_log
         assert "exp-001" in fake_ai.last_log
@@ -549,7 +550,9 @@ class TestPreviewingTheNextMove:
         assert move.node_id == "exp-001"
         assert move.node_gain > 0
         assert ("hyp-009", "Knob idea hyp-009") in move.hypotheses
-        assert move.command == "researchforge experiment plan hyp-009 --parent exp-001"
+        # hyp-009 has never run here: a probe, one variant.
+        assert move.command == "researchforge experiment plan hyp-009 --parent exp-001 --move probe"
+        assert move.move == "probe"
         assert move.needs_resynthesis is False
 
     def test_the_baseline_is_named_by_absence_rather_than_a_sentinel(self, fake_ai: FakeAI) -> None:

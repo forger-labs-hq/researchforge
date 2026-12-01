@@ -66,6 +66,11 @@ RULES:
 - Each experiment tests ONE change
 - Keep every variant runnable: the benchmark command must still work and still
   write the result file
+- NEVER swallow the change being tested: no try/except around it that carries
+  on without it, no "continuing without …". If it cannot run (out of memory, a
+  missing package, an error), let the run fail. A run that falls back silently
+  measures its parent and is rejected; an honest crash caused by the machine is
+  retried
 
 OUTPUT FORMAT — output EXACTLY this structure:
 <plan>

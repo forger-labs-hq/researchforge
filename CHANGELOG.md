@@ -2,6 +2,38 @@
 
 ## Unreleased
 
+- **A result counts only when it beats what it was built on.** Before, every experiment was
+  judged against the baseline alone, so every child of a good parent was "promising". On the
+  Spooky benchmark that included five runs whose change never ran (they hit an error, printed
+  "continuing WITHOUT …" and measured their parent), and the search built its next round on
+  one of them. Now a child must beat both the baseline and its parent. A child that beats only
+  the baseline is rejected as worse than its parent. A score identical to the parent's is
+  rejected as "no effect". A run that exited cleanly but logged an error its parent didn't
+  (out of memory, a step skipped) is rejected for that error, and the reason quotes the line.
+  The search never builds on either. The planner is also told never to swallow the change it
+  is testing.
+- **Auto-run tries every idea once before going deep on any.** It used to run hypotheses in
+  the order they were written, each with a full plan of 3-4 variants. On Spooky the winning
+  idea, transformer fine-tuning, waited 9 hours behind three ideas that gained under 0.004
+  each. Now:
+  - each idea's first plan is a single variant, the most direct test;
+  - more variants of an idea come only once that single try beats its parent;
+  - untried ideas go first, ordered by the expected gain the synthesis step now records,
+    then by effort;
+  - once 2 variants of an idea fail to beat their parent, the rest of its plan is cancelled
+    ("plateau").
+  Replaying the Spooky run's real hypotheses and outcomes, the winning idea is tried 5th
+  instead of 12th and produces its winner 6th instead of 21st.
+- **A crash the machine caused isn't held against the idea.** Running out of memory, a GPU
+  error, a killed process, a full disk or a dropped connection now marks the run as an
+  infrastructure failure. The stage is retried once as it is. If it fails again, the idea
+  gets one more plan written to need less (smaller batch, gradient accumulation, shorter
+  inputs) before it counts as tried. On Spooky, two 35-second out-of-memory crashes, caused by
+  other processes holding the GPU, had parked the winning idea for most of the night.
+- **A warning when there's no quick screening step.** `baseline run` warns, and `contract
+  approve` warns once a baseline has been timed, when the full benchmark takes over 15 minutes
+  and the contract has no `screening_command`: every variant then pays for a full run. The
+  baseline skill now proposes a screening command for slow benchmarks.
 - **Contributors: CI and your checkout use the same linters again.** The `dev` extra now pins
   `ruff>=0.17.6,<0.18` and `mypy>=2.4.1,<2.5`. Before, it asked only for `ruff>=0.4`, so CI
   picked up a newer ruff that also formats Python blocks in Markdown and failed on
