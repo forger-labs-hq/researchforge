@@ -16,6 +16,15 @@ from researchforge.config.registry import researchforge_home
 
 REPO_URL = "https://github.com/forger-labs-hq/researchforge"
 
+TEAMS_URL = (
+    "https://www.researchforgehq.com/enterprise?utm_source=dashboard&utm_medium=product#pilot"
+)
+"""Where "ResearchForge for teams" points: the website's pilot section, not the
+booking tool itself, so the calendar can change without a release. Opening it
+sends nothing; the page is only opened."""
+
+TEAMS_LINE = f"Using ResearchForge with a team? Book a pilot: {TEAMS_URL}"
+
 STAR_LINE = (
     "⭐ ResearchForge just found its first improvement for you. If it saved you "
     f"time, a GitHub star helps other people find it: {REPO_URL}\n"

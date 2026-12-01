@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **"ResearchForge for teams: book a pilot" in the dashboard.** The sidebar now has this link
+  under "Star ResearchForge on GitHub", and `researchforge claude install --user` ends with the
+  same link (on stderr). It opens the website's pilot page in a new tab and sends nothing.
 - **Contributors: CI and your checkout use the same linters again.** The `dev` extra now pins
   `ruff>=0.17.6,<0.18` and `mypy>=2.4.1,<2.5`. Before, it asked only for `ruff>=0.4`, so CI
   picked up a newer ruff that also formats Python blocks in Markdown and failed on
