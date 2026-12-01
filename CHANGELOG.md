@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.11 — Results judged against their parent, a one-minute demo, quieter auto-run (2026-12-01)
 
 - **Nothing changes your machine for good without asking first.** The Claude plugin directory
   turned down 0.4.10 because a skill could make a standing change without saying so. Now every
