@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- **Kaggle auto-run stops relaunching when there's nothing to run.** With back-to-back
+  launches on, a launch that ran 0 rounds was followed by another about 5 minutes later, all
+  day. On 1 Dec that was 100 Claude sessions on one project (about $65) and 135 on another
+  (about $47). Each one correctly found nothing worth running. Now a launch that runs nothing
+  records what it was waiting on, and the next one waits until something it could use changes:
+  a new or answered question, a scored submission, a finished round, a new top idea, your
+  steering or settings. Even then it waits at least 30 minutes. If nothing changes, it waits an
+  hour, doubling up to six. The dashboard says why it is waiting, in the agent's own words, and
+  when it will try next. Replaying that day's real timelines, the 100 and 135 launches become
+  10 and 6.
+- **Auto-run respects the experiment budget.** When the setup's `max_experiments` is used up,
+  auto-run doesn't launch. It says so on the dashboard and in one push, and you can raise the
+  budget in Run configs. Before, the budget was shown (as low as −136) but never enforced.
+- **No more "0 round(s) ran" pushes, and no repeats.** A launch that ran nothing no longer
+  pushes anything, in Kaggle and repository auto-run alike. No project pushes the same message
+  twice in a row within a day. The "0 round(s) ran" messages had used up ntfy's daily quota for
+  the whole machine, so that day's other messages never arrived.
 - **A result counts only when it beats what it was built on.** Before, every experiment was
   judged against the baseline alone, so every child of a good parent was "promising". On the
   Spooky benchmark that included five runs whose change never ran (they hit an error, printed

@@ -16,6 +16,7 @@ Two files in ``.overnight_<slug>/``:
 
 from __future__ import annotations
 
+import contextlib
 import re
 import uuid
 from dataclasses import asdict, dataclass, field
@@ -552,16 +553,58 @@ def notify_topic(artifacts_dir: Path | None) -> tuple[str, str]:
     return (machine, "machine") if machine else ("", "")
 
 
+LAST_PUSH_FILE = "last_push.json"
+REPEAT_WINDOW_SECONDS = 24 * 3600
+
+
+def _repeat(artifacts_dir: Path | None, category: str, message: str) -> bool:
+    """Whether this exact push was the last one this project sent, within a day."""
+    if artifacts_dir is None:
+        return False
+    last = read_json(artifacts_dir / LAST_PUSH_FILE, None)
+    if not isinstance(last, dict):
+        return False
+    if last.get("category") != category or last.get("message") != message:
+        return False
+    try:
+        sent_at = datetime.fromisoformat(str(last.get("sent_at")))
+    except ValueError:
+        return False
+    return (datetime.now() - sent_at).total_seconds() < REPEAT_WINDOW_SECONDS
+
+
+def _remember_sent(artifacts_dir: Path | None, category: str, message: str) -> None:
+    if artifacts_dir is None:
+        return
+    with contextlib.suppress(OSError):
+        atomic_write_json(
+            artifacts_dir / LAST_PUSH_FILE,
+            {
+                "category": category,
+                "message": message,
+                "sent_at": datetime.now().isoformat(timespec="seconds"),
+            },
+        )
+
+
 def notify(
     artifacts_dir: Path, category: str, message: str, *, topic: str = "", priority: str = "default"
 ) -> bool:
-    """Push a notification if this competition's level allows ``category``. Never raises."""
+    """Push a notification if this competition's level allows ``category``. Never raises.
+
+    The same message is never pushed twice in a row for one project within a day:
+    a loop that repeats itself must not spend the machine's ntfy quota. (A Kaggle
+    auto-run pushing "0 round(s) ran" every 5 minutes once used it all up, and the
+    day's other messages never arrived.)
+    """
     import os
 
     if not should_notify(artifacts_dir, category):
         return False
     topic = topic or notify_topic(artifacts_dir)[0]
     if not topic:
+        return False
+    if _repeat(artifacts_dir, category, message):
         return False
     try:
         from researchforge.notifications.service import Channel, Notification, send_notification
@@ -574,7 +617,7 @@ def notify(
                 if artifacts_dir.name == ".researchforge"
                 else artifacts_dir.name.removeprefix(".overnight_")
             )
-            return send_notification(
+            sent = send_notification(
                 Notification(
                     title=f"ResearchForge: {slug}",
                     message=message,
@@ -582,6 +625,9 @@ def notify(
                     priority=priority,
                 )
             )
+            if sent:
+                _remember_sent(artifacts_dir, category, message)
+            return sent
         finally:
             if old is None:
                 os.environ.pop("NTFY_TOPIC", None)
