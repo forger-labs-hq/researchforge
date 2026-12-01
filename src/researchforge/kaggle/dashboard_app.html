@@ -42,6 +42,7 @@ nav { padding: 8px; flex: 1; overflow-y: auto; }
 .nav .count { font-size: 11px; color: var(--dim); }
 .foot { padding: 10px 12px; border-top: 1px solid var(--border); font-size: 11px; color: var(--dim); }
 .foot .star { display: inline-block; margin-bottom: 6px; color: var(--amber); }
+.foot .teams { display: inline-block; margin-bottom: 6px; color: var(--dim); text-decoration: underline; }
 .star-card { border-color: #78350f; background: #1c1607; }
 .star-card .hd { padding: 10px 12px; }
 main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
@@ -158,7 +159,7 @@ pre.log { background: #0b0e14; border: 1px solid var(--border); border-radius: 6
       <label><input type="checkbox" id="show-copies"> Show backups &amp; worktree copies</label>
     </div>
     <nav id="nav"></nav>
-    <div class="foot" id="foot"><a class="star" href="https://github.com/forger-labs-hq/researchforge" target="_blank" rel="noopener">⭐ Star ResearchForge on GitHub</a><br>Connecting…</div>
+    <div class="foot" id="foot"><a class="star" href="https://github.com/forger-labs-hq/researchforge" target="_blank" rel="noopener">⭐ Star ResearchForge on GitHub</a><br><a class="teams" href="https://www.researchforgehq.com/enterprise?utm_source=dashboard&amp;utm_medium=product#pilot" target="_blank" rel="noopener">ResearchForge for teams: book a pilot</a><br>Connecting…</div>
   </aside>
   <main>
     <header>
@@ -199,6 +200,9 @@ const S = {
 function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
 const REPO_URL = "https://github.com/forger-labs-hq/researchforge";
 const STAR_LINK = `<a class="star" href="${REPO_URL}" target="_blank" rel="noopener">⭐ Star ResearchForge on GitHub</a><br>`;
+// The website's pilot section, not the booking tool, so the calendar can change without a release.
+const TEAMS_URL = "https://www.researchforgehq.com/enterprise?utm_source=dashboard&utm_medium=product#pilot";
+const TEAMS_LINK = `<a class="teams" href="${TEAMS_URL}" target="_blank" rel="noopener">ResearchForge for teams: book a pilot</a><br>`;
 // One-time thank-you card on Home after the first improvement; gone for good once starred or dismissed.
 function starCard(live) {
   if (lsGet("rf.star") || !live.some(p => p.experiments.some(e => e.status === "improved"))) return "";
@@ -360,7 +364,7 @@ function tick() {
   else live.innerHTML = `<span class="dot d-green pulse"></span><span style="color:var(--green)">Live</span><span class="dim">· ${age}s</span>`;
   document.querySelectorAll("[data-ts]").forEach(el => { el.textContent = ago(el.dataset.ts); });
   if (S.data) document.getElementById("foot").innerHTML =
-    `${STAR_LINK}Data changed ${ago(S.data.generated_at)} (built in ${S.data.build_ms}ms)<br>${plural(S.data.totals.projects, "project")} · ${S.data.discovery.scan_roots.length} scan roots${(S.data.discovery.hidden_roots || []).length ? ` · ${S.data.discovery.hidden_roots.length} hidden` : ""}<br>Polling every ${POLL_MS / 1000}s`;
+    `${STAR_LINK}${TEAMS_LINK}Data changed ${ago(S.data.generated_at)} (built in ${S.data.build_ms}ms)<br>${plural(S.data.totals.projects, "project")} · ${S.data.discovery.scan_roots.length} scan roots${(S.data.discovery.hidden_roots || []).length ? ` · ${S.data.discovery.hidden_roots.length} hidden` : ""}<br>Polling every ${POLL_MS / 1000}s`;
 }
 setInterval(tick, 1000);
 

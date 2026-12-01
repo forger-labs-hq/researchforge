@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **"ResearchForge for teams: book a pilot" in the dashboard.** The sidebar now has this link
+  under "Star ResearchForge on GitHub", and `researchforge claude install --user` ends with the
+  same link (on stderr). It opens the website's pilot page in a new tab and sends nothing.
 - **Kaggle auto-run stops relaunching when there's nothing to run.** With back-to-back
   launches on, a launch that ran 0 rounds was followed by another about 5 minutes later, all
   day. On 1 Dec that was 100 Claude sessions on one project (about $65) and 135 on another
