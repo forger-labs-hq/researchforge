@@ -25,6 +25,14 @@ metric must match a key in that result, and `permissions.editable_paths` /
 `protected_paths` decide what experiments may touch. Benchmarks and
 evaluation code belong in `protected_paths`.
 
+If the full benchmark takes more than a few minutes, propose an
+`execution.screening_command` too: the same benchmark on a data subset, or
+with fewer epochs or steps, writing the same result file. Every variant runs
+it first, and one that does clearly worse is rejected before it pays for a
+full run. Without one, a 2-hour benchmark costs 2 hours per variant;
+`baseline run` warns when the full run took over 15 minutes and there is no
+screening command.
+
 ## 2. Validate and approve
 
 ```bash

@@ -15,7 +15,9 @@ algo = pathlib.Path("src/algo.py")
 if algo.is_file():
     namespace: dict = {}
     exec(algo.read_text(encoding="utf-8"), namespace)  # noqa: S102 — fixture only
-    improvement = namespace.get("IMPROVEMENT", 0)
+    # BONUS lets a second branch raise f1 from other lines of the file, so two
+    # branches can each improve it without their diffs overlapping.
+    improvement = namespace.get("IMPROVEMENT", 0) + namespace.get("BONUS", 0)
     latency = namespace.get("LATENCY", 100.0)
 
 result = {

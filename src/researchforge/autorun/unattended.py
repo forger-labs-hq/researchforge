@@ -439,7 +439,11 @@ def start_if_ready(root: Path) -> tuple[str, str]:
     return "ok", f"started {cfg.driver} for up to {rounds} round(s), pid {rec['pid']}"
 
 
+STOP_WAIT_SECONDS = _kaggle.STOP_WAIT_SECONDS
+
+
 def stop_launch(root: Path) -> dict[str, Any] | None:
+    """Stop the running launch and wait until it has (see `auto_run.stop_launch`)."""
     return _kaggle.stop_launch(rf_dir(root))
 
 
@@ -452,7 +456,9 @@ def _run_approved(conn: sqlite3.Connection, plan_id: str, metric_gate: bool) -> 
     prep, run = start_run(conn, plan_id)
     if not metric_gate:
         prep = replace(prep, settings=prep.settings.model_copy(update={"metric_gate": False}))
-    summary = execute_run(conn, prep, run)
+    from researchforge.autorun.frontier import PLATEAU_VARIANTS
+
+    summary = execute_run(conn, prep, run, plateau=PLATEAU_VARIANTS)
     return {"plan_id": plan_id, "counts": dict(summary.counts), "promising": summary.promising}
 
 
@@ -626,6 +632,56 @@ def run_child(root: Path) -> int:
 # ---------------------------------------------------------------------------
 # The monitor cycle
 # ---------------------------------------------------------------------------
+
+MONITOR_PID_FILE = "monitor.pid"
+
+
+def monitor_holder(root: Path) -> int | None:
+    """The pid of another live monitor already watching this project, if any."""
+    try:
+        pid = int((rf_dir(root) / MONITOR_PID_FILE).read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        return None
+    if pid == os.getpid() or not _kaggle._running(pid):
+        return None
+    return pid
+
+
+def claim_monitor(root: Path) -> int | None:
+    """Become this project's one monitor. Returns the other monitor's pid if one runs.
+
+    Two monitors on one project each run every sensor, launches included: in a
+    benchmark a monitor left over from an aborted attempt kept running for 12 h
+    in a reused folder and ran its own paper scan and briefing there beside the
+    new attempt's monitor.
+    """
+    holder = monitor_holder(root)
+    if holder is not None:
+        return holder
+    (rf_dir(root) / MONITOR_PID_FILE).write_text(f"{os.getpid()}\n", encoding="utf-8")
+    return None
+
+
+def release_monitor(root: Path) -> None:
+    path = rf_dir(root) / MONITOR_PID_FILE
+    with contextlib.suppress(OSError, ValueError):
+        if int(path.read_text(encoding="utf-8").strip()) == os.getpid():
+            path.unlink()
+
+
+def monitor_done(root: Path) -> str | None:
+    """Why a long-running monitor should exit now, or None to keep watching.
+
+    The monitor loop used to run until killed. Turning auto-run off, or deleting
+    the project, left it polling forever.
+    """
+    if not (rf_dir(root) / "researchforge.db").is_file():
+        return "the project is gone"
+    cfg = RepoAutoRunConfig.load(root)
+    if not cfg.enabled and cfg.papers_hours <= 0 and not cfg.briefing_at:
+        return "auto-run, the paper scan and the briefing are all off"
+    return None
+
 
 SENSORS = (
     ("auto_run", "Starts a launch when the gates allow; plans wait for your approval"),
