@@ -211,6 +211,11 @@ needed to reach a frozen baseline; the three canonical variants are written for
 you. [`examples/docker-python`](../examples/docker-python/README.md) is the same
 demo under Docker isolation.
 
+> **In a hurry?** `researchforge demo` does all of this in one command, in under a
+> minute: it builds the project in `./researchforge-demo` and runs the normalize,
+> bigram and stricter-threshold changes through the same funnel. The steps below
+> are the same journey one command at a time, so you can see each gate.
+
 ### Step 1 — Set up
 
 ```bash

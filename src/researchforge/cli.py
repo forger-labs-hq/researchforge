@@ -24,6 +24,7 @@ from researchforge.config.paths import is_initialized, researchforge_dir
 from researchforge.config.paths_cli import paths_command
 from researchforge.contract.cli import contract_app
 from researchforge.cursor.cli import cursor_app
+from researchforge.demo import demo_command
 from researchforge.domain.project import Project, ProjectMode, ProjectStatus
 from researchforge.execution.cli import baseline_app
 from researchforge.experiments.cli import experiment_app, results_app, validate_command
@@ -382,6 +383,9 @@ def all_status_command(
 
 
 app.add_typer(all_app, name="all", rich_help_panel=INTEGRATIONS)
+
+
+app.command("demo", rich_help_panel=SETUP)(demo_command)
 
 
 @app.command(rich_help_panel=SETUP)

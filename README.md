@@ -27,6 +27,29 @@ https://github.com/user-attachments/assets/4ac96b88-c16d-4332-a660-534ccc3bdec1
 
 # Try it tonight
 
+<a id="quickstart"></a>
+
+### See it work first: one minute, no GPU, no API key, no Kaggle account
+
+```bash
+pip install researchforge
+researchforge demo
+```
+
+It copies a small sentiment classifier into `./researchforge-demo`, approves its contract (raise F1, keep p95 latency at or under 200 ms), freezes the baseline, and tests three changes, each in its own git worktree. This is the real funnel a project uses, and the numbers are the same on every machine:
+
+```text
+Baseline (frozen)  f1 0.75 · p95 latency 72 ms
+
+  ✓ kept      Normalize case and punctuation: f1 0.90 (+0.15)
+  ✗ rejected  Read negations with bigrams
+              hard constraint violated at screening: p95_latency_ms (432.0 <= 200.0 is false)
+  ✗ rejected  Stricter positive threshold
+              screening primary metric 0.5714 is 23.8% worse than the screening baseline 0.75 (> 10.0% margin)
+```
+
+A better F1 that breaks the latency budget is thrown out, and a change that makes things worse never gets near your code. Then, in `researchforge-demo`: `researchforge dashboard --open` to see every run, `researchforge validate run-001` to confirm the winner, and `researchforge ship branch` for the winning change as a clean git branch. Needs Python 3.12+ and git.
+
 ### 1. Install (one minute)
 
 ```bash

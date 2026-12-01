@@ -64,6 +64,10 @@ exclude = ["assets/*.mp4", "assets/screenshots"]
 [tool.hatch.build.targets.wheel]
 packages = ["src/researchforge"]
 
+# `researchforge demo` copies this example; installs from PyPI need it inside the package.
+[tool.hatch.build.targets.wheel.force-include]
+"examples/simple-python" = "researchforge/_demo/simple-python"
+
 [tool.ruff]
 line-length = 100
 target-version = "py312"
