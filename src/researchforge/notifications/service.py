@@ -10,15 +10,25 @@ With no topic set, nothing is sent: a shared default topic would let anyone read
 
 Setup (one-time, survives across Claude Code sessions):
   researchforge notify setup --topic <your-ntfy-topic>
+
+ntfy.sh limits how many messages one machine (one IP) may send a day, across every
+topic. So ordinary pushes are capped per machine: past ``PUSHES_PER_HOUR`` in the last
+hour, a push waits and goes out with the next one as a single digest. High and urgent
+pushes (failures, questions, approvals) always go at once.
 """
 
 from __future__ import annotations
 
+import contextlib
+import dataclasses
+import fcntl
 import os
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Iterator
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
@@ -36,6 +46,8 @@ class Notification:
     channel: Channel = Channel.NTFY
     priority: str = "default"  # low / default / high / urgent  (ntfy levels)
     tags: list[str] = field(default_factory=list)  # ntfy emoji tags e.g. ["white_check_mark"]
+    topic: str = ""  # ntfy topic; "" = the configured one (NTFY_TOPIC / notify.json)
+    server: str = ""  # ntfy server; "" = the configured one
 
     def __post_init__(self) -> None:
         if self.tags is None:
@@ -46,7 +58,7 @@ class Notification:
 _NOTIFICATION_LOG = Path.home() / ".config" / "researchforge" / "notification_log.jsonl"
 
 
-def _append_notification_log(notif: Notification, sent: bool) -> None:
+def _append_notification_log(notif: Notification, sent: bool, *, held: bool = False) -> None:
     """Append one line to the notification log for the Timeline view."""
     try:
         import json as _json
@@ -60,6 +72,8 @@ def _append_notification_log(notif: Notification, sent: bool) -> None:
             "priority": notif.priority,
             "sent": sent,
         }
+        if held:
+            entry["held"] = True  # goes out later in a digest
         with _NOTIFICATION_LOG.open("a", encoding="utf-8") as f:
             f.write(_json.dumps(entry) + "\n")
     except Exception:
@@ -72,8 +86,10 @@ def _append_notification_log(notif: Notification, sent: bool) -> None:
 
 
 def send_notification(notif: Notification) -> bool:
-    """Send a notification. Returns True if sent successfully."""
+    """Send a notification. Returns True if sent, or held for the next digest."""
     if notif.channel == Channel.NTFY:
+        if notif.priority not in URGENT_PRIORITIES and pushes_per_hour() > 0:
+            return _send_capped(notif)
         sent = _send_ntfy(notif)
     elif notif.channel == Channel.TELEGRAM:
         sent = _send_telegram(notif)
@@ -81,6 +97,147 @@ def send_notification(notif: Notification) -> bool:
         sent = False
     _append_notification_log(notif, sent)
     return sent
+
+
+# ---------------------------------------------------------------------------
+# Hourly cap and digest (ntfy's daily quota is per machine, not per topic)
+# ---------------------------------------------------------------------------
+
+PUSHES_PER_HOUR = 3
+URGENT_PRIORITIES = frozenset({"high", "urgent"})
+DIGEST_MAX_CHARS = 3500  # ntfy takes up to 4096 bytes per message
+
+
+def pushes_per_hour() -> int:
+    """Ordinary pushes allowed per rolling hour; RESEARCHFORGE_PUSHES_PER_HOUR=0 lifts the cap."""
+    raw = os.environ.get("RESEARCHFORGE_PUSHES_PER_HOUR", "").strip()
+    try:
+        return max(0, int(raw)) if raw else PUSHES_PER_HOUR
+    except ValueError:
+        return PUSHES_PER_HOUR
+
+
+def _budget_path() -> Path:
+    return _NOTIFICATION_LOG.parent / "push_budget.json"
+
+
+@contextlib.contextmanager
+def _push_budget() -> Iterator[dict[str, Any]]:
+    """The machine-wide push record, locked against other ResearchForge processes.
+
+    ``sent``: times of ordinary pushes in the last hour. ``held``: pushes waiting
+    for the next digest. Saved on exit.
+    """
+    path = _budget_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with (path.parent / (path.name + ".lock")).open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            state: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            state = {}
+        cutoff = (datetime.now() - timedelta(hours=1)).isoformat(timespec="seconds")
+        state["sent"] = [t for t in state.get("sent", []) if str(t) > cutoff]
+        state["held"] = list(state.get("held", []))
+        yield state
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(state, indent=1), encoding="utf-8")
+        tmp.replace(path)
+
+
+def _destination(notif: Notification) -> tuple[str, str]:
+    return notif.topic or _ntfy_topic(), notif.server or _ntfy_server()
+
+
+def _held_entry(notif: Notification, topic: str, server: str) -> dict[str, Any]:
+    return {
+        "at": datetime.now().isoformat(timespec="seconds"),
+        "topic": topic,
+        "server": server,
+        "title": notif.title,
+        "message": notif.message,
+    }
+
+
+def _digest(held: list[dict[str, Any]], topic: str, server: str) -> Notification:
+    """One push that carries every held one, oldest first, in the original words."""
+    lines: list[str] = []
+    for h in held:
+        title = str(h.get("title") or "").removeprefix("ResearchForge: ")
+        at = str(h.get("at", ""))[11:16]
+        lines.append(f"• {at} {title}: {h.get('message', '')}".strip())
+    body = "\n".join(lines)
+    if len(body) > DIGEST_MAX_CHARS:
+        body = body[: DIGEST_MAX_CHARS - 40].rstrip() + "\n… (the rest is on the dashboard)"
+    return Notification(
+        title=f"ResearchForge: {len(held)} updates",
+        message=body,
+        tags=["inbox_tray"],
+        topic=topic,
+        server=server,
+    )
+
+
+def _send_capped(notif: Notification) -> bool:
+    """Send now if the hour has room (with anything held for this topic), else hold it."""
+    topic, server = _destination(notif)
+    if not topic:
+        _append_notification_log(notif, False)
+        return False
+    with _push_budget() as budget:
+        if len(budget["sent"]) >= pushes_per_hour():
+            budget["held"].append(_held_entry(notif, topic, server))
+            _append_notification_log(notif, False, held=True)
+            return True
+        mine = [h for h in budget["held"] if (h.get("topic"), h.get("server")) == (topic, server)]
+        rest = [h for h in budget["held"] if h not in mine]
+        outgoing = (
+            _digest([*mine, _held_entry(notif, topic, server)], topic, server)
+            if mine
+            else dataclasses.replace(notif, topic=topic, server=server)
+        )
+        sent = _send_ntfy(outgoing)
+        budget["sent"].append(datetime.now().isoformat(timespec="seconds"))
+        budget["held"] = rest if sent else [*rest, *mine]
+    _append_notification_log(notif, sent)
+    return sent
+
+
+def flush_held_pushes() -> int:
+    """Send what waited, one digest per topic, as far as the hour allows. Returns digests sent.
+
+    The monitors call this every few minutes, so a held push never waits much past
+    the hour even when nothing else is sent.
+    """
+    cap = pushes_per_hour() or 1_000_000  # 0 lifted the cap: send everything that waited
+    sent_count = 0
+    with _push_budget() as budget:
+        groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
+        for h in budget["held"]:
+            groups.setdefault((str(h.get("topic", "")), str(h.get("server", ""))), []).append(h)
+        still: list[dict[str, Any]] = []
+        for (topic, server), held in groups.items():
+            if len(budget["sent"]) >= cap:
+                still += held
+                continue
+            one = held[0]
+            outgoing = (
+                _digest(held, topic, server)
+                if len(held) > 1
+                else Notification(
+                    title=str(one.get("title", "")),
+                    message=str(one.get("message", "")),
+                    topic=topic,
+                    server=server,
+                )
+            )
+            if _send_ntfy(outgoing):
+                sent_count += 1
+            else:
+                still += held
+            budget["sent"].append(datetime.now().isoformat(timespec="seconds"))
+        budget["held"] = still
+    return sent_count
 
 
 def notify_new_hypotheses(
@@ -319,10 +476,10 @@ def _send_ntfy(notif: Notification) -> bool:
     """
     import json as _json
 
-    topic = _ntfy_topic()
+    topic = notif.topic or _ntfy_topic()
     if not topic:
         return False
-    url = _ntfy_server()  # POST to server root; topic goes in the body
+    url = (notif.server or _ntfy_server()).rstrip("/")  # POST to server root; topic in the body
 
     # ntfy priority mapping: low=1, default=3, high=4, urgent=5
     _priority_map = {"low": 1, "default": 3, "high": 4, "urgent": 5}

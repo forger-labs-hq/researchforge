@@ -6,6 +6,7 @@ The commands behind the dashboard's repo automation card; see
 
 from __future__ import annotations
 
+import contextlib
 import json
 import sys
 import time
@@ -15,6 +16,7 @@ from typing import Annotated
 import typer
 
 from researchforge.autorun import unattended as ua
+from researchforge.notifications.service import flush_held_pushes
 from researchforge.utils.output import JsonOption
 
 auto_run_app = typer.Typer(
@@ -215,6 +217,8 @@ def monitor_cmd(
     root = _root(path)
     while True:
         state = ua.monitor_cycle(root)
+        with contextlib.suppress(Exception):
+            flush_held_pushes()  # pushes the hourly cap held back go out as one digest
         stamp = state.get("last_cycle_at")
         for name, rec in (state.get("sensors") or {}).items():
             typer.echo(f"[{stamp}] {name}: {rec.get('status')} — {rec.get('detail')}")
