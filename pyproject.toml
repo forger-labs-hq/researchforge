@@ -39,8 +39,8 @@ serve = [
 dev = [
   "pytest>=8.0",
   "pytest-cov>=5.0",
-  "ruff>=0.4",
-  "mypy>=1.9",
+  "ruff>=0.17.6,<0.18",
+  "mypy>=2.4.1,<2.5",
   "types-PyYAML",
   "fastapi>=0.111",
   "uvicorn>=0.30",
