@@ -665,6 +665,137 @@ def round_in_flight(artifacts_dir: Path) -> bool:
     )
 
 
+EMPTY_LAUNCH_MIN_GAP_MINUTES = 30
+"""After a launch that ran nothing, the shortest wait even when something changed."""
+
+EMPTY_LAUNCH_COOLDOWN_MINUTES = (60, 360)
+"""After a launch that ran nothing and nothing changed since: the first wait, and the
+longest. It doubles with each empty launch in a row."""
+
+
+def situation(artifacts_dir: Path) -> str:
+    """A fingerprint of everything that could make a round worth running now.
+
+    The ideas at the top of the pool, the questions and their answers, the scored
+    submissions, the rounds, your steering and the settings. A launch that ran
+    nothing records it, and the next launch waits until it changes. Before this,
+    back-to-back launches re-started every ~5 minutes all day: each Claude session
+    concluded, correctly, that nothing was worth running, and cost about $0.50.
+    """
+    import hashlib
+
+    from researchforge.kaggle import control
+    from researchforge.kaggle.hypothesis_pool import idea_key, rank_untested, setup_direction
+
+    def safe(read: Any) -> Any:
+        try:
+            return read()
+        except Exception:
+            return None
+
+    snap = read_json(artifacts_dir / "submissions.json", {}) or {}
+    scored = [
+        (s.get("ref") or s.get("date"), s.get("publicscore", s.get("publicScore")))
+        for s in (snap.get("submissions", []) if isinstance(snap, dict) else [])
+        if isinstance(s, dict) and s.get("publicscore", s.get("publicScore")) not in (None, "")
+    ]
+    parts = {
+        "top_ideas": safe(
+            lambda: [
+                idea_key(str(h.get("idea") or ""))
+                for h in rank_untested(artifacts_dir, setup_direction(artifacts_dir))[:5]
+            ]
+        ),
+        "questions": safe(
+            lambda: sorted((i.id, i.status) for i in control.load_interactions(artifacts_dir))
+        ),
+        "scored": sorted(map(str, scored)),
+        "rounds": safe(lambda: rounds_total(artifacts_dir)),
+        "control": read_json(artifacts_dir / "loop_control.json", None),
+        "steering": read_json(artifacts_dir / "steering.json", None),
+        "pins": read_json(artifacts_dir / "pinned_ideas.json", None),
+        "setup_budget": (read_json(artifacts_dir / "overnight_setup.json", {}) or {}).get(
+            "max_experiments"
+        ),
+        "config": read_json(artifacts_dir / CONFIG_FILE, None),
+    }
+    blob = json.dumps(parts, sort_keys=True, default=str)
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:16]
+
+
+def _empty_streak(state: dict[str, Any]) -> int:
+    streak = 0
+    for record in reversed([h for h in state.get("history", []) if isinstance(h, dict)]):
+        if record.get("status") == "finished" and not record.get("rounds_run"):
+            streak += 1
+        else:
+            break
+    return streak
+
+
+def empty_launch_wait(
+    artifacts_dir: Path, now: datetime | None = None
+) -> tuple[datetime, bool, str] | None:
+    """When the next launch may start after one that ran nothing, or None if it may now.
+
+    Returns (not before, whether anything changed since, what the last launch said).
+    """
+    state = load_state(artifacts_dir)
+    last = state.get("last")
+    if not isinstance(last, dict) or last.get("status") != "finished" or last.get("rounds_run"):
+        return None
+    try:
+        finished = datetime.fromisoformat(str(last.get("finished_at")))
+    except ValueError:
+        return None
+    now = now or datetime.now()
+    changed = last.get("situation") != situation(artifacts_dir)
+    until = next_launch_after_empty(finished, changed, _empty_streak(state))
+    if now >= until:
+        return None
+    return until, changed, str(last.get("summary") or "")
+
+
+def next_launch_after_empty(finished: datetime, changed: bool, streak: int) -> datetime:
+    """The earliest next launch after `streak` launches in a row that ran nothing.
+
+    Something changed: a short gap. Nothing changed: an hour, doubling with each
+    empty launch in a row, up to six.
+    """
+    from datetime import timedelta
+
+    first, longest = EMPTY_LAUNCH_COOLDOWN_MINUTES
+    if changed:
+        minutes = EMPTY_LAUNCH_MIN_GAP_MINUTES
+    else:
+        minutes = min(first * 2 ** max(streak - 1, 0), longest)
+    return finished + timedelta(minutes=minutes)
+
+
+def budget_left(artifacts_dir: Path) -> tuple[int, int] | None:
+    """(experiments left, the setup's max_experiments), or None when no budget is set.
+
+    The same count prepare-round reports as ``experiments_remaining``.
+    """
+    setup = read_json(artifacts_dir / "overnight_setup.json", {}) or {}
+    try:
+        cap = int(setup.get("max_experiments") or 0)
+    except (TypeError, ValueError):
+        return None
+    if cap <= 0:
+        return None
+    db = artifacts_dir / "experiment_log.db"
+    last_round = 0
+    if db.is_file():
+        try:
+            with sqlite3.connect(f"file:{db}?mode=ro", uri=True) as conn:
+                row = conn.execute("SELECT MAX(round_num) FROM experiments").fetchone()
+            last_round = int(row[0] or 0)
+        except sqlite3.Error:
+            pass
+    return cap - last_round, cap
+
+
 def gates(artifacts_dir: Path, cfg: AutoRunConfig) -> list[str]:
     """Reasons not to start a launch now; empty means go."""
     from researchforge.kaggle import control
@@ -691,6 +822,24 @@ def gates(artifacts_dir: Path, cfg: AutoRunConfig) -> list[str]:
         )
     if not rank_untested(artifacts_dir, setup_direction(artifacts_dir)):
         reasons.append("no untested ideas in the pool")
+    budget = budget_left(artifacts_dir)
+    if budget is not None and budget[0] <= 0:
+        reasons.append(
+            f"the experiment budget is used up ({budget[1] - budget[0]} rounds of "
+            f"{budget[1]}) — raise max_experiments in Run configs to keep going"
+        )
+    waiting = empty_launch_wait(artifacts_dir)
+    if waiting is not None:
+        until, changed, said = waiting
+        why = (
+            "something changed since, so it waits a short while"
+            if changed
+            else "nothing it could use has changed since"
+        )
+        reasons.append(
+            f"the last launch ran 0 rounds and {why}; next try at {until:%H:%M}"
+            + (f" (it said: {said})" if said else "")
+        )
     if str(setup.get("selected_gpu") or "") == "colab_gpu":
         from researchforge.kaggle import colab
 
@@ -918,6 +1067,26 @@ def launch(artifacts_dir: Path, slug: str, cfg: AutoRunConfig) -> dict[str, Any]
     return record
 
 
+def _tell_once_about_budget(artifacts_dir: Path, blockers: list[str]) -> None:
+    """One push when the experiment budget stops auto-run, not one per check."""
+    from researchforge.kaggle import control
+
+    used_up = next((b for b in blockers if b.startswith("the experiment budget")), None)
+    state = load_state(artifacts_dir)
+    budget = budget_left(artifacts_dir)
+    told = state.get("budget_told")
+    if used_up is None or budget is None:
+        if told is not None:
+            state.pop("budget_told", None)
+            _save_state(artifacts_dir, state)
+        return
+    if told == budget[1]:
+        return
+    control.notify(artifacts_dir, "alert", f"Auto-run stopped: {used_up}.")
+    state["budget_told"] = budget[1]
+    _save_state(artifacts_dir, state)
+
+
 def sensor_check(artifacts_dir: Path, slug: str) -> tuple[str, str]:
     """One monitor cycle of ``auto_run_sensor``: report, or start a launch."""
     cfg = AutoRunConfig.load(artifacts_dir)
@@ -926,6 +1095,7 @@ def sensor_check(artifacts_dir: Path, slug: str) -> tuple[str, str]:
         return "ok", f"{running['driver']} launch running since {running['started_at']}"
     blockers = gates(artifacts_dir, cfg)
     if blockers:
+        _tell_once_about_budget(artifacts_dir, blockers)
         return "skipped", "; ".join(blockers)
     ready = readiness(cfg)
     if not ready.ready:
@@ -943,12 +1113,20 @@ def _finish(artifacts_dir: Path, slug: str, outcome: dict[str, Any]) -> None:
 
     state = load_state(artifacts_dir)
     record = {**(state.get("current") or {}), **outcome}
+    if record.get("status") == "finished" and not record.get("rounds_run"):
+        # What the next launch must see change before it is worth paying for.
+        with contextlib.suppress(Exception):
+            record["situation"] = situation(artifacts_dir)
     history = [h for h in state.get("history", []) if isinstance(h, dict)][-19:]
     state["history"] = [*history, record]
     state["current"] = None
     state["last"] = record
     _save_state(artifacts_dir, state)
     ran = record.get("rounds_run", 0)
+    if record.get("status") == "finished" and not ran:
+        # A launch that ran nothing is not news: it used to push "0 round(s) ran"
+        # every 5 minutes, until ntfy refused the whole machine's messages.
+        return
     if record.get("status") in ("finished", "stopped"):
         how = "" if record.get("status") == "finished" else ", then stopped on request"
         msg = f"Auto-run ({record.get('driver')}): {ran} round(s) ran{how}."
@@ -1046,7 +1224,11 @@ def _record_launch_reply(
     from researchforge.kaggle.token_log import log_usage
 
     out = _claude_json(reply)
-    print(str(out.get("result") or "") if out is not None else reply.rstrip(), flush=True)
+    said = str(out.get("result") or "") if out is not None else reply.rstrip()
+    print(said, flush=True)
+    first = next((line.strip() for line in said.splitlines() if line.strip()), "")
+    if first:
+        outcome["summary"] = first[:200]
     if out is None:
         return
     rows = claude_usage(out)

@@ -562,6 +562,8 @@ def _finish(root: Path, outcome: dict[str, Any]) -> None:
     state["last"] = record
     _kaggle._save_state(d, state)
     status = record.get("status")
+    if status == "finished" and not record.get("rounds_run") and not record.get("plans_waiting"):
+        return  # nothing ran and nothing waits on the person: not worth a push
     if status in ("finished", "stopped"):
         how = "" if status == "finished" else ", then stopped on request"
         waiting = record.get("plans_waiting") or []
