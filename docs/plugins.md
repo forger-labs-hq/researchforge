@@ -26,7 +26,12 @@ optional; subclassing `researchforge.plugins.Plugin` gives no-op defaults.
 ```python
 import typer
 from researchforge.plugins import (
-    DashboardView, MonitorEvent, Plugin, PluginRequest, PluginResponse, Route,
+    DashboardView,
+    MonitorEvent,
+    Plugin,
+    PluginRequest,
+    PluginResponse,
+    Route,
 )
 
 
@@ -41,7 +46,7 @@ class MyPlugin(Plugin):
         def hello() -> None:
             typer.echo("hello")
 
-        app.add_typer(sub, name="myplugin")          # researchforge myplugin hello
+        app.add_typer(sub, name="myplugin")  # researchforge myplugin hello
 
     def dashboard_views(self) -> list[DashboardView]:
         return [DashboardView("status", "My plugin", "/status")]

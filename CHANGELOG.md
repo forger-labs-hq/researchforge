@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Contributors: CI and your checkout use the same linters again.** The `dev` extra now pins
+  `ruff>=0.17.6,<0.18` and `mypy>=2.4.1,<2.5`. Before, it asked only for `ruff>=0.4`, so CI
+  picked up a newer ruff that also formats Python blocks in Markdown and failed on
+  `docs/plugins.md`, while older local installs passed. Run `pip install -e ".[dev]"` to match.
+
 ## 0.4.10 — One star ask, Colab rounds survive a sleeping laptop, fixed items retire (2026-12-01)
 
 - **One polite star ask, once.** ResearchForge is free, and GitHub stars are how other people find
