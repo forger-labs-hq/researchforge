@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Phone pushes no longer use up ntfy's daily limit.** ntfy.sh counts messages per machine
+  (per IP), across every topic. On 30 Nov–1 Dec ResearchForge tried 535 pushes in 24 hours,
+  ntfy started refusing them, and other alerts on the same machine were lost with them. Now
+  failures, questions and approvals still go at once, but other updates are capped at 3 an
+  hour per machine; the rest wait and arrive as one digest with the next push, or within
+  minutes once the hour has room (the monitors send it). Every update still arrives, in its
+  own words. Replaying that day's real pushes (with B8's empty-launch pushes gone): 89
+  messages instead of 535, carrying all 160 updates. `RESEARCHFORGE_PUSHES_PER_HOUR` changes
+  the cap; 0 turns it off.
 - **"ResearchForge for teams: book a pilot" in the dashboard.** The sidebar now has this link
   under "Star ResearchForge on GitHub", and `researchforge claude install --user` ends with the
   same link (on stderr). It opens the website's pilot page in a new tab and sends nothing.

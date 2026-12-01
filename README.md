@@ -56,7 +56,7 @@ researchforge claude install --user     # using Cursor? researchforge cursor ins
 
 It asks a few questions, then runs round after round. Nothing is submitted or shipped until you say yes. When it needs a decision, the question reaches you two ways:
 
-- **On your phone:** install the free [ntfy](https://ntfy.sh) app and subscribe to your topic. Set it with `researchforge notify setup --topic <a-name-nobody-can-guess>`, or in the dashboard under **Run configs → Notifications**, which also has a **Send test alert** button.
+- **On your phone:** install the free [ntfy](https://ntfy.sh) app and subscribe to your topic. Set it with `researchforge notify setup --topic <a-name-nobody-can-guess>`, or in the dashboard under **Run configs → Notifications**, which also has a **Send test alert** button. Failures and questions arrive at once; other updates are capped at 3 an hour per machine and the rest come as one digest, so a busy night can't use up ntfy's daily limit (`RESEARCHFORGE_PUSHES_PER_HOUR` changes it; 0 turns the cap off).
 - **In the dashboard:** the 🔔 at the top and the **Questions for you** list on Home show every open question, grouped by competition with how many submissions Kaggle still allows today. Answer right there: **Approve & submit** or **Don't submit**, add a comment the next round will follow, or dismiss it with ✕. An answer marked ⚙ also changes the setting it names (say, compute → Kaggle GPU) in Run configs when you pick it.
 
 <img src="https://raw.githubusercontent.com/forger-labs-hq/researchforge/main/assets/screenshots/step3-questions.webp" alt="Dashboard: the 🔔 questions grouped by competition, with submissions left today and ⚙ answers that change Run configs" width="820">
