@@ -14,6 +14,14 @@
   start launches, beside the new one. Now a second monitor on
   the same project refuses to start, and a monitor exits once the project is gone or auto-run,
   the paper scan and the briefing are all off.
+- **An older ResearchForge no longer rewrites your Claude skills.** With two versions on one
+  machine (say, a pinned one in a benchmark or project environment), every command from each
+  printed "Updated ResearchForge Claude skills … overnight" and swapped `~/.claude/skills` to
+  its own copy, so the older one kept downgrading them. Installed skills now record the version
+  that wrote them, and the automatic refresh never replaces them from an older version. It also
+  no longer brings back a skill you deleted when it updates another one. Versions before this
+  one still don't know to hold back: set `RESEARCHFORGE_NO_SKILL_REFRESH=1` in those
+  environments.
 - **Contributors: CI and your checkout use the same linters again.** The `dev` extra now pins
   `ruff>=0.17.6,<0.18` and `mypy>=2.4.1,<2.5`. Before, it asked only for `ruff>=0.4`, so CI
   picked up a newer ruff that also formats Python blocks in Markdown and failed on

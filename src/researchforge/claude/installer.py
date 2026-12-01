@@ -11,12 +11,14 @@ matches its recorded hash is treated as user-owned.
 from __future__ import annotations
 
 import hashlib
+import re
 from enum import StrEnum
 from importlib import resources
 from pathlib import Path
 
 from pydantic import BaseModel
 
+from researchforge import __version__
 from researchforge.config.paths import researchforge_dir
 
 SKILLS_PACKAGE = "researchforge.claude.skills"
@@ -55,6 +57,29 @@ class SkillsManifest(BaseModel):
 
     version: int = 1
     hashes: dict[str, str] = {}
+    package_version: str | None = None
+    """The ResearchForge version that last wrote these skills. An automatic
+    refresh from an older version leaves them alone; None for manifests
+    written before this was recorded."""
+
+
+def _release(version: str | None) -> tuple[int, ...] | None:
+    """The numeric release of a version string (`0.4.10.dev1` -> (0, 4, 10))."""
+    match = re.match(r"\d+(?:\.\d+)*", (version or "").strip())
+    return tuple(int(part) for part in match.group(0).split(".")) if match else None
+
+
+def _is_older(running: str, recorded: str | None) -> bool:
+    """Whether `running` is an older release than `recorded`.
+
+    Unknown or unparseable versions are never "older", so a manifest from before
+    versions were recorded still refreshes as it always did.
+    """
+    mine, theirs = _release(running), _release(recorded)
+    if mine is None or theirs is None:
+        return False
+    width = max(len(mine), len(theirs))
+    return mine + (0,) * (width - len(mine)) < theirs + (0,) * (width - len(theirs))
 
 
 def _sha256(data: bytes) -> str:
@@ -101,7 +126,10 @@ def list_packaged_skills() -> dict[str, str]:
 
 
 def install_skills(
-    base: Path | None = None, force: bool = False, user: bool = False
+    base: Path | None = None,
+    force: bool = False,
+    user: bool = False,
+    keep_removed: bool = False,
 ) -> InstallReport:
     """Copy packaged skills into `.claude/skills/`, never clobbering user edits.
 
@@ -110,6 +138,8 @@ def install_skills(
 
     Per skill: missing -> write; unchanged since our last install (manifest
     hash matches) -> update in place; anything else -> skip unless `force`.
+    `keep_removed` leaves out skills the manifest recorded but the user has
+    since deleted, so an automatic refresh never brings them back.
     """
     skills_root = _skills_root(base, user)
     manifest = load_manifest(base, user)
@@ -126,6 +156,8 @@ def install_skills(
                 action = SkillAction.UPDATED
             else:
                 action = SkillAction.SKIPPED_MODIFIED
+        elif keep_removed and name in manifest.hashes:
+            continue  # the user deleted it after we installed it
         else:
             action = SkillAction.INSTALLED
 
@@ -136,6 +168,7 @@ def install_skills(
             manifest.hashes[name] = packaged_hash
         results.append(SkillReport(skill=name, action=action, path=str(target)))
 
+    manifest.package_version = __version__
     save_manifest(manifest, base, user)
     return InstallReport(skills_dir=str(skills_root), results=results)
 
@@ -146,13 +179,21 @@ def refresh_installed_skills(base: Path | None = None, user: bool = False) -> In
     `pip install --upgrade` replaces the packaged skills but not the copies in
     `.claude/skills/`. Runs only where the user installed before (a manifest
     exists), and only writes when a skill is new in this version or is an
-    unmodified older copy; user-edited files are never touched (no `force`).
-    Returns None when nothing needed updating.
+    unmodified older copy; user-edited files are never touched (no `force`),
+    and skills the user deleted stay deleted. Returns None when nothing needed
+    updating.
+
+    It never downgrades: when this package is older than the version that last
+    wrote the skills, it leaves them alone. Without that, two installs of
+    different versions on one machine (say, a pinned one in a benchmark
+    environment) would take turns rewriting `~/.claude/skills` on every command.
     """
     if not manifest_path(base, user).is_file():
         return None
     skills_root = _skills_root(base, user)
     manifest = load_manifest(base, user)
+    if _is_older(__version__, manifest.package_version):
+        return None
     stale = False
     for name, content in list_packaged_skills().items():
         target = skills_root / name / "SKILL.md"
@@ -168,7 +209,7 @@ def refresh_installed_skills(base: Path | None = None, user: bool = False) -> In
             break
     if not stale:
         return None
-    return install_skills(base, force=False, user=user)
+    return install_skills(base, force=False, user=user, keep_removed=True)
 
 
 def uninstall_skills(
