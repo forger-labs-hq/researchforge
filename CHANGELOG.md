@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+- **Dashboard settings keep what you type.** The dashboard redraws every few seconds, and the
+  repository auto-run fields (ntfy topic, model, rounds per launch, daily cap, time limit,
+  monitor interval, merge winners, record every result) kept their text only in the page, so a
+  redraw reset them under your typing and Save sent the old value. On the Spooky benchmark a
+  typed ntfy topic was saved as empty while the page said "Topic saved". Every such field now
+  keeps its unsaved value until Save succeeds, and an unsaved field is outlined in amber. The
+  same holds for the competition driver's model and sensors box, its auto-run limits, the
+  scheduler interval, a custom sensor, a note for proposals and how long a direction applies.
+  Save now names the topic it saved.
+- **Enter sends answers in question cards.** Enter in "Your answer" sends it. A comment never
+  goes alone: Enter in the comment box sends it with the card's default answer, or, when there
+  is none, moves you to the answers and says "Pick an answer below; your comment goes with it."
+  Cards with answer buttons now say so under the comment box. Keyboard focus also survives the
+  redraw, so a focused answer button stays focused.
+
 ## 0.4.11 — Results judged against their parent, a one-minute demo, quieter auto-run (2026-12-01)
 
 - **Nothing changes your machine for good without asking first.** The Claude plugin directory

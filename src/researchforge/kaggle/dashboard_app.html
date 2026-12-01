@@ -63,6 +63,8 @@ header .search input { width: 100%; }
 .qhead .caret { width: 10px; color: var(--muted); }
 .qhead .new { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--red); }
 .qcard .q { margin: 2px 0 6px; }
+.qcard .qhint { font-size: 11px; color: var(--amber); margin: 0 0 4px; }
+input.unsaved { border-color: var(--amber); }
 .qcard .new { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--red); margin-right: 6px; vertical-align: middle; }
 #content { flex: 1; overflow-y: auto; padding: 16px 18px 40px; }
 .grid { display: grid; gap: 12px; }
@@ -192,6 +194,7 @@ const S = {
   open: new Map(JSON.parse(lsGet("rf.open") || "[]")),
   chips: JSON.parse(lsGet("rf.chips") || "{}"),
   scroll: {}, busy: new Set(), drv: {}, ans: {}, cfg: {}, inboxOpen: false,  // cfg: unsaved Run configs edits
+  qHint: new Set(),  // question cards where Enter in the comment box needs an answer picked
   wiz: {}, cloudGpus: {},  // wiz: unsaved New competition answers, per draft
   qSeen: lsGet("rf.qSeen") || "",  // questions asked after this are marked new
   qOpen: new Set(JSON.parse(lsGet("rf.qOpen") || "[]")),  // question groups opened, per list
@@ -419,11 +422,24 @@ function vPlugin(el) {
   el.innerHTML = `<iframe class="plugin-view" data-key="${esc(v.key)}" src="${esc(v.url)}" title="${esc(v.label)}" style="width:100%;height:calc(100vh - 140px);border:0;background:transparent"></iframe>`;
 }
 
+// A redraw replaces every button; give focus back to the one that had it, so a person who
+// tabbed to an answer, or was sent to the answers by Enter, still has it after the next poll.
+function focusKey(ae, box) {
+  if (!ae || ae.tagName !== "BUTTON" || !ae.dataset || !ae.dataset.act || !ae.closest(box)) return null;
+  return ["act", "id", "q", "where", "val", "decision", "plan", "op", "mode"].map(x => ae.dataset[x] || "").join("|");
+}
+function restoreFocus(box, key) {
+  if (!key) return;
+  const b = [...box.querySelectorAll("button[data-act]")].find(b => focusKey(b, "#" + box.id) === key);
+  if (b) b.focus({ preventScroll: true });
+}
 function render(viewChanged) {
   // Never redraw under someone typing a setting or an answer; redraw when they leave the field.
   const ae = document.activeElement;
-  if (!viewChanged && ae && ae.dataset && (ae.dataset.cfg || ae.dataset.ans || (ae.dataset.wiz && ae.type !== "checkbox" && ae.type !== "radio")) && ae.closest("#content")) { S.renderPending = true; renderInbox(); return; }
+  const typed = ae && ae.dataset && ae.type !== "checkbox" && ae.type !== "radio" && (ae.dataset.cfg || ae.dataset.ans || ae.dataset.wiz);
+  if (!viewChanged && typed && ae.closest("#content")) { S.renderPending = true; renderInbox(); return; }
   S.renderPending = false;
+  const refocus = !viewChanged && focusKey(ae, "#content");
   renderChrome();
   const el = document.getElementById("content");
   if (!S.data) return;
@@ -433,6 +449,7 @@ function render(viewChanged) {
   let html;
   try { html = fn(); } catch (e) { html = `<div class="issue error">Render error in ${esc(S.route.view)}: ${esc(e.message)}</div>`; console.error(e); }
   el.innerHTML = html;
+  restoreFocus(el, refocus);
   el.scrollTop = keep;
   if (S.route.view === "keys" && S.route.n && S.keyScrolled !== S.route.n) {  // keys open <name>
     S.keyScrolled = S.route.n;
@@ -676,7 +693,7 @@ function steerCard(p) {
     <button data-act="loop" data-op="resynthesize" data-id="${id}" ${b("loop")} title="Rebuild the idea pool from the results so far">Re-synthesize now</button></span></div><div class="bd">`;
   h += nextRound(p);
   h += `<div><textarea rows="2" style="width:100%" placeholder="Tell the loop what to do next, e.g. Try RL-based reranking next" data-ans="steer:${id}">${esc(S.ans["steer:" + id] || "")}</textarea></div>
-    <div class="flex mb"><select id="steer-kind-${id}" aria-label="How long it applies"><option value="next:1">for the next round</option><option value="next:3">for the next 3 rounds</option><option value="next:5">for the next 5 rounds</option><option value="standing:1">for every round until removed</option></select>
+    <div class="flex mb"><select id="steer-kind-${id}" data-ans="steer-kind:${id}" aria-label="How long it applies">${[["next:1", "for the next round"], ["next:3", "for the next 3 rounds"], ["next:5", "for the next 5 rounds"], ["standing:1", "for every round until removed"]].map(([v, l]) => `<option value="${v}" ${v === draft("steer-kind:" + id, "next:1") ? "selected" : ""}>${l}</option>`).join("")}</select>
     <button class="primary" data-act="steer-add" data-id="${id}" ${b("steer")}>Send direction — it goes to #1</button>
     <span class="sub" style="margin-left:12px">or add an idea:</span><input type="text" style="flex:1;min-width:160px" placeholder="an idea in one sentence" data-ans="idea:${id}" value="${esc(S.ans["idea:" + id] || "")}"><button data-act="loop" data-op="add-idea" data-id="${id}" ${b("loop")}>Add idea</button></div>`;
   h += `<div class="sec">Up next <span class="sub" style="text-transform:none;letter-spacing:0">— ${live.length} direction(s), ${(o.up_next || []).filter(x => x.kind === "pinned_idea").length} pinned, then the engine's top ${(o.engine_next || []).length}</span></div>`;
@@ -725,6 +742,17 @@ function cfgInput(p, field, saved, attrs = "") {
   const v = cfgVal(p, field, saved ?? "");
   return `<input ${attrs} data-cfg="${esc(field)}" data-pid="${p.id}" data-orig="${esc(saved ?? "")}" value="${esc(v)}"${String(v) !== String(saved ?? "") ? ' style="border-color:var(--amber)"' : ""}>`;
 }
+// A settings field typed into but not saved yet lives in S.ans under its data-ans key, not
+// only in the page: the poll redraws the page every few seconds, and a field that kept its
+// text only in the DOM was reset to the saved value under the person's typing, so Save then
+// sent the old value. Redraws show the draft, Save reads it, a successful save drops it.
+function draft(key, saved) { return key in S.ans ? S.ans[key] : saved; }
+function dIn(key, saved, attrs) {
+  const v = draft(key, saved ?? "");
+  return `<input ${attrs} data-ans="${esc(key)}" value="${esc(v)}"${String(v) !== String(saved ?? "") ? ' class="unsaved"' : ""}>`;
+}
+function dChk(key, saved, attrs = "") { return `<input type="checkbox" ${attrs} data-ans="${esc(key)}" ${draft(key, saved) ? "checked" : ""}>`; }
+function dropDrafts(...keys) { keys.forEach(k => delete S.ans[k]); }
 function cfgSelect(p, field, saved, options) {
   const v = cfgVal(p, field, saved);
   return `<select data-cfg="${esc(field)}" data-pid="${p.id}" data-orig="${esc(saved)}"${v !== saved ? ' style="border-color:var(--amber)"' : ""}>${options.map(([k, l]) => `<option value="${esc(k)}" ${k === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
@@ -810,7 +838,7 @@ function configCard(p) {
     "How long one round's full run may take before it is stopped. Colab rounds keep running on the VM through a dropped connection until this limit.");
   h += sec("What you told setup");
   h += (c.answers.length ? c.answers.map(a => row(esc(a.question || a.key.replace(/_/g, " ")), cfgInput(p, "answer:" + a.key, a.value, 'type="text" style="width:100%"'))).join("") : row("—", '<span class="dim">no answers recorded</span>'));
-  h += row("Add a note for proposals", `<div class="flex"><input type="text" id="cfg-newk-${p.id}" placeholder="topic, e.g. external_data" style="width:180px"><input type="text" id="cfg-newv-${p.id}" placeholder="what you know" style="flex:1"><button data-act="cfg-add" data-id="${p.id}">Add</button></div>`);
+  h += row("Add a note for proposals", `<div class="flex">${dIn("cfg-newk:" + p.id, "", 'type="text" placeholder="topic, e.g. external_data" style="width:180px" aria-label="Note topic"')}${dIn("cfg-newv:" + p.id, "", 'type="text" placeholder="what you know" style="flex:1" aria-label="Note"')}<button data-act="cfg-add" data-id="${p.id}">Add</button></div>`);
   h += sec("Notifications");
   h += notifyRows(p, c, row);
   h += `</tbody></table></div><div class="flex mt"><button class="primary" data-act="cfg-save" data-id="${p.id}" ${!dirty || S.busy.has("cfg:" + p.id) ? "disabled" : ""}>Save ${dirty ? plural(dirty, "change") : ""}</button>${dirty ? `<button data-act="cfg-reset" data-id="${p.id}">Discard</button>` : ""}<span class="sub">Sensors are switched in <a href="${hashOf({ view: "automation", p: p.id })}">Automation</a>.</span></div>`;
@@ -855,7 +883,13 @@ function questionCard(p, q, pre = "qa") {
   let h = `<div class="qcard"${steered ? ` style="border-left:3px solid ${STEER_COLOR}"` : ""}><div class="sub flex">${isNewQ(q) ? '<span class="new" title="new"></span>' : ""}<span><b>${esc(p.name)}</b>${meta ? " · " + meta : ""}</span>${steerTag(q.steered)}${x}</div><div class="q">${esc(q.question)}</div>`;
   if (steered) h += `<div class="sub" style="color:${STEER_COLOR};margin:2px 0">${esc(steerWhy(q.steered)).replace(/\n/g, "<br>")}</div>`;
   if (q.kind === "submission_approval") h += dailyNote(p);
-  const ck = "c:" + k, comment = `<input type="text" id="${pre}-c-${esc(k)}" data-ans="${esc(ck)}" value="${esc(S.ans[ck] || "")}" placeholder="Add a comment (optional) — the next proposal reads it" style="width:100%;margin:4px 0" aria-label="Comment">`;
+  // A comment travels with an answer, never alone: on a card with answer buttons the hint
+  // says so, and Enter in the comment box sends it with the default answer when there is one.
+  const ck = "c:" + k, picks = q.approvable || (q.answerable && q.options && q.options.length);
+  const dflt = q.answerable && q.options && q.options.includes(q.default) ? q.default : "";
+  const hint = !picks ? "" : `<div class="dim" style="font-size:11px;margin:-2px 0 4px">${dflt ? `Your comment goes with the answer you click; Enter sends it with <b>${esc(dflt)}</b>.` : `Your comment goes with the ${q.approvable ? "decision" : "answer"} you click.`}</div>`
+    + (S.qHint.has(k) ? `<div class="qhint" role="status">Pick an answer below; your comment goes with it.</div>` : "");
+  const comment = `<input type="text" id="${pre}-c-${esc(k)}" data-ans="${esc(ck)}" data-enter="comment" value="${esc(S.ans[ck] || "")}" placeholder="Add a comment (optional) — the next proposal reads it" style="width:100%;margin:4px 0" aria-label="Comment">` + hint;
   if (q.approvable) {
     if (q.approach) h += `<div class="sub" style="margin-bottom:4px">${esc(q.approach)}</div>`;
     if (q.experiments && q.experiments.length) h += `<ul class="sub" style="margin:0 0 6px 16px;padding:0">${q.experiments.map(x => `<li>${esc(x)}</li>`).join("")}</ul>`;
@@ -866,10 +900,10 @@ function questionCard(p, q, pre = "qa") {
   if (!q.answerable) { /* plan approvals are handled above */ }
   else if (q.options && q.options.length) {
     const acts = q.actions || {}, changes = o => Object.entries(acts[o] || {}).map(([f, v]) => `${f} → ${v}`).join(", ");
-    h += `<div class="flex">${q.options.map(o => `<button data-act="q-answer" data-id="${p.id}" data-where="${q.where}" data-q="${esc(q.id)}" data-kind="${esc(q.kind)}" data-val="${esc(o)}" data-changes="${esc(changes(o))}" ${acts[o] ? `title="Also changes Run configs: ${esc(changes(o))}"` : ""} ${busy ? "disabled" : ""} class="${o === q.default ? "primary" : ""}">${acts[o] ? "⚙ " : ""}${esc(q.kind === "submission_approval" ? ({ yes: "Approve & submit", no: "Don't submit" }[o] || o) : o)}</button>`).join("")}</div>`;
+    h += `<div class="flex">${q.options.map(o => `<button data-act="q-answer" data-id="${p.id}" data-where="${q.where}" data-q="${esc(q.id)}" data-kind="${esc(q.kind)}" data-val="${esc(o)}" data-changes="${esc(changes(o))}" ${o === dflt ? "data-default" : ""} ${acts[o] ? `title="Also changes Run configs: ${esc(changes(o))}"` : ""} ${busy ? "disabled" : ""} class="${o === q.default ? "primary" : ""}">${acts[o] ? "⚙ " : ""}${esc(q.kind === "submission_approval" ? ({ yes: "Approve & submit", no: "Don't submit" }[o] || o) : o)}</button>`).join("")}</div>`;
     h += q.options.filter(o => acts[o]).map(o => `<div class="sub" style="margin-top:3px">⚙ <b>${esc(o)}</b> changes Run configs: ${esc(changes(o))}</div>`).join("");
   }
-  else h += `<div class="flex"><input type="text" id="${pre}-${esc(k)}" data-ans="${esc(k)}" value="${esc(S.ans[k] ?? q.default ?? "")}" placeholder="Your answer" style="flex:1;min-width:180px" aria-label="Answer"><button class="primary" data-act="q-send" data-id="${p.id}" data-where="${q.where}" data-q="${esc(q.id)}" data-kind="${esc(q.kind)}" data-pre="${pre}" ${busy ? "disabled" : ""}>Send</button></div>`;
+  else h += `<div class="flex"><input type="text" id="${pre}-${esc(k)}" data-ans="${esc(k)}" data-enter="answer" value="${esc(S.ans[k] ?? q.default ?? "")}" placeholder="Your answer" style="flex:1;min-width:180px" aria-label="Answer"><button class="primary" data-act="q-send" data-id="${p.id}" data-where="${q.where}" data-q="${esc(q.id)}" data-kind="${esc(q.kind)}" data-pre="${pre}" ${busy ? "disabled" : ""}>Send</button></div>`;
   if (q.answerable && !(q.options && q.options.length)) h += comment;
   if (q.answerable) h += `<div class="dim" style="font-size:11px">or in a terminal: <code>${esc(q.command)}</code></div>`;
   return h + `</div>`;
@@ -909,9 +943,10 @@ function renderInbox() {
   box.hidden = !S.inboxOpen;
   const typing = document.activeElement && document.activeElement.tagName === "INPUT" && document.activeElement.dataset.ans;
   if (!S.inboxOpen || typing) return;  // never wipe a half-typed answer
-  const tab = bellTab(needs, offers);
+  const tab = bellTab(needs, offers), refocus = focusKey(document.activeElement, "#inbox");
   box.innerHTML = `<div class="hd title" style="padding:10px 12px">For you <button class="right" data-act="bell" aria-label="Close">✕</button></div>` + bellTabs(needs, offers, tab)
     + (tab === "needs" ? questionsHtml(needs, "Nothing needs you: the loop is not waiting on any answer.") : questionsHtml(offers, "No submission offers."));
+  restoreFocus(box, refocus);
 }
 
 // ── Home ───────────────────────────────────────────────────────────────────
@@ -1048,19 +1083,19 @@ function repoAutoCard(p, single) {
   // Driver
   h += `<div class="sec">Driver <span class="sub">the AI that writes plans and new hypotheses — the engine imports, runs and measures them</span></div>`;
   h += `<div class="flex mb"><select data-act="drv-pick" data-id="${id}" aria-label="Driver">${Object.keys(ra.drivers).map(d => `<option value="${d}" ${d === pick ? "selected" : ""}>${esc(DRIVER_NAMES[d])}${ra.drivers[d].ready ? " ✓" : ""}</option>`).join("")}</select>
-    <input type="text" id="ra-model-${id}" placeholder="model (optional)" value="${esc(dirty ? "" : c.model)}" style="width:170px" aria-label="Model">
+    ${dIn("ra-model:" + id, dirty ? "" : c.model, `type="text" id="ra-model-${id}" placeholder="model (optional)" style="width:170px" aria-label="Model"`)}
     <button class="${dirty ? "primary" : ""}" data-act="ra-driver" data-id="${id}" ${busy("ra-settings")}>${dirty ? `Switch to ${esc(DRIVER_NAMES[pick])}` : "Save"}</button></div>`;
   h += `<div class="sub">${info.ready ? `✅ ${esc(DRIVER_NAMES[pick])} ready — ${esc(info.detail)}` : `<span style="color:var(--amber)">⚠️ ${esc(DRIVER_NAMES[pick])} not ready — ${esc(info.detail || "")}</span>`}</div>`;
   if (!info.ready) h += `<ol class="sub" style="margin:4px 0 4px 18px;padding:0">${(info.steps || []).filter(x => !x.startsWith("Limits")).map(x => `<li class="mono" style="font-size:11px">${esc(x)}</li>`).join("")}</ol>`;
   // Auto-run
   h += `<div class="sec">Auto-run ${ra.enabled ? '<span class="badge b-green">on</span>' : '<span class="badge b-gray">off</span>'} <span class="sub">rounds of the DAG loop on this repository — plan, run, measure, re-synthesize</span></div>`;
   h += `<div class="flex mb"><label class="toggle"><input type="checkbox" aria-label="Auto-run on" data-act="ra-enabled" data-id="${id}" ${ra.enabled ? "checked" : ""} ${busy("ra-settings")}><span></span></label><span class="sub">${ra.enabled ? "on" : "off"}</span>
-    <span class="sub">rounds per launch</span><input type="number" id="ra-rnd-${id}" min="1" max="20" value="${c.rounds_per_launch}" style="width:58px" aria-label="Rounds per launch">
-    <span class="sub">max per day</span><input type="number" id="ra-day-${id}" min="1" max="100" value="${c.max_rounds_per_day}" style="width:58px" aria-label="Max rounds per day">
-    <span class="sub">limit (min)</span><input type="number" id="ra-min-${id}" min="10" max="1440" value="${c.max_minutes}" style="width:66px" aria-label="Launch time limit in minutes">
-    <span class="sub">monitor every (min)</span><input type="number" id="ra-poll-${id}" min="5" max="1440" value="${c.poll_minutes}" style="width:58px" aria-label="Monitor interval minutes"></div>
-    <div class="flex mb"><label class="sub" title="Combine two independent improvements when the graph has them"><input type="checkbox" id="ra-merge-${id}" ${c.merge ? "checked" : ""}> merge winners</label>
-    <label class="sub" title="When the local metric is only a signal: keep every result and reject only on hard constraints"><input type="checkbox" id="ra-nogate-${id}" ${c.metric_gate ? "" : "checked"}> record every result</label>
+    <span class="sub">rounds per launch</span>${dIn("ra-rnd:" + id, c.rounds_per_launch, `type="number" id="ra-rnd-${id}" min="1" max="20" style="width:58px" aria-label="Rounds per launch"`)}
+    <span class="sub">max per day</span>${dIn("ra-day:" + id, c.max_rounds_per_day, `type="number" id="ra-day-${id}" min="1" max="100" style="width:58px" aria-label="Max rounds per day"`)}
+    <span class="sub">limit (min)</span>${dIn("ra-min:" + id, c.max_minutes, `type="number" id="ra-min-${id}" min="10" max="1440" style="width:66px" aria-label="Launch time limit in minutes"`)}
+    <span class="sub">monitor every (min)</span>${dIn("ra-poll:" + id, c.poll_minutes, `type="number" id="ra-poll-${id}" min="5" max="1440" style="width:58px" aria-label="Monitor interval minutes"`)}</div>
+    <div class="flex mb"><label class="sub" title="Combine two independent improvements when the graph has them">${dChk("ra-merge:" + id, c.merge, `id="ra-merge-${id}"`)} merge winners</label>
+    <label class="sub" title="When the local metric is only a signal: keep every result and reject only on hard constraints">${dChk("ra-nogate:" + id, !c.metric_gate, `id="ra-nogate-${id}"`)} record every result</label>
     <button data-act="ra-save" data-id="${id}" ${busy("ra-settings")}>Save</button>
     ${ra.running ? `<button data-act="ra" data-op="stop" data-id="${id}" ${busy("ra-stop")}>Stop launch</button>` : `<button class="primary" data-act="ra" data-op="start" data-id="${id}" ${busy("ra-start")} title="Start one launch now, through the same checks">Start now</button>`}
     ${ra.paused ? `<button data-act="ra" data-op="resume" data-id="${id}" ${busy("ra-resume")}>Resume</button>` : `<button data-act="ra" data-op="pause" data-id="${id}" ${busy("ra-pause")}>Pause</button>`}</div>`;
@@ -1072,7 +1107,7 @@ function repoAutoCard(p, single) {
   if (ra.last) h += `<div class="sub">Last launch: ${badge(ra.last.status === "finished" ? "ok" : ra.last.status === "stopped" ? "cancelled" : "error")} ${esc(ra.last.status)} ${when(ra.last.finished_at)} · ${ra.last.rounds_run || 0} round(s)${ra.last.best ? " · " + esc(ra.last.best) : ""}${ra.last.error && ra.last.status !== "stopped" ? ` · <span style="color:var(--red)">${esc(ra.last.error)}</span>` : ""}</div>`;
   if (eng) h += `<div class="dim" style="font-size:11px">Terminal loop (researchforge autorun): ${esc(eng.status || "")} ${esc(eng.stop_reason || "")} · ${eng.rounds_completed ?? 0} rounds · ${when(eng.updated_at)}</div>`;
   // Notifications
-  h += `<div class="sec">Notifications</div><div class="flex mb"><span class="sub">ntfy topic</span><input type="text" id="ra-topic-${id}" placeholder="${esc(ra.notify_topic_source === "machine" ? ra.notify_topic + " (machine-wide)" : "a topic only you know")}" value="${esc(c.ntfy_topic)}" style="width:220px" aria-label="ntfy topic"><button data-act="ra-topic" data-id="${id}" ${busy("ra-settings")}>Save</button>
+  h += `<div class="sec">Notifications</div><div class="flex mb"><span class="sub">ntfy topic</span>${dIn("ra-topic:" + id, c.ntfy_topic, `type="text" id="ra-topic-${id}" placeholder="${esc(ra.notify_topic_source === "machine" ? ra.notify_topic + " (machine-wide)" : "a topic only you know")}" style="width:220px" aria-label="ntfy topic"`)}<button data-act="ra-topic" data-id="${id}" ${busy("ra-settings")}>Save</button>
     <span class="sub">${ra.notify_topic ? `alerts go to <span class="mono">${esc(ra.notify_topic)}</span> (${esc(ra.notify_topic_source)})` : "no topic set — nothing is sent"}</span></div>`;
   h += `<div class="dim" style="font-size:11px">Plans waiting, results, a launch that fails or hits a usage limit, new papers and a daily summary at ${esc(c.briefing_at || "—")} go there. Subscribe in the ntfy app.</div>`;
   // Sensors
@@ -1090,8 +1125,8 @@ function driverPanel(p) {
   const c = ar.config, pick = S.drv[p.id] || c.driver, info = ar.drivers[pick] || {}, dirty = pick !== c.driver;
   let h = `<div class="sec">Driver <span class="sub">who runs rounds and sensors when no chat is open — switch any time</span></div>`;
   h += `<div class="flex mb"><select data-act="drv-pick" data-id="${p.id}" aria-label="Driver">${Object.keys(ar.drivers).map(d => `<option value="${d}" ${d === pick ? "selected" : ""}>${esc(DRIVER_NAMES[d])}${ar.drivers[d].ready ? " ✓" : ""}</option>`).join("")}</select>
-    <input type="text" id="drv-model-${p.id}" placeholder="model (optional)" value="${esc(dirty ? "" : c.model)}" style="width:170px" aria-label="Model">
-    <label class="sub" title="Notebook ideas, arXiv scans and re-synthesis use this driver instead of an API key"><input type="checkbox" id="drv-sens-${p.id}" ${c.route_sensors ? "checked" : ""} ${pick === "byok" ? "disabled" : ""}> sensors use it too</label>
+    ${dIn("drv-model:" + p.id, dirty ? "" : c.model, `type="text" id="drv-model-${p.id}" placeholder="model (optional)" style="width:170px" aria-label="Model"`)}
+    <label class="sub" title="Notebook ideas, arXiv scans and re-synthesis use this driver instead of an API key">${dChk("drv-sens:" + p.id, c.route_sensors, `id="drv-sens-${p.id}" ${pick === "byok" ? "disabled" : ""}`)} sensors use it too</label>
     <button class="${dirty ? "primary" : ""}" data-act="drv-save" data-id="${p.id}" ${S.busy.has("drv:" + p.id) ? "disabled" : ""}>${dirty ? `Switch to ${esc(DRIVER_NAMES[pick])}` : "Save"}</button></div>`;
   h += `<div class="sub">${info.ready ? `✅ ${esc(DRIVER_NAMES[pick])} ready — ${esc(info.detail)}` : `<span style="color:var(--amber)">⚠️ ${esc(DRIVER_NAMES[pick])} not ready — ${esc(info.detail || "")}</span>`}</div>`;
   h += `<ol class="sub" style="margin:4px 0 4px 18px;padding:0">${(info.steps || []).map(x => `<li class="mono" style="font-size:11px">${esc(x)}</li>`).join("")}</ol>`;
@@ -1106,8 +1141,8 @@ function autoRunPanel(p) {
   if (!ar || ar.error) return "";
   const c = ar.config, r = ar.readiness;
   let h = `<div class="sec">Auto-run ${ar.enabled ? '<span class="badge b-green">on</span>' : '<span class="badge b-gray">off</span>'} <span class="sub">${ar.enabled ? "turn off" : "turn on"} with the auto_run_sensor toggle above · driver: ${esc(DRIVER_NAMES[c.driver])}</span></div>`;
-  h += `<div class="flex mb"><span class="sub">rounds per launch</span><input type="number" id="ar-rnd-${p.id}" min="1" max="20" value="${c.rounds_per_launch}" style="width:58px" aria-label="Rounds per launch">
-    <span class="sub">max per day</span><input type="number" id="ar-day-${p.id}" min="1" max="100" value="${c.max_rounds_per_day}" style="width:58px" aria-label="Max rounds per day">
+  h += `<div class="flex mb"><span class="sub">rounds per launch</span>${dIn("ar-rnd:" + p.id, c.rounds_per_launch, `type="number" id="ar-rnd-${p.id}" min="1" max="20" style="width:58px" aria-label="Rounds per launch"`)}
+    <span class="sub">max per day</span>${dIn("ar-day:" + p.id, c.max_rounds_per_day, `type="number" id="ar-day-${p.id}" min="1" max="100" style="width:58px" aria-label="Max rounds per day"`)}
     <button data-act="ar-save" data-id="${p.id}" ${S.busy.has("ar:" + p.id) ? "disabled" : ""}>Save</button>
     ${ar.running ? `<button data-act="ar-stop" data-id="${p.id}" ${S.busy.has("arstop:" + p.id) ? "disabled" : ""}>Stop launch</button>` : `<button class="primary" data-act="ar-start" data-id="${p.id}" ${S.busy.has("arstart:" + p.id) ? "disabled" : ""} title="Start one launch now, through the same checks">Start now</button>`}</div>`;
   const next = !ar.enabled ? "turn auto-run on and the next monitor cycle starts a launch" : !r.ready ? `a launch starts once ${DRIVER_NAMES[c.driver]} is ready (see Driver above)` : c.back_to_back !== false ? "the next launch starts within 10 minutes" : "the next monitor cycle starts a launch";
@@ -1129,7 +1164,7 @@ function automationCard(p, single) {
   glance.push(plural(sn.items.filter(x => x.enabled).length, "sensor") + " on");
   let h = `<details class="card mb" ${det("auto:" + p.id, single || failing)}><summary>${badge(p.state)}<span class="title">${esc(p.name)}</span><span class="sub mono trunc">${shortPath(p.location)}</span><span class="right sub">${glance.join(" · ")}</span></summary><div class="bd">
     <div class="flex mb"><button data-act="monitor" data-id="${p.id}" ${S.busy.has("mon:" + p.id) ? "disabled" : ""}>${S.busy.has("mon:" + p.id) ? "Running…" : "Run monitor once"}</button>
-    <span class="sub">every</span><input type="number" min="1" max="48" step="1" value="${interval}" style="width:58px" id="int-${p.id}" aria-label="Interval hours"><span class="sub">h</span>
+    <span class="sub">every</span>${dIn("int:" + p.id, interval, `type="number" min="1" max="48" step="1" style="width:58px" id="int-${p.id}" aria-label="Interval hours"`)}<span class="sub">h</span>
     <label class="toggle" title="Install / remove the launchd scheduler"><input type="checkbox" aria-label="launchd scheduler for ${esc(p.name)}" data-act="sched-toggle" data-id="${p.id}" ${on ? "checked" : ""} ${S.busy.has(bk) ? "disabled" : ""}><span></span></label><span class="sub">launchd scheduler</span></div>`;
   h += `<div class="flex">Scheduler ${badge(s.state)} <span class="sub">${esc(SCHED_TEXT[s.state] || "")}</span></div>`;
   const facts = [];
@@ -1160,9 +1195,9 @@ function automationCard(p, single) {
   h += `</tbody></table></div>`;
   h += autoRunPanel(p);
   h += `<details class="mt" ${det("addsensor:" + p.id, false)}><summary class="sub" style="cursor:pointer">+ Add custom sensor</summary>
-    <div class="flex mt"><input type="text" id="sn-name-${p.id}" placeholder="name (a-z0-9_-)" style="width:160px">
-    <input type="text" id="sn-cmd-${p.id}" placeholder="shell command run in the project root; exit 0 = healthy" style="flex:1;min-width:220px">
-    <input type="number" id="sn-to-${p.id}" value="120" min="5" max="3600" style="width:70px" title="timeout seconds">
+    <div class="flex mt">${dIn("sn-name:" + p.id, "", `type="text" id="sn-name-${p.id}" placeholder="name (a-z0-9_-)" style="width:160px" aria-label="Sensor name"`)}
+    ${dIn("sn-cmd:" + p.id, "", `type="text" id="sn-cmd-${p.id}" placeholder="shell command run in the project root; exit 0 = healthy" style="flex:1;min-width:220px" aria-label="Sensor command"`)}
+    ${dIn("sn-to:" + p.id, 120, `type="number" id="sn-to-${p.id}" min="5" max="3600" style="width:70px" title="timeout seconds" aria-label="Sensor timeout seconds"`)}
     <button class="primary" data-act="sensor-add" data-id="${p.id}">Add</button></div></details>`;
   h += `</div></details>`;
   return h;
@@ -1623,9 +1658,10 @@ document.addEventListener("click", e => {
   else if (a === "subs" && p) act("subs:" + p.slug, () => api("/api/submissions/refresh", { project: id }), `Submissions refreshed for ${p.slug}`);
   else if (a === "sensor-remove" && p) { if (confirm(`Remove custom sensor ${el.dataset.name}?`)) act(`sensor:${id}:${el.dataset.name}`, () => api("/api/sensor/remove", { project: id, name: el.dataset.name }), "Sensor removed"); }
   else if (a === "sensor-add" && p) {
-    const name = document.getElementById("sn-name-" + id).value.trim(), command = document.getElementById("sn-cmd-" + id).value.trim(), timeout = +document.getElementById("sn-to-" + id).value || 120;
+    const keys = ["sn-name:" + id, "sn-cmd:" + id, "sn-to:" + id];
+    const name = String(draft(keys[0], "")).trim(), command = String(draft(keys[1], "")).trim(), timeout = +draft(keys[2], 120) || 120;
     if (!name || !command) { toast("Name and command are required", "err"); return; }
-    act("addsensor:" + id, () => api("/api/sensor/add", { project: id, name, command, timeout }), `Sensor ${name} added — it runs on the next monitor cycle.`);
+    act("addsensor:" + id, () => api("/api/sensor/add", { project: id, name, command, timeout }).then(r => { dropDrafts(...keys); return r; }), `Sensor ${name} added — it runs on the next monitor cycle.`);
   }
   else if (a === "ra" && p) {
     const op = el.dataset.op, body = { project: id, op };
@@ -1635,15 +1671,19 @@ document.addEventListener("click", e => {
     act(`ra-${op}:` + id, () => api("/api/repo/auto", body), { start: "Launch started", stop: "Asked the launch to stop", pause: "Paused", resume: "Resumed", monitor: "Monitor cycle started — the checks update when it finishes" }[op]);
   }
   else if (a === "ra-save" && p) {
-    const v = n => document.getElementById(n + id);
-    const changes = { rounds_per_launch: +v("ra-rnd-").value, max_rounds_per_day: +v("ra-day-").value, max_minutes: +v("ra-min-").value, poll_minutes: +v("ra-poll-").value, merge: v("ra-merge-").checked, metric_gate: !v("ra-nogate-").checked };
-    act("ra-settings:" + id, () => api("/api/repo/auto", { project: id, op: "settings", changes }), p.repo.auto_run.service.installed && changes.poll_minutes !== p.repo.auto_run.config.poll_minutes ? "Saved — switch the service off and on to use the new interval" : "Auto-run settings saved");
+    const c = p.repo.auto_run.config, keys = ["ra-rnd", "ra-day", "ra-min", "ra-poll", "ra-merge", "ra-nogate"].map(n => n + ":" + id);
+    const [rnd, day, min, pollm, merge, nogate] = keys.map((k, i) => draft(k, [c.rounds_per_launch, c.max_rounds_per_day, c.max_minutes, c.poll_minutes, c.merge, !c.metric_gate][i]));
+    const changes = { rounds_per_launch: +rnd, max_rounds_per_day: +day, max_minutes: +min, poll_minutes: +pollm, merge: !!merge, metric_gate: !nogate };
+    act("ra-settings:" + id, () => api("/api/repo/auto", { project: id, op: "settings", changes }).then(r => { dropDrafts(...keys); return r; }), p.repo.auto_run.service.installed && changes.poll_minutes !== p.repo.auto_run.config.poll_minutes ? "Saved — switch the service off and on to use the new interval" : "Auto-run settings saved");
   }
   else if (a === "ra-driver" && p) {
-    const driver = S.drv[id] || p.repo.auto_run.config.driver, model = document.getElementById("ra-model-" + id).value.trim();
-    act("ra-settings:" + id, () => api("/api/repo/auto", { project: id, op: "settings", changes: { driver, model } }).then(r => { delete S.drv[id]; return r; }), `Driver: ${DRIVER_NAMES[driver]}`);
+    const c = p.repo.auto_run.config, driver = S.drv[id] || c.driver, model = String(draft("ra-model:" + id, driver !== c.driver ? "" : c.model)).trim();
+    act("ra-settings:" + id, () => api("/api/repo/auto", { project: id, op: "settings", changes: { driver, model } }).then(r => { delete S.drv[id]; dropDrafts("ra-model:" + id); return r; }), `Driver: ${DRIVER_NAMES[driver]}`);
   }
-  else if (a === "ra-topic" && p) act("ra-settings:" + id, () => api("/api/repo/auto", { project: id, op: "settings", changes: { ntfy_topic: document.getElementById("ra-topic-" + id).value.trim() } }), "Topic saved");
+  else if (a === "ra-topic" && p) {
+    const ntfy_topic = String(draft("ra-topic:" + id, p.repo.auto_run.config.ntfy_topic)).trim();
+    act("ra-settings:" + id, () => api("/api/repo/auto", { project: id, op: "settings", changes: { ntfy_topic } }).then(r => { dropDrafts("ra-topic:" + id); return r; }), ntfy_topic ? `Topic saved: ${ntfy_topic}` : "Topic cleared");
+  }
   else if (a === "ra-approval" && p) {
     const mode = el.dataset.mode, body = { project: id, op: "approval", mode };
     if (mode === "standing") {
@@ -1655,8 +1695,9 @@ document.addEventListener("click", e => {
     act("ra-approval:" + id, () => api("/api/repo/auto", body), mode === "standing" ? "Standing approval given" : "Each plan now waits for you");
   }
   else if (a === "ar-save" && p) {
-    const body = { project: id, rounds_per_launch: +document.getElementById("ar-rnd-" + id).value, max_rounds_per_day: +document.getElementById("ar-day-" + id).value };
-    act("ar:" + id, () => api("/api/autorun", body), "Auto-run limits saved");
+    const c = p.overnight.auto_run.config, keys = ["ar-rnd:" + id, "ar-day:" + id];
+    const body = { project: id, rounds_per_launch: +draft(keys[0], c.rounds_per_launch), max_rounds_per_day: +draft(keys[1], c.max_rounds_per_day) };
+    act("ar:" + id, () => api("/api/autorun", body).then(r => { dropDrafts(...keys); return r; }), "Auto-run limits saved");
   }
   else if (a === "bell") {
     e.preventDefault();
@@ -1726,9 +1767,9 @@ document.addEventListener("click", e => {
     }), { install: "Colab CLI installed — now sign in", signin: "Google's sign-in opened in a new tab", code: "Signed in to Colab", cancel: "Sign-in cancelled" }[op]);
   }
   else if (a === "cfg-add" && p) {
-    const k = document.getElementById("cfg-newk-" + id).value.trim().replace(/\s+/g, "_"), v = document.getElementById("cfg-newv-" + id).value.trim();
+    const k = String(draft("cfg-newk:" + id, "")).trim().replace(/\s+/g, "_"), v = String(draft("cfg-newv:" + id, "")).trim();
     if (!k || !v) { toast("Give a topic and what you know", "err"); return; }
-    act("cfg:" + id, () => api("/api/config", { project: id, field: "answer:" + k, value: v }), `Added ${k} — the next proposal reads it`);
+    act("cfg:" + id, () => api("/api/config", { project: id, field: "answer:" + k, value: v }).then(r => { dropDrafts("cfg-newk:" + id, "cfg-newv:" + id); return r; }), `Added ${k} — the next proposal reads it`);
   }
   else if (a === "round" && p) {
     e.stopPropagation();
@@ -1740,9 +1781,9 @@ document.addEventListener("click", e => {
     act(`round:${id}:${n}`, () => api("/api/round", { project: id, round: n, op }), `R${n} ${{ archive: "archived", restore: "restored", delete: "deleted", submit: "submitted to Kaggle" }[op]}`);
   }
   else if (a === "drv-save" && p) {
-    const driver = S.drv[id] || p.overnight.auto_run.config.driver;
-    const body = { project: id, driver, model: document.getElementById("drv-model-" + id).value.trim(), route_sensors: document.getElementById("drv-sens-" + id).checked };
-    act("drv:" + id, () => api("/api/driver", body).then(r => { delete S.drv[id]; return r; }), `Driver: ${DRIVER_NAMES[driver]} — the next launch and sensor call use it`);
+    const c = p.overnight.auto_run.config, driver = S.drv[id] || c.driver;
+    const body = { project: id, driver, model: String(draft("drv-model:" + id, driver !== c.driver ? "" : c.model)).trim(), route_sensors: driver !== "byok" && !!draft("drv-sens:" + id, c.route_sensors) };
+    act("drv:" + id, () => api("/api/driver", body).then(r => { delete S.drv[id]; dropDrafts("drv-model:" + id, "drv-sens:" + id); return r; }), `Driver: ${DRIVER_NAMES[driver]} — the next launch and sensor call use it`);
   }
   else if (a === "ar-start" && p) {
     const c = p.overnight.auto_run.config;
@@ -1800,9 +1841,9 @@ document.addEventListener("click", e => {
     if (confirm(`Discard this setup draft?\n\nYour answers are deleted; the facts already gathered in ${art} stay.`)) act("new:" + art, () => api("/api/new/discard", { artifacts_dir: art }).then(r => { delete S.wiz[art]; return r; }), "Draft discarded");
   }
   else if (a === "steer-add" && p) {
-    const text = (S.ans["steer:" + id] || "").trim(), [kind, rounds] = document.getElementById("steer-kind-" + id).value.split(":");
+    const text = (S.ans["steer:" + id] || "").trim(), [kind, rounds] = draft("steer-kind:" + id, "next:1").split(":");
     if (!text) { toast("Write the direction first", "err"); return; }
-    act("steer:" + id, () => api("/api/steer", { project: id, op: "add", text, kind, rounds: +rounds }).then(r => { delete S.ans["steer:" + id]; return r; }),
+    act("steer:" + id, () => api("/api/steer", { project: id, op: "add", text, kind, rounds: +rounds }).then(r => { dropDrafts("steer:" + id, "steer-kind:" + id); return r; }),
       kind === "standing" ? "Direction added — every round follows it until you remove it" : "Direction added at the top of Up next — the next round must follow it or say why not");
   }
   else if (a === "q-move" && p) {
@@ -1845,13 +1886,13 @@ document.addEventListener("change", e => {
   else if (a === "sensor-toggle" && p) { const want = el.checked; el.checked = !want; act(`sensor:${id}:${el.dataset.name}`, () => api("/api/sensor", { project: id, name: el.dataset.name, enabled: want }), `${el.dataset.name} ${want ? "enabled" : "disabled"}`); }
 });
 function schedule(p, enable) {
-  const hours = +((document.getElementById("int-" + p.id) || {}).value || 6);
+  const hours = +draft("int:" + p.id, p.scheduler.interval_hours || p.overnight.watcher.interval_hours || 6) || 6;
   const s = p.scheduler;
   const msg = enable
     ? `Install launchd job ${s.label}?\n\nRuns \`researchforge kaggle scheduler-install ${p.slug} --interval-hours ${hours}\` for\n${p.location}` + (s.installed && !s.targets_this_dir ? `\n\nThis REPLACES the existing job that writes to ${s.target_dir}.` : "")
     : `Remove launchd job ${s.label}?\n\nRuns \`researchforge kaggle scheduler-uninstall ${p.slug}\`. Background sensors stop until reinstalled.`;
   if (!confirm(msg)) return;
-  act("sched:" + p.id, () => api("/api/scheduler", { project: p.id, enabled: enable, interval_hours: hours }), enable ? "Scheduler installed" : "Scheduler removed");
+  act("sched:" + p.id, () => api("/api/scheduler", { project: p.id, enabled: enable, interval_hours: hours }).then(r => { dropDrafts("int:" + p.id); return r; }), enable ? "Scheduler installed" : "Scheduler removed");
 }
 document.getElementById("project-select").addEventListener("change", e => go({ p: e.target.value, n: "" }));
 document.getElementById("show-copies").addEventListener("change", e => { S.showCopies = e.target.checked; lsSet("rf.showCopies", S.showCopies ? "1" : "0"); render(); });
@@ -1860,7 +1901,7 @@ document.getElementById("search").addEventListener("input", e => { clearTimeout(
 document.addEventListener("focusout", e => { if (S.renderPending && e.target.closest && e.target.closest("#content")) setTimeout(() => { if (S.renderPending) render(); }, 0); });
 document.addEventListener("input", e => {
   const ds = e.target.dataset || {};
-  if (ds.ans) S.ans[ds.ans] = e.target.value;
+  if (ds.ans) S.ans[ds.ans] = e.target.type === "checkbox" ? e.target.checked : e.target.value;
   if (ds.wiz && S.wiz[ds.art] && e.target.type !== "checkbox" && e.target.type !== "radio" && e.target.tagName !== "SELECT") wset(S.wiz[ds.art], ds.wiz, e.target.value);
   if (ds.cfg) {  // unsaved Run configs edit: kept across refreshes until saved or discarded
     const b = S.cfg[ds.pid] = S.cfg[ds.pid] || {};
@@ -1869,6 +1910,22 @@ document.addEventListener("input", e => {
   }
 });
 document.addEventListener("keydown", e => { if (e.key === "/" && document.activeElement.tagName !== "INPUT") { e.preventDefault(); document.getElementById("search").focus(); } });
+// Enter in a question card sends, as its button would: the answer box through Send, a
+// comment with the card's free-text answer or its default answer. A comment can't go alone,
+// so on a card without a default Enter moves to the answers and says why.
+document.addEventListener("keydown", e => {
+  const t = e.target, how = t && t.dataset && t.dataset.enter;
+  if (e.key !== "Enter" || e.isComposing || e.shiftKey || !how) return;
+  const card = t.closest(".qcard"); if (!card) return;
+  e.preventDefault();
+  const send = card.querySelector('[data-act="q-send"]'), dflt = card.querySelector('[data-act="q-answer"][data-default]');
+  if (send || dflt) { (send || dflt).click(); return; }
+  const first = card.querySelector('[data-act="q-answer"], [data-act="plan-decide"]');
+  if (!first) return;
+  S.qHint.add(t.dataset.ans.replace(/^c:/, ""));
+  first.focus();  // the comment box loses focus, so the redraw that shows the hint can run
+  render();  // redraws the inbox too
+});
 
 S.route = parseHash();
 document.getElementById("search").value = S.route.q;
