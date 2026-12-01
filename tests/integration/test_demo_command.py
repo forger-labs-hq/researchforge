@@ -96,7 +96,9 @@ def test_the_wheel_ships_the_demo_repository() -> None:
     """PyPI installs have no examples/ folder: the wheel must carry it where demo looks."""
     config = tomllib.loads((ROOT / "pyproject.toml").read_text())
     included = config["tool"]["hatch"]["build"]["targets"]["wheel"]["force-include"]
-    assert included["examples/simple-python"] == "researchforge/_demo/simple-python"
+    assert included["examples/simple-python"] == demo._PACKAGED
+    # Never inside the package: an editable install would shadow it for mypy.
+    assert not demo._PACKAGED.startswith("researchforge/")
     assert (ROOT / "examples" / "simple-python" / "benchmarks" / "evaluate.py").is_file()
 
 
