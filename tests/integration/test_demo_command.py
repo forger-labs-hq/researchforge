@@ -114,10 +114,14 @@ def test_a_repository_run_that_beats_the_baseline_asks_for_a_star_once(
     experiments_cli._emit_summary(none, json_output=True)
     assert star_prompt.REPO_URL not in capsys.readouterr().err
 
+    # With --json a program reads the output: no ask, and the one-time ask isn't spent.
     experiments_cli._emit_summary(win, json_output=True)
     out, err = capsys.readouterr()
-    assert json.loads(out)["promising"] == ["exp-001"]  # stdout stays clean JSON
-    assert star_prompt.REPO_URL in err
+    assert json.loads(out)["promising"] == ["exp-001"]
+    assert star_prompt.REPO_URL not in out + err
+
+    experiments_cli._emit_summary(win, json_output=False)
+    assert star_prompt.REPO_URL in capsys.readouterr().err
 
     experiments_cli._emit_summary(win, json_output=False)
     assert star_prompt.REPO_URL not in capsys.readouterr().err  # once per machine

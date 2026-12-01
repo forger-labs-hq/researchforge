@@ -26,7 +26,8 @@
 - **Repository projects now ask for a star once, too.** 0.4.10's one-time GitHub star line only
   appeared after a Kaggle round; now `experiment run`, `autorun` and `researchforge demo` show it
   the first time an experiment beats the baseline on your machine (on stderr, once,
-  `RESEARCHFORGE_NO_STAR_PROMPT=1` turns it off).
+  `RESEARCHFORGE_NO_STAR_PROMPT=1` turns it off). Not with `--json`, where a program reads the
+  output and nobody would see it.
 - **Phone pushes no longer use up ntfy's daily limit.** ntfy.sh counts messages per machine
   (per IP), across every topic. On 30 Nov–1 Dec ResearchForge tried 535 pushes in 24 hours,
   ntfy started refusing them, and other alerts on the same machine were lost with them. Now
