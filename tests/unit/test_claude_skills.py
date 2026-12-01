@@ -397,3 +397,72 @@ class TestRefreshAfterUpgrade:
         result = cli_runner.invoke(app, ["paths"])
         assert "researchforge-paper" in result.output
         assert (skills / "researchforge-paper" / "SKILL.md").is_file()
+
+    def test_older_version_never_rewrites_skills_a_newer_one_installed(
+        self,
+        cli_runner: CliRunner,
+        isolated_project_dir: Path,
+        home: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """B6: a pinned older install (e.g. a benchmark environment) used to
+        downgrade ~/.claude/skills on every command, and the newer install
+        then rewrote them back."""
+        import researchforge.claude.installer as installer
+
+        install_skills(user=True)
+        target, old = self._make_stale("researchforge-start")
+        manifest = load_manifest(user=True)
+        manifest.package_version = "99.0.0"  # written by a newer ResearchForge
+        manifest_path(user=True).write_text(manifest.model_dump_json(), encoding="utf-8")
+
+        result = cli_runner.invoke(app, ["paths"])
+
+        assert "Updated ResearchForge Claude skills" not in result.output
+        assert target.read_text(encoding="utf-8") == old
+        assert load_manifest(user=True).package_version == "99.0.0"
+
+        # The same version, or a newer one, still refreshes as before.
+        monkeypatch.setattr(installer, "__version__", "99.0.0")
+        result = cli_runner.invoke(app, ["paths"])
+        assert "Updated ResearchForge Claude skills" in result.output
+        assert target.read_text(encoding="utf-8") == list_packaged_skills()["researchforge-start"]
+
+    def test_install_records_the_package_version(self, home: Path) -> None:
+        from researchforge import __version__
+
+        install_skills(user=True)
+        assert load_manifest(user=True).package_version == __version__
+
+    def test_refresh_does_not_bring_back_a_skill_the_user_deleted(
+        self, cli_runner: CliRunner, isolated_project_dir: Path, home: Path
+    ) -> None:
+        import shutil
+
+        install_skills(user=True)
+        skills = home / ".claude" / "skills"
+        shutil.rmtree(skills / "researchforge-ship")
+        self._make_stale("researchforge-start")  # something else needs a refresh
+
+        result = cli_runner.invoke(app, ["paths"])
+
+        assert "researchforge-start" in result.output
+        assert not (skills / "researchforge-ship").exists()
+
+
+@pytest.mark.parametrize(
+    ("running", "recorded", "older"),
+    [
+        ("0.4.9", "0.4.10", True),
+        ("0.4.10", "0.4.9", False),
+        ("0.4.10", "0.4.10", False),
+        ("0.5", "0.5.0", False),
+        ("0.4.10.dev1", "0.4.10", False),
+        ("0.4.10", None, False),
+        ("0.4.10", "garbage", False),
+    ],
+)
+def test_is_older(running: str, recorded: str | None, older: bool) -> None:
+    from researchforge.claude.installer import _is_older
+
+    assert _is_older(running, recorded) is older
