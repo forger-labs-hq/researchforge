@@ -315,6 +315,7 @@ class DashboardService:
         A standing approval needs the typed word "approve", like Approve plan.
         """
         from researchforge.autorun import unattended as ua
+        from researchforge.kaggle import auto_run as ar_mod
         from researchforge.kaggle import control
 
         if project.get("overnight") or not project.get("repo"):
@@ -337,10 +338,12 @@ class DashboardService:
                 raise ValueError(f"not starting: {detail}")
             return {"output": detail}
         if op == "stop":
-            stopped = ua.stop_launch(root)
-            if stopped is None:
+            running = ar_mod.current_launch(ua.rf_dir(root))
+            if running is None:
                 raise ValueError("no launch is running")
-            return {"stopped": stopped}
+            # Stopping waits for the launch to exit; don't hold the page that long.
+            threading.Thread(target=ua.stop_launch, args=(root,), daemon=True).start()
+            return {"stopped": running}
         if op == "pause":
             control.pause(ua.rf_dir(root), str(body.get("text") or "paused from the dashboard"))
             return {"output": "paused"}
@@ -446,10 +449,13 @@ class DashboardService:
     def action_autorun_stop(self, project: dict[str, Any]) -> dict[str, Any]:
         from researchforge.kaggle import auto_run as ar
 
-        stopped = ar.stop_launch(Path(project["overnight"]["artifacts_dir"]))
-        if stopped is None:
+        artifacts = Path(project["overnight"]["artifacts_dir"])
+        running = ar.current_launch(artifacts)
+        if running is None:
             raise ValueError("no launch is running")
-        return {"stopped": stopped}
+        # Stopping waits for the launch to exit; don't hold the page that long.
+        threading.Thread(target=ar.stop_launch, args=(artifacts,), daemon=True).start()
+        return {"stopped": running}
 
     def action_autorun_start(self, project: dict[str, Any]) -> dict[str, Any]:
         """Start one launch now, through the same gates as the sensor."""

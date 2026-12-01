@@ -827,9 +827,14 @@ def auto_run_cmd(
         if stopped is None:
             typer.echo("No launch is running.")
         else:
+            how = (
+                f"didn't stop within {ar.STOP_WAIT_SECONDS} s of the request, so it was killed"
+                if stopped.get("forced")
+                else f"stopped after {stopped['waited_seconds']} s"
+            )
             typer.secho(
-                f"✅ Asked the {stopped['driver']} launch (pid {stopped['pid']}) to stop; it "
-                "records what it finished.",
+                f"✅ The {stopped['driver']} launch (pid {stopped['pid']}) {how}. Rounds it "
+                "finished are kept.",
                 fg=typer.colors.GREEN,
             )
         return

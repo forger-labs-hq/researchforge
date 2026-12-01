@@ -888,8 +888,8 @@ def _save_state(artifacts_dir: Path, state: dict[str, Any]) -> None:
 def current_launch(artifacts_dir: Path) -> dict[str, Any] | None:
     """The launch still running, if any."""
     last = load_state(artifacts_dir).get("current")
-    if isinstance(last, dict) and _pid_alive(last.get("pid")):
-        return last
+    if isinstance(last, dict) and _pid_alive(last.get("pid")) and _running(int(last["pid"])):
+        return last  # an exited child its parent hasn't reaped yet is not running
     return None
 
 
@@ -961,22 +961,117 @@ def _finish(artifacts_dir: Path, slug: str, outcome: dict[str, Any]) -> None:
         control.notify(artifacts_dir, "alert", msg[:300], priority="high")
 
 
-class _StopRequested(Exception):
-    """SIGTERM reached the launch child: someone asked to stop this launch."""
+class _StopRequested(BaseException):
+    """SIGTERM reached the launch child: someone asked to stop this launch.
+
+    A BaseException, like KeyboardInterrupt, so that the `except Exception`
+    handlers a launch passes through (a plan that fails, a merge that fails) can
+    never swallow it. As an Exception it was: a stop that arrived while a plan
+    was being written was logged as "planning failed:" with an empty message,
+    and the launch went on to its next round and its next paid AI call.
+    """
 
 
 def _on_sigterm(signum: int, frame: Any) -> None:
     raise _StopRequested
 
 
-def stop_launch(artifacts_dir: Path) -> dict[str, Any] | None:
-    """Ask the running launch to stop. It stops its driver and records "stopped"."""
+STOP_WAIT_SECONDS = 60
+"""How long `stop_launch` waits for a launch to wrap up before it is killed."""
+
+
+def _running(pid: int) -> bool:
+    """Whether `pid` is still a live process (an exited, unreaped one is not)."""
+    if not _pid_alive(pid):
+        return False
+    try:
+        code = subprocess.run(
+            ["ps", "-o", "stat=", "-p", str(pid)],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        ).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return True  # can't tell (no ps): trust the signal check
+    return bool(code) and not code.startswith("Z")
+
+
+def _wait_gone(pid: int, seconds: float) -> bool:
+    deadline = time.monotonic() + seconds
+    while _running(pid):
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.2)
+    return True
+
+
+def _end_group(pgid: int) -> None:
+    """End whatever is left in a launch's process group.
+
+    Launches start in a session of their own, so their pid is their group id,
+    and the AI calls and benchmark commands they started are in that group.
+    Without this, a call already under way when the launch stopped ran on, and
+    kept spending, after the launch itself was gone.
+    """
+    if not hasattr(os, "killpg") or pgid == os.getpgrp():
+        return  # never our own group
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(pgid, sig)
+        except (ProcessLookupError, PermissionError):
+            return  # the group is empty: nothing left over
+        time.sleep(2)
+
+
+def request_stop(artifacts_dir: Path) -> dict[str, Any] | None:
+    """Send the running launch the stop signal and return at once, or None."""
     running = current_launch(artifacts_dir)
     if running is None:
         return None
     with contextlib.suppress(ProcessLookupError, PermissionError):
         os.kill(int(running["pid"]), signal.SIGTERM)
     return running
+
+
+def stop_launch(
+    artifacts_dir: Path, wait_seconds: float = STOP_WAIT_SECONDS
+) -> dict[str, Any] | None:
+    """Stop the running launch, and wait until it really has. None if none runs.
+
+    The launch gets the stop signal and `wait_seconds` to record what it
+    finished. One still running after that is killed and recorded as stopped
+    here. Either way, anything it left behind in its process group (an AI call,
+    a benchmark command) is ended too. The returned record says which happened:
+    `forced` is True when the launch had to be killed.
+    """
+    running = request_stop(artifacts_dir)
+    if running is None:
+        return None
+    pid = int(running["pid"])
+    started = time.monotonic()
+    exited = _wait_gone(pid, wait_seconds)
+    if not exited:
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.kill(pid, signal.SIGKILL)
+        _wait_gone(pid, 10)
+        state = load_state(artifacts_dir)
+        if (state.get("current") or {}).get("pid") == pid:
+            record = {
+                **running,
+                "status": "stopped",
+                "error": f"did not stop within {wait_seconds:.0f} s of the request; killed",
+                "finished_at": datetime.now().isoformat(timespec="seconds"),
+            }
+            state["history"] = [*(state.get("history") or []), record]
+            state["current"] = None
+            state["last"] = record
+            _save_state(artifacts_dir, state)
+    _end_group(pid)
+    return {
+        **running,
+        "forced": not exited,
+        "waited_seconds": round(time.monotonic() - started, 1),
+    }
 
 
 def _stop(proc: subprocess.Popen[bytes]) -> None:
