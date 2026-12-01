@@ -27,7 +27,6 @@ import subprocess
 from collections.abc import Iterator
 from contextlib import closing
 from dataclasses import dataclass
-from importlib import resources
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -89,15 +88,21 @@ diff --git a/src/classifier.py b/src/classifier.py
 )
 
 
+_PACKAGED = "researchforge_demo/simple-python"  # where the wheel installs the example
+
+
 class DemoError(RuntimeError):
     """A step failed; the message says which, with that step's own output."""
 
 
 def template_dir() -> Path:
-    """The example repository: packaged in the wheel, or examples/ in a checkout."""
-    packaged = Path(str(resources.files("researchforge"))) / "_demo" / "simple-python"
-    if packaged.is_dir():
-        return packaged
+    """The example repository: installed beside the package, or examples/ in a checkout."""
+    from importlib.metadata import PackageNotFoundError, distribution
+
+    with contextlib.suppress(PackageNotFoundError):
+        packaged = Path(str(distribution("researchforge").locate_file(_PACKAGED)))
+        if packaged.is_dir():
+            return packaged
     checkout = Path(__file__).resolve().parents[2] / "examples" / "simple-python"
     if checkout.is_dir():
         return checkout
