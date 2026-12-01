@@ -142,6 +142,17 @@ def plan_command(
             help="Build on a measured experiment (e.g. exp-008) instead of the baseline.",
         ),
     ] = None,
+    move: Annotated[
+        str | None,
+        typer.Option(
+            "--move",
+            hidden=True,
+            help=(
+                "Set by auto-run's next move: probe or retry (one variant), deepen. "
+                "Adds the matching instruction to the context."
+            ),
+        ),
+    ] = None,
     merge: Annotated[
         str | None,
         typer.Option(
@@ -220,6 +231,9 @@ def plan_command(
         typer.echo("Provide a hypothesis ID (e.g. hyp-001) or use --all.")
         raise typer.Exit(code=1)
 
+    if move is not None and move not in ("probe", "deepen", "retry"):
+        typer.echo("--move must be probe, deepen or retry.")
+        raise typer.Exit(code=1)
     with closing(open_project_db()) as conn:
         if parent is not None:
             _require_experiment(conn, parent)
@@ -228,6 +242,12 @@ def plan_command(
         except ExperimentContextError as exc:
             typer.echo(str(exc))
             raise typer.Exit(code=1) from None
+        if move in ("probe", "deepen", "retry"):
+            from researchforge.autorun.engine import move_instruction, with_instruction
+            from researchforge.autorun.frontier import Move
+
+            step: Move = "probe" if move == "probe" else "deepen" if move == "deepen" else "retry"
+            context = with_instruction(context, move_instruction(conn, hypothesis_id, parent, step))
 
     if not synthesize:
         # Nothing forces `parent:` on the handshake path — the plan arrives from
@@ -295,6 +315,11 @@ def plan_command(
     # applies when it compounds.
     if parent is not None:
         plan_yaml = force_plan_parent(plan_yaml, parent)
+    if move in ("probe", "retry"):
+        from researchforge.autorun.engine import limit_plan_variants
+        from researchforge.autorun.frontier import PROBE_VARIANTS
+
+        plan_yaml = limit_plan_variants(plan_yaml, PROBE_VARIANTS)
 
     # Write plan.yaml
     from pathlib import Path as _Path

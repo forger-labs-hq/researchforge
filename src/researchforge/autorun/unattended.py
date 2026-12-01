@@ -456,7 +456,9 @@ def _run_approved(conn: sqlite3.Connection, plan_id: str, metric_gate: bool) -> 
     prep, run = start_run(conn, plan_id)
     if not metric_gate:
         prep = replace(prep, settings=prep.settings.model_copy(update={"metric_gate": False}))
-    summary = execute_run(conn, prep, run)
+    from researchforge.autorun.frontier import PLATEAU_VARIANTS
+
+    summary = execute_run(conn, prep, run, plateau=PLATEAU_VARIANTS)
     return {"plan_id": plan_id, "counts": dict(summary.counts), "promising": summary.promising}
 
 

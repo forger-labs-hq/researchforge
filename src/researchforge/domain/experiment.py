@@ -131,9 +131,36 @@ class DecisionOutcome(StrEnum):
     INVESTIGATE = "investigate"
 
 
+class DecisionFlag(StrEnum):
+    """Why a measured experiment was judged the way it was, for code to read.
+
+    The reason text is for people; selection and the dashboard read this.
+    """
+
+    WORSE_THAN_PARENT = "worse_than_parent"
+    """Beat the baseline but not the experiment it was built on."""
+
+    NO_EFFECT = "no_effect"
+    """Scored exactly what its parent scored: the change most likely never ran."""
+
+    HIDDEN_ERROR = "hidden_error"
+    """Exited cleanly but logged an error its reference run did not."""
+
+    INFRASTRUCTURE = "infrastructure"
+    """Failed because of the machine (memory, GPU, disk, network), not the idea."""
+
+    PLATEAU = "plateau"
+    """Cancelled: earlier variants of the same idea stopped improving."""
+
+
+NOT_A_PARENT = frozenset({DecisionFlag.NO_EFFECT, DecisionFlag.HIDDEN_ERROR})
+"""Results the search must never build on: what they measured is not their change."""
+
+
 class Decision(BaseModel):
     outcome: DecisionOutcome
     reason: str
+    flag: DecisionFlag | None = None
 
 
 class ConstraintResult(BaseModel):

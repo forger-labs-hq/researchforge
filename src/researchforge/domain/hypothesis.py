@@ -73,6 +73,10 @@ class Hypothesis(BaseModel):
     expected_impact: ExpectedImpact = Field(default_factory=ExpectedImpact)
     feasibility: Level
     estimated_effort: Level
+    expected_gain: Level | None = None
+    """How far this would move the primary metric if it works. Auto-run tries
+    the ideas expected to gain most first; None for hypotheses written before
+    this was asked for."""
     estimated_experiment_count: int | None = Field(default=None, ge=1)
     novelty_confidence: NoveltyConfidence
     status: HypothesisStatus = HypothesisStatus.SPECULATIVE
