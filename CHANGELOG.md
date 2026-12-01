@@ -10,6 +10,16 @@
   no longer brings back a skill you deleted when it updates another one. Versions before this
   one still don't know to hold back: set `RESEARCHFORGE_NO_SKILL_REFRESH=1` in those
   environments.
+- **Kaggle setup's arXiv ideas now search for your competition.** When a Kaggle project
+  gathered its first ideas, the arXiv step looked for a module that never existed, then fell
+  back to a bare search for "<task type> kaggle competition". It ignored Claude's query and
+  your metric, so papers were often off-topic. It didn't wait between requests or retry, so a
+  rate-limited request silently added no arXiv ideas to `idea_sources.json`, and on Python
+  builds without system certificates (python.org's macOS installer) it failed every time
+  without a word. That step now uses the same arXiv client as
+  `researchforge research search`, with the query Claude writes from your task and metric (or
+  the task and metric themselves without Claude), throttling and retries included. The daily
+  arXiv background check was not affected.
 - **Contributors: CI and your checkout use the same linters again.** The `dev` extra now pins
   `ruff>=0.17.6,<0.18` and `mypy>=2.4.1,<2.5`. Before, it asked only for `ruff>=0.4`, so CI
   picked up a newer ruff that also formats Python blocks in Markdown and failed on

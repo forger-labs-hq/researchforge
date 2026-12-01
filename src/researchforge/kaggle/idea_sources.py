@@ -11,7 +11,11 @@ import json
 from dataclasses import asdict, dataclass, field
 from enum import StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
+
+import httpx
+
+from researchforge.research.arxiv_client import ArxivClient, ArxivError
 
 if TYPE_CHECKING:
     from researchforge.ai.providers import AiProvider
@@ -208,19 +212,10 @@ Return ONLY a JSON array of strings (technique names/ideas), no prose.
 """
 
 
-def _fetch_arxiv_ideas(
-    metadata: CompetitionMetadata,
-    ai_provider: AiProvider | None,
-) -> list[IdeaSource]:
-    """Search arXiv for relevant papers and extract ideas."""
-    try:
-        from researchforge.research.arxiv import (  # type: ignore[import-not-found]
-            search as arxiv_search,
-        )
-    except ImportError:
-        return _arxiv_via_api(metadata, ai_provider)
-
-    # Generate query from competition metadata
+def _arxiv_query(metadata: CompetitionMetadata, ai_provider: AiProvider | None) -> str:
+    """An arXiv search query for the competition, AI-written when a provider is set."""
+    fallback = " ".join(part for part in (metadata.task_type, metadata.metric_name) if part)
+    fallback = fallback or "tabular"
     if ai_provider is not None:
         try:
             query = (
@@ -235,100 +230,31 @@ def _fetch_arxiv_ideas(
                 .strip("'")
             )
         except Exception:
-            query = f"{metadata.task_type} {metadata.metric_name}"
-    else:
-        query = f"{metadata.task_type} machine learning"
-
-    try:
-        papers = arxiv_search(query, max_results=10)
-    except Exception:
-        return _arxiv_via_api(metadata, ai_provider)
-
-    if not papers:
-        return []
-
-    papers_text = "\n".join(
-        f"- {p.get('title', '')} | {p.get('summary', '')[:200]}" for p in papers[:8]
-    )
-
-    ideas: list[str] = []
-    if ai_provider is not None:
-        try:
-            raw = ai_provider.generate(_ARXIV_EXTRACT_SYSTEM, papers_text, max_tokens=512)
-            raw = raw.strip()
-            if raw.startswith("```"):
-                raw = raw.split("\n", 1)[1].rsplit("```", 1)[0]
-            ideas = json.loads(raw)
-            if not isinstance(ideas, list):
-                ideas = []
-        except Exception:
-            ideas = []
-
-    if not ideas:
-        ideas = [p.get("title", "") for p in papers[:5] if p.get("title")]
-
-    paper_urls = [p.get("url", p.get("id", "")) for p in papers[:3]]
-
-    return [
-        IdeaSource(
-            source_type=IdeaSourceType.ARXIV,
-            title=f"arXiv: {query}",
-            url=paper_urls[0] if paper_urls else "https://arxiv.org/search/",
-            ideas=ideas,
-            relevance_score=0.7,
-            raw_text=papers_text[:500],
-        )
-    ]
+            query = ""
+        if query:
+            return query
+    return f"{fallback} machine learning"
 
 
-def _arxiv_via_api(
+def _fetch_arxiv_ideas(
     metadata: CompetitionMetadata,
     ai_provider: AiProvider | None,
 ) -> list[IdeaSource]:
-    """Minimal arXiv search via the public API (no SDK dependency)."""
-    import urllib.error
-    import urllib.parse
-    import urllib.request
-    import xml.etree.ElementTree as ET
+    """Search arXiv for relevant papers and extract ideas.
 
-    query = f"{metadata.task_type} kaggle competition"
-    encoded = urllib.parse.quote(query)
-    url = f"https://export.arxiv.org/api/query?search_query=all:{encoded}&max_results=8&sortBy=relevance"
-
+    A failed or empty search yields no source rather than an error: arXiv ideas
+    are one seed among several, and setup must not stop over them.
+    """
+    query = _arxiv_query(metadata, ai_provider)
     try:
-        req = urllib.request.Request(
-            url,
-            headers={"User-Agent": "ResearchForge/1.0"},
-        )
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            xml_text = resp.read().decode("utf-8", errors="replace")
-    except (urllib.error.URLError, OSError):
-        return []
-
-    try:
-        root = ET.fromstring(xml_text)
-        ns = {"atom": "http://www.w3.org/2005/Atom"}
-        papers: list[dict[str, Any]] = []
-        for entry in root.findall("atom:entry", ns)[:8]:
-            title_el = entry.find("atom:title", ns)
-            summary_el = entry.find("atom:summary", ns)
-            id_el = entry.find("atom:id", ns)
-            papers.append(
-                {
-                    "title": (title_el.text or "").strip() if title_el is not None else "",
-                    "summary": (summary_el.text or "").strip()[:200]
-                    if summary_el is not None
-                    else "",
-                    "url": (id_el.text or "").strip() if id_el is not None else "",
-                }
-            )
-    except ET.ParseError:
+        papers = ArxivClient().search(query, max_results=10, page_size=10)
+    except (ArxivError, httpx.HTTPError):
         return []
 
     if not papers:
         return []
 
-    papers_text = "\n".join(f"- {p['title']} | {p['summary']}" for p in papers)
+    papers_text = "\n".join(f"- {p.title} | {p.abstract[:200]}" for p in papers[:8])
 
     ideas: list[str] = []
     if ai_provider is not None:
@@ -344,13 +270,13 @@ def _arxiv_via_api(
             ideas = []
 
     if not ideas:
-        ideas = [p["title"] for p in papers[:5] if p["title"]]
+        ideas = [p.title for p in papers[:5] if p.title]
 
     return [
         IdeaSource(
             source_type=IdeaSourceType.ARXIV,
             title=f"arXiv: {query}",
-            url=papers[0]["url"] if papers else "https://arxiv.org",
+            url=f"https://arxiv.org/abs/{papers[0].arxiv_id}",
             ideas=ideas,
             relevance_score=0.7,
             raw_text=papers_text[:500],
