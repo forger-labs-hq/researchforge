@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **`auto-run stop` stops, and says so only once it has.** Before, it sent the stop signal and
+  returned. A launch that got it while writing a plan logged "planning failed:" and carried on
+  to its next round and its next paid AI call, because the stop was an ordinary error the loop
+  is built to survive. Now the stop can't be caught that way, `auto-run stop` (and the Kaggle
+  and dashboard Stop) waits up to a minute for the launch to finish, kills it if it doesn't,
+  and ends any AI call or benchmark command it left running. The message says which happened.
+- **One monitor per project, and it ends by itself.** `researchforge auto-run monitor` used to
+  run until killed, even after auto-run was turned off or the project was deleted. A monitor
+  left over in a reused folder kept scanning papers and sending briefings there, and could
+  start launches, beside the new one. Now a second monitor on
+  the same project refuses to start, and a monitor exits once the project is gone or auto-run,
+  the paper scan and the briefing are all off.
 - **An older ResearchForge no longer rewrites your Claude skills.** With two versions on one
   machine (say, a pinned one in a benchmark or project environment), every command from each
   printed "Updated ResearchForge Claude skills … overnight" and swapped `~/.claude/skills` to
