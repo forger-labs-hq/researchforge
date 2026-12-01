@@ -1,5 +1,30 @@
 # Changelog
 
+## Unreleased
+
+- **A slow benchmark gets a quick screen, set up by ResearchForge itself.** On the Spooky
+  MLE-bench task the contract had no screening step, so every variant paid for a full run (8 to
+  222 minutes), including ones a few minutes of screening would have thrown out.
+  - `researchforge baseline screen --command "<cmd>" [--patch quick.patch]` checks a proposed
+    screen at the frozen baseline. It passes only if it reports the contract's primary metric
+    and takes at most 20% of a full run (the baseline's time or, when slower, the median of
+    recent variants', since on Spooky the baseline took 3 minutes and the variants hours).
+  - `--patch` adds a quick mode the benchmark doesn't have (a subsample, one fold, fewer
+    epochs), off by default. It is applied **only to screening runs**: merged three ways into
+    each variant's code, never into full runs and never committed to your branch, so the frozen
+    baseline stays valid. A variant that changes the same lines as the quick mode skips the
+    screen and runs in full, with the reason recorded. The contract records the patch's SHA-256,
+    so approving it covers its exact text, and a changed patch blocks runs.
+  - `--adopt-check <id>` writes the screen into `researchforge.yaml` (keeping your comments);
+    approving that contract version is still yours. Plans already approved stay valid when only
+    the screen changed.
+  - Unattended auto-run does this itself once full runs pass 10 minutes: it asks its AI for a
+    screen (two tries, the second told why the first was refused), has the engine check it, and
+    asks you, or, under a standing approval, adopts it and sends a push saying so. One proposal
+    per contract version and baseline, so a project with no good screen isn't asked on every
+    launch.
+  - The baseline and autorun skills walk Claude through the same steps with you.
+
 ## 0.4.11 — Results judged against their parent, a one-minute demo, quieter auto-run (2026-12-01)
 
 - **Nothing changes your machine for good without asking first.** The Claude plugin directory

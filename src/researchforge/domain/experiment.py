@@ -308,6 +308,9 @@ class ExecutionRecordStatus(StrEnum):
     FAILED_TIMEOUT = "failed_timeout"
     FAILED_INVALID_RESULT = "failed_invalid_result"
     REJECTED_PATHS = "rejected_paths"
+    # The screening patch does not apply on top of this variant: it goes straight
+    # to the full benchmark instead of being judged on a screen it can't run.
+    SCREEN_NOT_APPLICABLE = "screen_not_applicable"
 
 
 def execution_status_from_evaluation(status: EvaluationStatus) -> ExecutionRecordStatus:

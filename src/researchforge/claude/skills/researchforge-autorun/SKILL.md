@@ -110,6 +110,16 @@ autorun --max-rounds N      Hard cap on rounds
 autorun --explore N         UCB1 constant for node selection (0 = always best)
 ```
 
+## Slow full runs: set up a screen first
+
+If full runs take more than about 10 minutes and the contract has no
+`execution.screening_command`, set one up before planning more rounds, as in
+the researchforge-baseline skill ("A quick screen for a slow benchmark"):
+check it with `researchforge baseline screen --command … [--patch …] --json`,
+then adopt and re-approve only on the user's yes. Plans already approved stay
+valid: a screen changes which variants reach the full benchmark, not the
+variants.
+
 ## Unattended (no chat open)
 
 When the person wants the loop to keep running without this chat, point them to
@@ -119,7 +129,7 @@ it installs a background service (a launchd agent on macOS, a systemd user timer
 Linux, a Task Scheduler task on Windows) that keeps starting rounds until they remove
 it with `researchforge auto-run service --uninstall`. Run it only on their clear yes,
 or let them run it themselves.
-Each plan it writes waits for their **Approve plan**. A standing approval is something they
+When full runs are slow and there is no screen, each unattended launch proposes one, has the engine check it, and asks the person, or adopts it with a push under a standing approval. Each plan it writes waits for their **Approve plan**. A standing approval is something they
 type themselves with `researchforge auto-run approval standing`. Never run that for them.
 
 ## Stopping

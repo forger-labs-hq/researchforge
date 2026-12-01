@@ -495,6 +495,17 @@ def run_launch(root: Path) -> dict[str, Any]:
     rounds = 0
     ran: list[dict[str, Any]] = []
     with contextlib.closing(_db(root)) as conn:
+        try:
+            from researchforge.autorun.screen_step import maybe_set_up_screen
+
+            with provider_override(driver_provider(root, cfg)):
+                screened = maybe_set_up_screen(
+                    conn, root, d, standing=cfg.standing, progress=progress
+                )
+            if screened:
+                progress(screened)
+        except Exception as exc:  # a screen is an optimisation: never a reason to stop
+            progress(f"Screen step skipped: {type(exc).__name__}: {exc}")
         for plan_id in plans_approved(root):
             if rounds >= cfg.rounds_per_launch:
                 break

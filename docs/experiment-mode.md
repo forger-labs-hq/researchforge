@@ -257,6 +257,19 @@ disk file.
 - Screening results are only compared to a **screening baseline** run with
   the same command; full/validation results compare to the frozen full
   baseline (same benchmark, same environment mode — enforced).
+- A **screen for a slow benchmark** is checked before it is used:
+  `researchforge baseline screen --command "<cmd>" [--patch quick.patch]` runs
+  it at the frozen baseline and refuses it unless it reports the contract's
+  primary metric in at most 20% of a full run (a full run is the baseline or,
+  if slower, the median of recent variants). `--patch` adds a quick mode the
+  benchmark lacks; it is applied only to screening runs (merged three ways
+  into each variant, so a variant that changes the same lines skips the
+  screen and runs in full), never to full runs or your branch, and the
+  contract records its SHA-256 so approval covers its exact text.
+  `--adopt-check <id>` writes it into `researchforge.yaml`; plans already
+  approved stay valid when only the screen changed. Unattended auto-run
+  proposes and checks one itself when full runs pass 10 minutes, then asks
+  you, or adopts it with a push under a standing approval.
 - `validated` structurally requires the full run plus repeated validation
   attempts: a one-off result can never be called validated. `--stdev-max`
   goes further and refuses a finalist whose repeats spread wider than the
