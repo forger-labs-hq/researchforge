@@ -33,6 +33,17 @@ Use either this plugin or `researchforge claude install --user`, not both, or ev
 | `researchforge-papers`, `researchforge-landscape`, `researchforge-hypotheses`, `researchforge-paper` | arXiv search, research directions, testable hypotheses, a cited research package |
 | `researchforge-doctor` | Check that git, Python and optional Docker are ready |
 
+## What this plugin can change on your machine
+
+Installing the plugin adds only these skill instructions. It installs no other plugin, marketplace, skills pack, hook or service. When you use it, the skills can change these things, and the ones marked *only on your yes* happen only after Claude has said what they change and you've agreed:
+
+- **The `researchforge` Python package.** You install it yourself with `pip install researchforge`. The skills ask you to, and never run it for you without your yes.
+- **Project folders.** `.researchforge/` in a repository you work on, or `.overnight_<competition>/` in the folder you start a Kaggle project in. Repository experiments run in separate git worktrees and don't modify your checkout. A winning change becomes a local branch only when you run `researchforge ship branch`.
+- **A local dashboard** on `http://localhost:7842`, started by setup or `researchforge dashboard` and stopped with `researchforge kaggle dashboard --stop`.
+- **A background service, only on your yes.** `/researchforge:overnight` asks before it runs `researchforge kaggle scheduler-install`, and the autorun skill asks before `researchforge auto-run service`. Each installs a launchd agent (macOS), a systemd user timer (Linux) or a Task Scheduler task (Windows) that keeps running until you remove it with `--uninstall`.
+- **Google's Colab CLI, only on your yes.** If you pick Colab and the CLI is missing, the skill asks before installing `google-colab-cli` for your user with `uv tool install` or `pip install --user`.
+- **Skill or rule files outside the plugin, only on your yes.** The plugin already provides the skills, so the doctor skill never runs `researchforge claude install` from the plugin. Outside the plugin, that command writes `.claude/skills/` (or `~/.claude/skills/` with `--user`), and the skill asks first.
+
 ## What runs, and what leaves your machine
 
 The plugin itself contains only skill instructions: no hooks, no MCP servers and no code that runs on install. Everything happens through the `researchforge` CLI on your machine, which you can read at <https://github.com/forger-labs-hq/researchforge>.
