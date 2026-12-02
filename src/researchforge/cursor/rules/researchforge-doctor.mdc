@@ -21,8 +21,10 @@ Each entry has `name`, `ok`, `required`, `detail`, and an optional `hint`.
   sandbox — only trusted repositories should be run there.
 
 If rules seem out of date or missing, `researchforge cursor status --json`
-reports the installed/modified/missing state of each rule and
-`researchforge cursor install` refreshes unmodified ones.
+reports the installed/modified/missing state of each rule.
+`researchforge cursor install` refreshes the unmodified ones, which writes files
+into `.cursor/rules/` (or the user-level rules with `--user`). Say that to the user
+and run it only on their yes.
 
 ## Rules
 

@@ -150,6 +150,22 @@ def validate_spec(
                 "`researchforge repo scan <path>` before contracting experiments."
             )
 
+    if execution.screening_patch is not None:
+        _check_relative_path(execution.screening_patch, "execution.screening_patch", errors)
+        if execution.screening_command is None:
+            errors.append(
+                "execution.screening_patch: only screening runs use it, so it needs a "
+                "screening_command."
+            )
+        if not execution.screening_patch_sha256:
+            errors.append(
+                "execution.screening_patch_sha256: required with screening_patch, so "
+                "approval covers the patch's exact text (`researchforge baseline screen "
+                "--adopt` writes both)."
+            )
+    elif execution.screening_patch_sha256:
+        errors.append("execution.screening_patch_sha256: set without a screening_patch.")
+
     if spec.validation.require_existing_tests and scan is not None and not scan.test_candidates:
         warnings.append(
             "validation.require_existing_tests is true but the repository scan found no "

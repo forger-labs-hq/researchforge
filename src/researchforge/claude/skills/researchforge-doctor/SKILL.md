@@ -19,9 +19,17 @@ Each entry has `name`, `ok`, `required`, `detail`, and an optional `hint`.
   fall back to `.venv` mode, which is dependency isolation, not a security
   sandbox — only trusted repositories should be run there.
 
-If skills seem out of date or missing, `researchforge claude status --json`
-reports the installed/modified/missing state of each skill and
-`researchforge claude install` refreshes unmodified ones.
+If skills seem out of date or missing:
+
+- **Running as the Claude Code plugin** (this skill was invoked as
+  `/researchforge:researchforge-doctor`): the plugin already provides the skills
+  and updates them itself. Never run `researchforge claude install` here; it
+  would add a second copy of every skill.
+- **Otherwise:** `researchforge claude status --json` reports the
+  installed/modified/missing state of each skill. `researchforge claude install`
+  refreshes the unmodified ones, which writes files into `.claude/skills/` (or
+  `~/.claude/skills/` with `--user`). Say that to the user and run it only on
+  their yes.
 
 ## Rules
 

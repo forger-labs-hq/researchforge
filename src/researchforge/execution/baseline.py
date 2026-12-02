@@ -101,6 +101,27 @@ def prepare_baseline(
     )
 
 
+def screening_advice(screening_command: str | None, full_seconds: float) -> str | None:
+    """What to do when every variant would pay for a slow full benchmark, or None.
+
+    On the Spooky benchmark the contract had no screening command, so each
+    variant ran the full 8 to 222 minute benchmark, including ones a quick
+    subset would have thrown out in minutes.
+    """
+    from researchforge.execution.screening import SCREEN_MAX_SHARE, SCREEN_SUGGEST_SECONDS
+
+    if screening_command or full_seconds <= SCREEN_SUGGEST_SECONDS:
+        return None
+    return (
+        f"the full benchmark took {full_seconds / 60:.0f} min and the contract has no "
+        "execution.screening_command, so every variant pays for a full run. Propose a quick "
+        "screen that reports the same metric (a data subset, one fold, fewer epochs; a "
+        "--patch can add that quick mode) and check it: researchforge baseline screen "
+        f"--command '<command>' [--patch <file>]. It must take at most "
+        f"{SCREEN_MAX_SHARE:.0%} of the full run."
+    )
+
+
 def _redact_logs(paths: list[Path], secrets: dict[str, str]) -> None:
     """Replace forwarded secret values with <redacted:NAME> in persisted logs."""
     if not secrets:
@@ -269,6 +290,12 @@ def run_baseline(
         )
 
     completed_at = datetime.now(UTC)
+    advice = screening_advice(
+        spec.execution.screening_command,
+        (completed_at - started_at).total_seconds() / max(n_runs, 1),
+    )
+    if advice is not None and status is BaselineStatus.SUCCEEDED:
+        warnings.append(advice)
     run = BaselineRun(
         baseline_id=baseline_id,
         contract_id=prep.contract.contract_id,

@@ -64,6 +64,12 @@ exclude = ["assets/*.mp4", "assets/screenshots"]
 [tool.hatch.build.targets.wheel]
 packages = ["src/researchforge"]
 
+# `researchforge demo` copies this example, so installs from PyPI carry it. It sits beside the
+# package, not inside it: inside, an editable install would create a second, untyped
+# `researchforge` folder in site-packages that shadows the source for mypy.
+[tool.hatch.build.targets.wheel.force-include]
+"examples/simple-python" = "researchforge_demo/simple-python"
+
 [tool.ruff]
 line-length = 100
 target-version = "py312"

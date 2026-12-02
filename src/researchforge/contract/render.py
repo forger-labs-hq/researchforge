@@ -88,6 +88,9 @@ def render_contract_yaml(spec: ContractSpec) -> str:
         lines.append("  setup_command: null")
     if e.screening_command is not None:
         lines.append(f"  screening_command: {_q(e.screening_command)}")
+        if e.screening_patch is not None:
+            lines.append(f"  screening_patch: {_q(e.screening_patch)}")
+            lines.append(f"  screening_patch_sha256: {_q(e.screening_patch_sha256 or '')}")
     else:
         lines += [
             "  # screening_command: optional faster subset used by Phase 1C screening",

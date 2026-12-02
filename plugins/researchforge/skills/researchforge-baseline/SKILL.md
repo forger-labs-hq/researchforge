@@ -25,6 +25,37 @@ metric must match a key in that result, and `permissions.editable_paths` /
 `protected_paths` decide what experiments may touch. Benchmarks and
 evaluation code belong in `protected_paths`.
 
+## 1b. A quick screen for a slow benchmark
+
+Every variant runs the screen first, and one that does clearly worse is
+rejected before it pays for a full run. Without one, a 2-hour benchmark costs
+2 hours per variant. `baseline run` warns when a full run took over 10 minutes
+and there is no screen. Then (or earlier, if you can see the benchmark is
+slow) propose one:
+
+1. Write a screening command that measures the **same metric** on a cheaper
+   version of the same task: a fixed data subsample, one fold, fewer epochs.
+2. If the benchmark has no quick mode, add one in the editable code, switched
+   on by a flag or an environment variable and **off by default**. Keep it
+   small and in one place (where data is loaded or the loop is bounded), away
+   from model settings: it is merged into each variant's code, and a variant
+   that changes the same or neighbouring lines skips the screen. Save it as a
+   patch (`git diff > quick.patch`), then put the code back (`git checkout --
+   <file>`): the screen patch is applied only to screening runs, never to full
+   runs or the user's branch.
+3. Let the engine check it at the frozen baseline:
+
+   ```bash
+   researchforge baseline screen --command "<command>" [--patch quick.patch] --json
+   ```
+
+   It passes only if it reports the contract's primary metric and takes at
+   most 20% of a full run. If refused, fix what `reasons` says and check again.
+4. Show the user the numbers (`summary`, and any `notes`) and ask whether to
+   use it. On their yes: `researchforge baseline screen --adopt-check <check_id>`,
+   which writes the screen into `researchforge.yaml`; approving the contract
+   again (step 2) is theirs.
+
 ## 2. Validate and approve
 
 ```bash

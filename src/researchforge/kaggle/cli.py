@@ -537,7 +537,16 @@ def monitor_cmd(
                 _kernels_between_cycles()
                 next_kernels = datetime.now() + _td(minutes=kernel_minutes)
             _auto_run_between_cycles()
+            _flush_held_pushes()
         _wait_until_due(due)
+
+
+def _flush_held_pushes() -> None:
+    """Pushes held back by the hourly cap go out as a digest once the hour has room."""
+    from researchforge.notifications.service import flush_held_pushes
+
+    with contextlib.suppress(Exception):
+        flush_held_pushes()
 
 
 def _round_followups(artifacts_dir: Path) -> None:
@@ -2275,11 +2284,9 @@ def _mark_hypothesis_tested_locked(
 
 def _star_prompt() -> None:
     """Ask for a GitHub star once per machine, on stderr so JSON output stays clean."""
-    from researchforge.utils.star_prompt import star_prompt_once
+    from researchforge.utils.star_prompt import echo_star_prompt
 
-    line = star_prompt_once()
-    if line:
-        typer.secho(f"\n{line}", fg=typer.colors.YELLOW, err=True)
+    echo_star_prompt()
 
 
 def _round_outcome(improved: bool, error: str | None) -> str:

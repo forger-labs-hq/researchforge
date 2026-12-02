@@ -8,9 +8,11 @@ this pins down is that the loop compounds on its own winner and stops when the
 measurements stop improving, using numbers the example genuinely produces:
 
     baseline                     f1 = 0.75   p95 = 72ms
-    round 1, normalize tokens    f1 = 0.90   p95 = 72ms
-    round 2, + two keywords      f1 = 1.00   p95 = 72ms
-    round 3, + an unused keyword f1 = 1.00   (no improvement, so the loop ends)
+    round 1, normalize tokens    f1 = 0.90   p95 = 72ms   (hyp-001's first try)
+    round 2, + two keywords      f1 = 1.00   p95 = 72ms   (hyp-002's first try, on round 1)
+    round 3, + an unused keyword f1 = 0.90   (hyp-002 deepened where its first try won,
+                                              on round 1; exactly its parent's score, so
+                                              "no effect", and the loop ends)
 """
 
 import shutil
@@ -62,14 +64,16 @@ diff --git a/src/classifier.py b/src/classifier.py
  BIGRAMS = {
 """
 
+# Written against round 1's state (normalize only): round 3 deepens hyp-002 at
+# the node where its first try won, which is round 1, not round 2.
 UNUSED_KEYWORD_PATCH = """\
 diff --git a/src/classifier.py b/src/classifier.py
 --- a/src/classifier.py
 +++ b/src/classifier.py
-@@ -24,6 +24,7 @@ KEYWORDS = {
+@@ -22,6 +22,7 @@ KEYWORDS = {
+     "terrible": -2,
+     "hate": -2,
      "awful": -2,
-     "solid": 3,
-     "disappointing": -2,
 +    "mediocre": -1,
  }
  
@@ -113,6 +117,7 @@ class ScriptedAI:
         model_hint: str | None,
         parent_experiment_id: str | None,
         on_progress: Callable[[str], None] | None = None,
+        moves: object = None,
     ) -> list[str]:
         key, summary, patch = ROUNDS[min(self.round, len(ROUNDS) - 1)]
         self.round += 1
@@ -249,11 +254,12 @@ class TestThreeRoundsOnTheExample:
     def test_each_round_builds_on_the_previous_winner(self, example_loop: ScriptedAI) -> None:
         _run()
 
-        # Round 1 has nothing to build on; rounds 2 and 3 name a parent, which is
-        # what makes the keyword patch apply on top of the normalize patch.
+        # Round 1 has nothing to build on. Round 2 tries a new idea on round 1's
+        # winner. Round 3 deepens that idea where its first try won (round 1);
+        # its own winner, round 2, already contains it.
         assert example_loop.parents_seen[0] is None
         assert example_loop.parents_seen[1] == "exp-001"
-        assert example_loop.parents_seen[2] == "exp-002"
+        assert example_loop.parents_seen[2] == "exp-001"
 
     def test_the_compounded_experiment_records_its_lineage(self, example_loop: ScriptedAI) -> None:
         _run()
@@ -262,7 +268,7 @@ class TestThreeRoundsOnTheExample:
             experiments = {e.experiment_id: e for e in list_experiments(conn)}
         assert experiments["exp-001"].parent_experiment_ids == []
         assert experiments["exp-002"].parent_experiment_ids == ["exp-001"]
-        assert experiments["exp-003"].parent_experiment_ids == ["exp-002"]
+        assert experiments["exp-003"].parent_experiment_ids == ["exp-001"]
 
     def test_every_experiment_stayed_within_the_latency_constraint(
         self, example_loop: ScriptedAI

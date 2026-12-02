@@ -235,6 +235,10 @@ def autorun_command(
             typer.echo(f"Autorun blocked: {exc}", err=True)
             raise typer.Exit(code=1) from None
 
+    if result.improved and not json_output:  # a person reads this output: ask them once
+        from researchforge.utils.star_prompt import echo_star_prompt
+
+        echo_star_prompt()
     if json_output:
         typer.echo(json.dumps(_as_payload(result, messages), indent=2))
         return

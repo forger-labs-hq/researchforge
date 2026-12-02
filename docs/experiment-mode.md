@@ -257,6 +257,19 @@ disk file.
 - Screening results are only compared to a **screening baseline** run with
   the same command; full/validation results compare to the frozen full
   baseline (same benchmark, same environment mode — enforced).
+- A **screen for a slow benchmark** is checked before it is used:
+  `researchforge baseline screen --command "<cmd>" [--patch quick.patch]` runs
+  it at the frozen baseline and refuses it unless it reports the contract's
+  primary metric in at most 20% of a full run (a full run is the baseline or,
+  if slower, the median of recent variants). `--patch` adds a quick mode the
+  benchmark lacks; it is applied only to screening runs (merged three ways
+  into each variant, so a variant that changes the same lines skips the
+  screen and runs in full), never to full runs or your branch, and the
+  contract records its SHA-256 so approval covers its exact text.
+  `--adopt-check <id>` writes it into `researchforge.yaml`; plans already
+  approved stay valid when only the screen changed. Unattended auto-run
+  proposes and checks one itself when full runs pass 10 minutes, then asks
+  you, or adopts it with a push under a standing approval.
 - `validated` structurally requires the full run plus repeated validation
   attempts: a one-off result can never be called validated. `--stdev-max`
   goes further and refuses a finalist whose repeats spread wider than the
@@ -269,10 +282,17 @@ disk file.
 - Rejected and failed experiments are first-class records; they appear in
   `results show`, the engineering report, and the research package.
 - Every percentage on the graph is measured against the **frozen baseline**,
-  never against a parent, which is what makes two cards comparable. The cost is
-  that a child inherits its parent's gain, so a node that measured exactly what
-  it was built on is badged `NO CHANGE`: the number is real, the experiment's own
-  contribution was nothing the benchmark could see.
+  never against a parent, which is what makes two cards comparable. Judging is
+  stricter: a child counts as an improvement only when it beats **both** the
+  baseline and its parent (for a merge, the better parent). A child that beats
+  only the baseline is rejected as worse than its parent.
+- A node that measured exactly what it was built on is badged `NO CHANGE` and
+  rejected as "no effect": its change most likely never ran. So is a run that
+  exited cleanly but logged an error its parent didn't (out of memory, a step
+  "continuing without" its change). The search never builds on either.
+- A run that fails because of the machine (out of memory, a GPU error, a
+  killed process, a full disk, a dropped connection) is retried once as it is,
+  and doesn't count against its hypothesis.
 
 ## Shipping safety
 
