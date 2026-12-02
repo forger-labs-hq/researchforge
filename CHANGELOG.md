@@ -30,6 +30,16 @@
   instead). Launchers written by earlier versions still pin the old copy: run
   `researchforge kaggle scheduler-install <slug>` (or `researchforge auto-run service` for a
   repository) once after upgrading to rewrite them.
+- **Kaggle setup's arXiv ideas now search for your competition.** When a Kaggle project
+  gathered its first ideas, the arXiv step looked for a module that never existed, then fell
+  back to a bare search for "<task type> kaggle competition". It ignored Claude's query and
+  your metric, so papers were often off-topic. It didn't wait between requests or retry, so a
+  rate-limited request silently added no arXiv ideas to `idea_sources.json`, and on Python
+  builds without system certificates (python.org's macOS installer) it failed every time
+  without a word. That step now uses the same arXiv client as
+  `researchforge research search`, with the query Claude writes from your task and metric (or
+  the task and metric themselves without Claude), throttling and retries included. The daily
+  arXiv background check was not affected.
 
 ## 0.4.12 — A quick screen for slow benchmarks, dashboard settings that stick (2026-12-02)
 
