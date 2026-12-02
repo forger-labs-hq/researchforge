@@ -351,6 +351,21 @@ def push_kernel_versioned(kernel_dir: Path, timeout_seconds: int = 120) -> tuple
     )
     if result.returncode != 0:
         raise KaggleAPIError(f"Kernel push failed for {kernel_ref}:\n{result.stderr.strip()}")
+    # The kaggle CLI exits 0 when Kaggle refuses a push and only prints the reason
+    # ("Kernel push error: ..."), so a refused push looked like a success: the round
+    # then waited its whole budget on a notebook that was never created and ended as a
+    # 404 (155 rounds across four projects by 2 Dec 2026). A push counts only when
+    # Kaggle says it was pushed.
+    refused = re.search(r"Kernel push error:?\s*(.*)", result.stdout, re.I | re.S)
+    if refused or not re.search(r"successfully pushed", result.stdout, re.I):
+        why = refused.group(1).strip() if refused else ""
+        if not why or why.lower().startswith("see previous output"):
+            why = result.stdout.strip()
+        why = why or result.stderr.strip()
+        raise KaggleAPIError(
+            f"Kaggle refused the push of {kernel_ref}, so no notebook was created: "
+            f"{why or 'it gave no reason'}"
+        )
     m = re.search(r"version (\d+)", result.stdout, re.I)
     return str(kernel_ref), int(m.group(1)) if m else None
 

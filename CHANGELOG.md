@@ -1,5 +1,46 @@
 # Changelog
 
+## 0.4.13 — Refused Kaggle pushes fail fast, monitors follow upgrades, a plain plugin icon (2026-12-02)
+
+- **A Kaggle round whose push Kaggle refuses now fails at once, with Kaggle's reason.** The
+  `kaggle` command exits normally when Kaggle refuses a push and only prints the reason, so
+  ResearchForge took a refused push for a sent one: the round waited its whole time budget on a
+  notebook that was never created, then ended as "Kaggle no longer has the notebook (404)". On
+  this machine that was 155 rounds across four projects (86 on Name That LLM, 52 on Enveda, 16 on
+  Gemma): every push whose reply named no version, and none of the 229 whose reply did. Now a
+  push counts only when Kaggle says it was pushed. Otherwise the round ends right away with
+  "Push failed: Kaggle refused the push …" and the reason Kaggle gave, and nothing is left for
+  the monitor to wait on.
+- **Background monitors run the ResearchForge you upgraded to.** A monitor's launcher pinned the
+  copy of ResearchForge it was set up from ahead of the interpreter's own packages. When that
+  copy was a source checkout or a user-site install, `pip install -U researchforge` changed code
+  the monitors never loaded: on the author's Mac six Kaggle monitors still ran 0.4.10 a day
+  after 0.4.11 shipped the fixes they needed (and kept sending "0 rounds ran" pushes). Launchers
+  now start whichever copy is newest, and a running Kaggle monitor that sees a newer copy
+  installed restarts onto it, once per version (a monitor started by hand says so in its log
+  instead). Launchers written by earlier versions still pin the old copy: run
+  `researchforge kaggle scheduler-install <slug>` (or `researchforge auto-run service` for a
+  repository) once after upgrading to rewrite them.
+- **Kaggle setup's arXiv ideas now search for your competition.** When a Kaggle project
+  gathered its first ideas, the arXiv step looked for a module that never existed, then fell
+  back to a bare search for "<task type> kaggle competition". It ignored Claude's query and
+  your metric, so papers were often off-topic. It didn't wait between requests or retry, so a
+  rate-limited request silently added no arXiv ideas to `idea_sources.json`, and on Python
+  builds without system certificates (python.org's macOS installer) it failed every time
+  without a word. That step now uses the same arXiv client as
+  `researchforge research search`, with the query Claude writes from your task and metric (or
+  the task and metric themselves without Claude), throttling and retries included. The daily
+  arXiv background check was not affected.
+- **Plain icon for the Claude plugin directory.** The directory turned the plugin down again
+  because its icon showed a mark it read as another company's logo. The plugin's icon is now
+  just "RF" and "ResearchForge" on a dark square. The ResearchForge logo in the README, the
+  site and the dashboard is unchanged.
+- **Contributors: CI answers in about 20 minutes instead of an hour.** The suite ran in one
+  job per Python version (50 to 66 minutes). It now runs as four shards per version, split by
+  file from the times CI measured (`tests/shard_weights.json`; `pytest --shard K/N` runs one
+  locally), with lint and type checks in their own job and coverage combined across the shards
+  at the end. `scripts/shard_weights.py` refreshes the times from a CI log.
+
 ## 0.4.12 — A quick screen for slow benchmarks, dashboard settings that stick (2026-12-02)
 
 - **A slow benchmark gets a quick screen, set up by ResearchForge itself.** On the Spooky
