@@ -158,6 +158,7 @@ No editor at all? Open the dashboard, click **＋ New competition**, paste the U
 2. It scans the repo, searches arXiv for related work and proposes testable hypotheses.
 3. It drafts the **contract**, `researchforge.yaml`: the metric, hard limits (like latency), which files experiments may change and which are protected. **You read it and approve it** by typing.
 4. It measures the **baseline** once and freezes it. Every experiment is compared to this number.
+   If a full run is slow (over 10 minutes), it also sets up a quick **screen** that measures the same metric on a subset, checked by `researchforge baseline screen` and used only with your yes: variants that fail it never pay for a full run.
 5. Type `/researchforge-autorun`. Each round it plans experiments, you approve the first batch, and they run in separate git worktrees (your checkout is never touched), get measured, and feed the next round's hypotheses.
 
 ### In a terminal (with an API key or a local model), from your repository

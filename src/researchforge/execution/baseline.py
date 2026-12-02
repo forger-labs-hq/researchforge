@@ -101,24 +101,24 @@ def prepare_baseline(
     )
 
 
-SLOW_BENCHMARK_SECONDS = 15 * 60
-"""A full benchmark slower than this, with no screening step, gets a warning."""
-
-
 def screening_advice(screening_command: str | None, full_seconds: float) -> str | None:
-    """Advice when every variant would pay for a slow full benchmark, or None.
+    """What to do when every variant would pay for a slow full benchmark, or None.
 
     On the Spooky benchmark the contract had no screening command, so each
     variant ran the full 8 to 222 minute benchmark, including ones a quick
     subset would have thrown out in minutes.
     """
-    if screening_command or full_seconds <= SLOW_BENCHMARK_SECONDS:
+    from researchforge.execution.screening import SCREEN_MAX_SHARE, SCREEN_SUGGEST_SECONDS
+
+    if screening_command or full_seconds <= SCREEN_SUGGEST_SECONDS:
         return None
     return (
         f"the full benchmark took {full_seconds / 60:.0f} min and the contract has no "
-        "execution.screening_command, so every variant pays for a full run. Add a quick "
-        "screening command (a data subset, fewer epochs or steps) that writes the same "
-        "result file: variants that fail it are rejected in minutes."
+        "execution.screening_command, so every variant pays for a full run. Propose a quick "
+        "screen that reports the same metric (a data subset, one fold, fewer epochs; a "
+        "--patch can add that quick mode) and check it: researchforge baseline screen "
+        f"--command '<command>' [--patch <file>]. It must take at most "
+        f"{SCREEN_MAX_SHARE:.0%} of the full run."
     )
 
 

@@ -107,6 +107,18 @@ class ExecutionSection(BaseModel):
     trusted_repository: bool = False
     setup_command: str | None = None
     screening_command: str | None = None  # Phase 1C screening stage
+    screening_patch: str | None = Field(
+        default=None,
+        description=(
+            "A patch applied only for screening runs (the screening baseline and each "
+            "variant's screen), never for full runs: it adds the quick mode the screening "
+            "command uses (a subsample, one fold, fewer epochs). Written and checked by "
+            "`researchforge baseline screen`."
+        ),
+    )
+    screening_patch_sha256: str | None = Field(
+        default=None, description="SHA-256 of screening_patch, so approval covers its exact text."
+    )
     test_command: str | None = None  # optional required tests, run before evaluation
     full_command: str = Field(min_length=1)
     guard_command: str | None = Field(

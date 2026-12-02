@@ -367,6 +367,119 @@ def _quote_cmd(cmd: str) -> str:
     return f'"{cmd}"'
 
 
+@baseline_app.command("screen")
+def screen(
+    command: str | None = typer.Option(  # noqa: B008
+        None, "--command", help="The screening command to check, e.g. 'python train.py --quick'."
+    ),
+    patch: Path | None = typer.Option(  # noqa: B008
+        None,
+        "--patch",
+        exists=True,
+        dir_okay=False,
+        help=(
+            "A patch adding the quick mode the command uses (a subsample, one fold, fewer "
+            "epochs). It is applied only for screening runs, never for full runs."
+        ),
+    ),
+    adopt: bool = typer.Option(  # noqa: B008
+        False,
+        "--adopt",
+        help="If the check passes, write the screen into researchforge.yaml.",
+    ),
+    adopt_check: str | None = typer.Option(  # noqa: B008
+        None, "--adopt-check", help="Adopt an earlier passing check by its id, without re-running."
+    ),
+    json_output: JsonOption = False,
+) -> None:
+    """Check a quick screen for a slow benchmark against the frozen baseline.
+
+    The screen runs at the baseline commit (with --patch on top) and passes only
+    if it reports the contract's primary metric and takes at most 20% of the full
+    benchmark's time. Adopting writes it into researchforge.yaml; approving that
+    contract version is still yours (`researchforge contract approve`).
+    """
+    from researchforge.execution.screening import (
+        ScreenCheck,
+        adopt_screen,
+        check_screen,
+        load_check,
+    )
+    from researchforge.utils.progress import LiveProgress
+
+    repo_root = _repo_root()
+    if adopt_check is not None:
+        try:
+            check: ScreenCheck = load_check(repo_root, adopt_check)
+        except FileNotFoundError as exc:
+            typer.echo(str(exc), err=True)
+            raise typer.Exit(code=1) from None
+        adopt = True
+    else:
+        if not command:
+            typer.echo("Give the screening command: --command '<command>'.", err=True)
+            raise typer.Exit(code=1)
+        patch_text = patch.read_text(encoding="utf-8") if patch is not None else None
+        with (
+            LiveProgress("Checking the screen", enabled=not json_output) as progress,
+            closing(open_project_db()) as conn,
+        ):
+            try:
+                check = check_screen(conn, command, patch_text, on_phase=progress.phase)
+            except BaselineBlockedError as exc:
+                typer.echo(str(exc), err=True)
+                raise typer.Exit(code=1) from None
+
+    adopted: Path | None = None
+    if adopt and check.ok:
+        try:
+            adopted = adopt_screen(repo_root, check)
+        except ValueError as exc:
+            typer.echo(str(exc), err=True)
+            raise typer.Exit(code=1) from None
+
+    if json_output:
+        echo_json(
+            {
+                "check": check.model_dump(mode="json"),
+                "share": check.share,
+                "adopted": adopted is not None,
+                "contract": str(adopted) if adopted else None,
+            }
+        )
+    elif check.ok:
+        typer.echo(f"✓ Screen passes: {check.summary()}")
+        for note in check.notes:
+            typer.echo(f"  note: {note}")
+        if adopted is not None:
+            typer.echo(
+                f"Written to {adopted.name}. Approve it to use it: researchforge contract approve"
+            )
+        else:
+            typer.echo(
+                f"Adopt it: researchforge baseline screen --adopt-check {check.check_id}, "
+                "then researchforge contract approve"
+            )
+    else:
+        typer.echo("✗ Screen refused:")
+        for reason in check.reasons:
+            typer.echo(f"  - {reason}")
+        typer.echo(f"Logs: {check.artifacts}")
+    if not check.ok:
+        raise typer.Exit(code=1)
+
+
+def _repo_root() -> Path:
+    """The repository the project measures (where researchforge.yaml lives)."""
+    from researchforge.storage.project_repository import get_project
+
+    with closing(open_project_db()) as conn:
+        project = get_project(conn)
+    if project is not None and project.repository.path:
+        return Path(project.repository.path)
+    return Path.cwd()
+
+
 @baseline_app.command()
 def show(json_output: JsonOption = False) -> None:
     """Show the latest baseline run."""
