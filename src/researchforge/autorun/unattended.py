@@ -874,7 +874,11 @@ def _write_launcher(root: Path) -> Path:
     import sysconfig
 
     import researchforge as _pkg
+    from researchforge.background_code import launcher_path_lines
 
+    _paths = launcher_path_lines(
+        [str(Path(_pkg.__file__).resolve().parent.parent), sysconfig.get_paths()["purelib"]]
+    )
     launchers = _share() / "launchers"
     launchers.mkdir(parents=True, exist_ok=True)
     path = launchers / f"repo_monitor_{service_key(root)}.py"
@@ -887,8 +891,7 @@ def _write_launcher(root: Path) -> Path:
     path.write_text(
         f"# Auto-generated launcher: researchforge auto-run monitor for {root}\n"
         "import sys, os\n"
-        f"sys.path.insert(0, {sysconfig.get_paths()['purelib']!r})\n"
-        f"sys.path.insert(0, {str(Path(_pkg.__file__).resolve().parent.parent)!r})\n"
+        f"{_paths}"
         f"os.chdir({str(root)!r})\n"
         f"{redirect}"
         f"sys.argv = ['researchforge', 'auto-run', 'monitor', '--once', '--path', {str(root)!r}]\n"
