@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.12 — A quick screen for slow benchmarks, dashboard settings that stick (2026-12-02)
 
 - **A slow benchmark gets a quick screen, set up by ResearchForge itself.** On the Spooky
   MLE-bench task the contract had no screening step, so every variant paid for a full run (8 to
