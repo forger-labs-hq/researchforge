@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **The ResearchForge logo no longer carries other companies' marks.** The README logo and
+  `assets/logo.jpeg` showed marks resembling GitHub's, OpenAI's and X's around the red panda.
+  Both are now the clean version of the same logo. The Claude plugin keeps its plain "RF" icon.
 - **The Claude plugin's manifest has only fields the directory recognises.** Its scan warned
   about four unrecognised `plugin.json` fields (`displayName`, `documentationUrl`, `supportUrl`,
   `termsOfServiceUrl`); they are gone. `privacyPolicyUrl`, a listing field the directory reads,
