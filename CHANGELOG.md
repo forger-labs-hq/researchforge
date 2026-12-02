@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **A Kaggle round whose push Kaggle refuses now fails at once, with Kaggle's reason.** The
+  `kaggle` command exits normally when Kaggle refuses a push and only prints the reason, so
+  ResearchForge took a refused push for a sent one: the round waited its whole time budget on a
+  notebook that was never created, then ended as "Kaggle no longer has the notebook (404)". On
+  this machine that was 155 rounds across four projects (86 on Name That LLM, 52 on Enveda, 16 on
+  Gemma): every push whose reply named no version, and none of the 229 whose reply did. Now a
+  push counts only when Kaggle says it was pushed. Otherwise the round ends right away with
+  "Push failed: Kaggle refused the push …" and the reason Kaggle gave, and nothing is left for
+  the monitor to wait on.
+
 ## 0.4.12 — A quick screen for slow benchmarks, dashboard settings that stick (2026-12-02)
 
 - **A slow benchmark gets a quick screen, set up by ResearchForge itself.** On the Spooky
