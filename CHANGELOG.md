@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Contributors: CI answers in about 20 minutes instead of an hour.** The suite ran in one
+  job per Python version (50 to 66 minutes). It now runs as four shards per version, split by
+  file from the times CI measured (`tests/shard_weights.json`; `pytest --shard K/N` runs one
+  locally), with lint and type checks in their own job and coverage combined across the shards
+  at the end. `scripts/shard_weights.py` refreshes the times from a CI log.
+
 ## 0.4.12 — A quick screen for slow benchmarks, dashboard settings that stick (2026-12-02)
 
 - **A slow benchmark gets a quick screen, set up by ResearchForge itself.** On the Spooky

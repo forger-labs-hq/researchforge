@@ -15,6 +15,33 @@ ARXIV_FIXTURES = Path(__file__).parent / "fixtures" / "arxiv"
 RepoFactory = Callable[..., Path]
 
 
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption(
+        "--shard",
+        default=None,
+        metavar="K/N",
+        help="Run only shard K of N, split by file from tests/shard_weights.json (CI).",
+    )
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    spec = config.getoption("--shard")
+    if not spec:
+        return
+    from shard_plan import load_weights, parse, plan
+
+    shard, total = parse(spec)
+    root = Path(str(config.rootpath))
+
+    def rel(item: pytest.Item) -> str:
+        return Path(str(item.path)).resolve().relative_to(root.resolve()).as_posix()
+
+    mine = set(plan([rel(i) for i in items], total, load_weights())[shard - 1])
+    keep = [i for i in items if rel(i) in mine]
+    config.hook.pytest_deselected(items=[i for i in items if rel(i) not in mine])
+    items[:] = keep
+
+
 @pytest.fixture(autouse=True)
 def _isolated_researchforge_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep the global registry/hub out of the real home dir and never

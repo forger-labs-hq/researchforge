@@ -33,6 +33,12 @@ def _route(
 
     monkeypatch.setenv("RESEARCHFORGE_OVERNIGHT_DIR", str(tmp_path / ".overnight_demo"))
     monkeypatch.setattr(credentials, "validate_credentials", lambda: True)
+    # The disk rule reads real free space: with this Mac at 98% full and two suites
+    # running, 1 GB of data once counted as "exceeds free disk". Give it a fixed disk.
+    import shutil
+
+    disk = shutil.disk_usage(tmp_path)._replace(free=500 * 10**9)
+    monkeypatch.setattr(shutil, "disk_usage", lambda path: disk)
     monkeypatch.setattr(providers, "get_provider", lambda *a, **k: None)
     meta = SimpleNamespace(is_code_competition=code, estimated_data_gb=data_gb)
     monkeypatch.setattr(reader, "read_competition_metadata", lambda *a, **k: meta)
