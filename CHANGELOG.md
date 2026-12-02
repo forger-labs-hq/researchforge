@@ -1,16 +1,7 @@
 # Changelog
 
-## Unreleased
+## 0.4.13 — Refused Kaggle pushes fail fast, monitors follow upgrades, a plain plugin icon (2026-12-02)
 
-- **Contributors: CI answers in about 20 minutes instead of an hour.** The suite ran in one
-  job per Python version (50 to 66 minutes). It now runs as four shards per version, split by
-  file from the times CI measured (`tests/shard_weights.json`; `pytest --shard K/N` runs one
-  locally), with lint and type checks in their own job and coverage combined across the shards
-  at the end. `scripts/shard_weights.py` refreshes the times from a CI log.
-- **Plain icon for the Claude plugin directory.** The directory turned the plugin down again
-  because its icon showed a mark it read as another company's logo. The plugin's icon is now
-  just "RF" and "ResearchForge" on a dark square. The ResearchForge logo in the README, the
-  site and the dashboard is unchanged.
 - **A Kaggle round whose push Kaggle refuses now fails at once, with Kaggle's reason.** The
   `kaggle` command exits normally when Kaggle refuses a push and only prints the reason, so
   ResearchForge took a refused push for a sent one: the round waited its whole time budget on a
@@ -40,6 +31,15 @@
   `researchforge research search`, with the query Claude writes from your task and metric (or
   the task and metric themselves without Claude), throttling and retries included. The daily
   arXiv background check was not affected.
+- **Plain icon for the Claude plugin directory.** The directory turned the plugin down again
+  because its icon showed a mark it read as another company's logo. The plugin's icon is now
+  just "RF" and "ResearchForge" on a dark square. The ResearchForge logo in the README, the
+  site and the dashboard is unchanged.
+- **Contributors: CI answers in about 20 minutes instead of an hour.** The suite ran in one
+  job per Python version (50 to 66 minutes). It now runs as four shards per version, split by
+  file from the times CI measured (`tests/shard_weights.json`; `pytest --shard K/N` runs one
+  locally), with lint and type checks in their own job and coverage combined across the shards
+  at the end. `scripts/shard_weights.py` refreshes the times from a CI log.
 
 ## 0.4.12 — A quick screen for slow benchmarks, dashboard settings that stick (2026-12-02)
 
