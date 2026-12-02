@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Plain icon for the Claude plugin directory.** The directory turned the plugin down again
+  because its icon showed a mark it read as another company's logo. The plugin's icon is now
+  just "RF" and "ResearchForge" on a dark square. The ResearchForge logo in the README, the
+  site and the dashboard is unchanged.
+
 ## 0.4.12 — A quick screen for slow benchmarks, dashboard settings that stick (2026-12-02)
 
 - **A slow benchmark gets a quick screen, set up by ResearchForge itself.** On the Spooky
