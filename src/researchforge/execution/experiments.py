@@ -52,11 +52,17 @@ from researchforge.execution import venv_exec
 from researchforge.execution.baseline import BaselineBlockedError, _redact_logs, baseline_gate
 from researchforge.execution.constraints import evaluate_constraints, violated
 from researchforge.execution.environment import probe_docker, resolve_environment
-from researchforge.execution.evaluation import run_evaluation
+from researchforge.execution.evaluation import EvaluationOutcome, EvaluationStatus, run_evaluation
 from researchforge.execution.log_signals import LogSignal, hidden_error, infrastructure_failure
 from researchforge.execution.metrics import MetricResult
 from researchforge.execution.path_guard import check_changed_paths
 from researchforge.execution.runner import CommandRunner, SubprocessRunner
+from researchforge.execution.screening import (
+    ScreeningPatchError,
+    apply_screening_patch,
+    approved_screening_patch,
+    only_screening_differs,
+)
 from researchforge.execution.worktrees import WorktreeError, WorktreeManager
 from researchforge.experiments.graph import ancestor_order
 from researchforge.experiments.measurements import (
@@ -168,11 +174,17 @@ def prepare_run(
     )
     if plan.status in blocked_states:
         raise ExperimentBlockedError(f"{plan_id} is {plan.status.value} — plan a new batch.")
-    if plan.contract_version != contract.contract_version:
+    if plan.contract_version != contract.contract_version and not _screen_change_only(
+        conn, plan.contract_version, contract
+    ):
         raise ExperimentBlockedError(
             f"{plan_id} was planned against contract v{plan.contract_version} but "
             f"v{contract.contract_version} is active — re-plan and re-import (stale plan)."
         )
+    try:
+        approved_screening_patch(contract.spec, repo_root)
+    except ScreeningPatchError as exc:
+        raise ExperimentBlockedError(str(exc)) from None
     if plan.baseline_id != baseline.baseline_id:
         raise ExperimentBlockedError(
             f"{plan_id} was planned against baseline {plan.baseline_id[:12]} but the "
@@ -205,6 +217,16 @@ def prepare_run(
     )
 
 
+def _screen_change_only(
+    conn: sqlite3.Connection, planned_version: int, active: ExperimentContract
+) -> bool:
+    """A plan survives a new contract version that only changed the screen."""
+    from researchforge.storage.contract_repository import list_contracts
+
+    planned = next((c for c in list_contracts(conn) if c.contract_version == planned_version), None)
+    return planned is not None and only_screening_differs(planned.spec, active.spec)
+
+
 def _run_screening_baseline(
     conn: sqlite3.Connection, prep: RunPreparation, run_id: str, runner: CommandRunner
 ) -> BaselineRun:
@@ -222,23 +244,34 @@ def _run_screening_baseline(
     secrets = venv_exec.forwarded_values(spec.secrets.forward_environment_variables)
     started_at = datetime.now(UTC)
 
-    outcome = run_evaluation(
-        spec=spec,
-        engine=prep.resolution.execution_mode,
-        command=spec.execution.screening_command,
-        worktree=worktree,
-        run_artifacts=run_artifacts,
-        runner=runner,
-        secrets=secrets,
-        timeout_seconds=spec.execution.timeout_minutes * 60.0,
-        fingerprint=EnvironmentFingerprint(
-            platform=platform_module.platform(),
-            execution_mode=prep.resolution.execution_mode,
-            contract_id=prep.contract.contract_id,
-            contract_version=prep.contract.contract_version,
-            commit_sha=prep.plan.baseline_commit,
-        ),
-        name_slug=f"sb-{baseline_id[:12]}",
+    fingerprint = EnvironmentFingerprint(
+        platform=platform_module.platform(),
+        execution_mode=prep.resolution.execution_mode,
+        contract_id=prep.contract.contract_id,
+        contract_version=prep.contract.contract_version,
+        commit_sha=prep.plan.baseline_commit,
+    )
+    patch = approved_screening_patch(spec, prep.repo_root)
+    not_applied = apply_screening_patch(manager, worktree, patch) if patch else None
+    outcome = (
+        EvaluationOutcome(
+            status=EvaluationStatus.FAILED_SETUP,
+            failure_reason=f"the screening patch does not apply to the baseline: {not_applied}",
+            fingerprint=fingerprint,
+        )
+        if not_applied is not None
+        else run_evaluation(
+            spec=spec,
+            engine=prep.resolution.execution_mode,
+            command=spec.execution.screening_command,
+            worktree=worktree,
+            run_artifacts=run_artifacts,
+            runner=runner,
+            secrets=secrets,
+            timeout_seconds=spec.execution.timeout_minutes * 60.0,
+            fingerprint=fingerprint,
+            name_slug=f"sb-{baseline_id[:12]}",
+        )
     )
     _redact_logs(sorted(run_artifacts.glob("*.log")), secrets)
     manager.remove(f"{run_id}-screening-baseline")
@@ -673,6 +706,31 @@ def execute_stage(
                 update_execution(conn, execution)
                 return execution
 
+        # A screen runs with the approved screening patch on top: the quick mode
+        # the screening command needs. Full runs never get it.
+        screening_patch = (
+            approved_screening_patch(spec, prep.repo_root)
+            if stage is BenchmarkStage.SCREENING
+            else None
+        )
+        if screening_patch is not None:
+            not_applied = apply_screening_patch(
+                manager, worktree, screening_patch, prep.plan.baseline_commit
+            )
+            if not_applied is not None:
+                execution = execution.model_copy(
+                    update={
+                        "status": ExecutionRecordStatus.SCREEN_NOT_APPLICABLE,
+                        "failure_reason": (
+                            "the screening patch does not apply on top of this change, so it "
+                            f"skips the screen and runs the full benchmark: {not_applied}"
+                        ),
+                        "completed_at": datetime.now(UTC),
+                    }
+                )
+                update_execution(conn, execution)
+                return execution
+
         # Merge experiment-level env overrides (env_overrides > extra_env > secrets).
         combined_env: dict[str, str] | None = {
             **(extra_env or {}),
@@ -827,7 +885,8 @@ def _run_one_experiment(
             return None
         return lambda message: on_phase(f"{stage}: {message}")
 
-    if spec.execution.screening_command is not None:
+    screened = spec.execution.screening_command is not None
+    if screened:
         experiment = _set_experiment(conn, experiment, ExperimentStatus.RUNNING)
         screening, machine = _stage_with_retry(
             conn,
@@ -839,6 +898,8 @@ def _run_one_experiment(
             runner,
             staged("screening"),
         )
+        screened = screening.status is not ExecutionRecordStatus.SCREEN_NOT_APPLICABLE
+    if screened:
         if machine is not None:
             return _set_experiment(
                 conn,
@@ -898,7 +959,7 @@ def _run_one_experiment(
         update_execution(conn, screening)
         if decision.outcome is DecisionOutcome.REJECT:
             return _set_experiment(conn, experiment, ExperimentStatus.REJECTED, decision)
-    else:
+    elif experiment.status is not ExperimentStatus.RUNNING:  # no screen, or it didn't apply
         experiment = _set_experiment(conn, experiment, ExperimentStatus.RUNNING)
 
     full, machine = _stage_with_retry(
