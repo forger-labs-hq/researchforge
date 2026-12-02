@@ -73,6 +73,19 @@ class TestClaudePlugin:
         assert (PLUGIN_DIR / "README.md").is_file()
         assert (PLUGIN_DIR / "LICENSE").is_file()
 
+    def test_manifest_has_only_fields_the_directory_recognises(self) -> None:
+        # The directory's scan warned "Unrecognized field in plugin.json" for displayName,
+        # documentationUrl, supportUrl and termsOfServiceUrl (2 Dec 2026). The manifest
+        # schema's fields, plus privacyPolicyUrl, the listing field the directory reads.
+        known = {
+            "$schema", "name", "version", "description", "author", "homepage", "repository",
+            "license", "keywords", "commands", "agents", "skills", "hooks", "mcpServers",
+            "lspServers", "outputStyles", "settings", "userConfig", "dependencies", "channels",
+            "monitors", "themes", "privacyPolicyUrl",
+        }  # fmt: skip
+        manifest = json.loads((PLUGIN_DIR / ".claude-plugin" / "plugin.json").read_text())
+        assert set(manifest) - known == set()
+
     def test_manifest_version_matches_the_package(self) -> None:
         manifest = json.loads((PLUGIN_DIR / ".claude-plugin" / "plugin.json").read_text())
         assert manifest["name"] == "researchforge"

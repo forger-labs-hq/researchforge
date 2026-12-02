@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **The Claude plugin's manifest has only fields the directory recognises.** Its scan warned
+  about four unrecognised `plugin.json` fields (`displayName`, `documentationUrl`, `supportUrl`,
+  `termsOfServiceUrl`); they are gone. `privacyPolicyUrl`, a listing field the directory reads,
+  stays, and so do the homepage and repository links.
+
 ## 0.4.13 — Refused Kaggle pushes fail fast, monitors follow upgrades, a plain plugin icon (2026-12-02)
 
 - **A Kaggle round whose push Kaggle refuses now fails at once, with Kaggle's reason.** The
