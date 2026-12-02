@@ -7,6 +7,10 @@
   file from the times CI measured (`tests/shard_weights.json`; `pytest --shard K/N` runs one
   locally), with lint and type checks in their own job and coverage combined across the shards
   at the end. `scripts/shard_weights.py` refreshes the times from a CI log.
+- **Plain icon for the Claude plugin directory.** The directory turned the plugin down again
+  because its icon showed a mark it read as another company's logo. The plugin's icon is now
+  just "RF" and "ResearchForge" on a dark square. The ResearchForge logo in the README, the
+  site and the dashboard is unchanged.
 
 ## 0.4.12 — A quick screen for slow benchmarks, dashboard settings that stick (2026-12-02)
 
