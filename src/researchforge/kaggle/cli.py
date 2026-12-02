@@ -662,12 +662,39 @@ def _reload_if_updated(stamp: float) -> None:
     import os as _os
     import sys as _sys
 
-    if _code_stamp() <= stamp:
+    import researchforge
+    from researchforge import background_code as bg
+
+    if _code_stamp() > stamp:
+        typer.echo("[monitor] ResearchForge was updated; restarting on the new code")
+    elif newer := bg.newer_copy():
+        # A newer copy installed somewhere else (pip upgraded site-packages while this
+        # monitor runs a checkout or a user-site copy). Only a generated launcher picks
+        # the newest copy on start, and only once per version, so a copy that can't be
+        # loaded can't turn this into a restart loop.
+        version, root = newer
+        if not _os.environ.get(bg.LAUNCHED_ENV) or _os.environ.get(bg.RESTARTED_ENV) == version:
+            if version not in _NEWER_COPY_REPORTED:
+                _NEWER_COPY_REPORTED.add(version)
+                typer.echo(
+                    f"[monitor] ResearchForge {version} is installed at {root}, but this "
+                    f"monitor runs {researchforge.__version__}. Restart it with the newer "
+                    "copy first on its path (`researchforge kaggle scheduler-install` rewrites it)."
+                )
+            return
+        typer.echo(
+            f"[monitor] ResearchForge {version} is installed at {root}; this monitor ran "
+            f"{researchforge.__version__}. Restarting on {version}"
+        )
+        _os.environ[bg.RESTARTED_ENV] = version
+    else:
         return
-    typer.echo("[monitor] ResearchForge was updated; restarting on the new code")
     _sys.stdout.flush()
     argv = list(getattr(_sys, "orig_argv", []) or [_sys.executable, *_sys.argv])
     _os.execv(_sys.executable, [_sys.executable, *argv[1:]])
+
+
+_NEWER_COPY_REPORTED: set[str] = set()
 
 
 def _submissions_pending(artifacts_dir: Path) -> bool:
@@ -1848,12 +1875,13 @@ def scheduler_install(
     package_root = str(Path(_rf_pkg.__file__).resolve().parent.parent)
     cwd = str(artifacts_dir.parent)
 
+    from researchforge.background_code import launcher_path_lines
+
+    _paths = launcher_path_lines([package_root, site_packages])
     launcher_code = f"""# Auto-generated launcher for researchforge kaggle monitor {slug}
 # Located outside ~/Desktop to avoid macOS TCC sandbox restrictions.
 import sys, os
-sys.path.insert(0, {site_packages!r})
-sys.path.insert(0, {package_root!r})
-os.environ['RESEARCHFORGE_OVERNIGHT_DIR'] = {str(artifacts_dir)!r}
+{_paths}os.environ['RESEARCHFORGE_OVERNIGHT_DIR'] = {str(artifacts_dir)!r}
 os.chdir({cwd!r})
 sys.argv = ['researchforge', 'kaggle', 'monitor', {slug!r}, '--poll-hours', {str(hours)!r}]
 from researchforge.cli import app
@@ -2003,12 +2031,13 @@ def _install_service_non_macos(
         if _sys.platform.startswith("win")
         else ""
     )
+    from researchforge.background_code import launcher_path_lines
+
+    _paths = launcher_path_lines([package_root, sysconfig.get_paths()["purelib"]])
     launcher_path.write_text(
         f"""# Auto-generated launcher for researchforge kaggle monitor {slug}
 import sys, os
-sys.path.insert(0, {sysconfig.get_paths()["purelib"]!r})
-sys.path.insert(0, {package_root!r})
-os.environ.update({env!r})
+{_paths}os.environ.update({env!r})
 os.environ['RESEARCHFORGE_OVERNIGHT_DIR'] = {str(artifacts_dir)!r}
 os.chdir({str(artifacts_dir.parent)!r})
 {redirect}sys.argv = [

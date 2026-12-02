@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- **Background monitors run the ResearchForge you upgraded to.** A monitor's launcher pinned the
+  copy of ResearchForge it was set up from ahead of the interpreter's own packages. When that
+  copy was a source checkout or a user-site install, `pip install -U researchforge` changed code
+  the monitors never loaded: on the author's Mac six Kaggle monitors still ran 0.4.10 a day
+  after 0.4.11 shipped the fixes they needed (and kept sending "0 rounds ran" pushes). Launchers
+  now start whichever copy is newest, and a running Kaggle monitor that sees a newer copy
+  installed restarts onto it, once per version (a monitor started by hand says so in its log
+  instead). Launchers written by earlier versions still pin the old copy: run
+  `researchforge kaggle scheduler-install <slug>` (or `researchforge auto-run service` for a
+  repository) once after upgrading to rewrite them.
+
 ## 0.4.12 — A quick screen for slow benchmarks, dashboard settings that stick (2026-12-02)
 
 - **A slow benchmark gets a quick screen, set up by ResearchForge itself.** On the Spooky
