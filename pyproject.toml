@@ -59,7 +59,7 @@ path = "src/researchforge/__init__.py"
 
 [tool.hatch.build.targets.sdist]
 # Demo videos and screenshots are for GitHub, not for installs.
-exclude = ["assets/*.mp4", "assets/screenshots"]
+exclude = ["assets/*.mp4", "assets/screenshots", "assets/demo"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/researchforge"]

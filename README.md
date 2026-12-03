@@ -6,6 +6,12 @@
 
 <p><strong>Run experiments on your code overnight. Keep only what beats the baseline.</strong></p>
 
+<img src="https://raw.githubusercontent.com/forger-labs-hq/researchforge/main/assets/demo/quickstart.gif" alt="A real terminal run of pip install researchforge &amp;&amp; researchforge demo: it keeps one change (F1 0.75 to 0.90) and rejects two, one for breaking the 200 ms latency budget and one for making F1 worse" width="780">
+
+<p><code>pip install researchforge &amp;&amp; researchforge demo</code><br><sub>A real run, recorded as it printed. One minute, no GPU, no API key, no Kaggle account.</sub></p>
+
+<p>⭐ If ResearchForge saves you a night of babysitting experiments, <a href="https://github.com/forger-labs-hq/researchforge">a star</a> helps other researchers find it.</p>
+
 <p>Give it a Kaggle competition or your repository before bed. On Kaggle it keeps your score current: every hour it finds the public notebooks scoring above you and turns them into rounds, then auto-run keeps experimenting on top of them. On your repository, an AI proposes experiments and ResearchForge measures each one against a frozen baseline, keeping only real wins. Nothing is submitted or shipped without your yes. Inspired by https://github.com/karpathy/autoresearch . </p>
 
 <p>
@@ -15,7 +21,7 @@
   <a href="https://github.com/forger-labs-hq/researchforge/stargazers"><img src="https://img.shields.io/github/stars/forger-labs-hq/researchforge?style=flat&color=7C3AED" alt="GitHub stars"></a>
 </p>
 
-<h3><a href="#try-it-tonight">🚀 Try it tonight</a> &nbsp;·&nbsp; <a href="#demo">▶ Watch the 60-second demo</a> &nbsp;·&nbsp; <a href="https://github.com/forger-labs-hq/researchforge">⭐ Star on GitHub</a></h3>
+<h3><a href="#try-it-tonight">🚀 Try it tonight</a> &nbsp;·&nbsp; <a href="#demo">▶ Watch the 60-second demo</a></h3>
 
 <p><a href="#every-way-to-run-it">Every way to run it</a> · <a href="#walkthroughs">Walkthroughs</a> · <a href="#what-you-get">Features</a> · <a href="#the-dashboard">Dashboard</a> · <a href="#real-results">Results</a> · <a href="#faq">FAQ</a> · <a href="https://www.researchforgehq.com/docs">Docs</a></p>
 
