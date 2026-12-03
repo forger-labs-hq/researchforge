@@ -30,6 +30,12 @@
   tries again six hours later). `execute-round` refuses GPU rounds until then without starting
   or counting a round, and the status names the reset time. Rounds on CPU, Colab or your own
   machine aren't affected.
+- **The README opens with the one-minute demo, recorded from a real run.** Its first screen now
+  shows a fresh environment running `pip install researchforge && researchforge demo`, as it
+  printed: one change kept (F1 0.75 → 0.90), one rejected for breaking the latency budget, one
+  for making F1 worse. `scripts/record_demo_gif.py` re-records it, and the raw recording sits
+  next to the GIF so the two can be checked against each other. The star ask moved under it as
+  one line.
 - **The ResearchForge logo no longer carries other companies' marks.** The README logo and
   `assets/logo.jpeg` showed marks resembling GitHub's, OpenAI's and X's around the red panda.
   Both are now the clean version of the same logo. The Claude plugin keeps its plain "RF" icon.
