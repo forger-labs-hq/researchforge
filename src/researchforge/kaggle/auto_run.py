@@ -24,8 +24,9 @@ until a gate stops them, instead of one every few hours:
 Gates, all required: setup done, loop not paused, no question that holds the loop
 (``ask --hold``; submission offers and other questions never stop it), no round
 already running, untested ideas in the pool, today's round count under
-``max_rounds_per_day``, the Kaggle GPU cap not reached, and the driver ready
-(binary found and signed in, or its key present).
+``max_rounds_per_day``, the Kaggle GPU cap not reached, Kaggle's weekly GPU quota
+not used up (for GPU rounds), and the driver ready (binary found and signed in,
+or its key present).
 
 The sensor never waits on a launch. It spawns a detached child
 (``python -m researchforge.kaggle.auto_run_child <artifacts_dir> <slug>``) that runs the
@@ -852,6 +853,12 @@ def gates(artifacts_dir: Path, cfg: AutoRunConfig) -> list[str]:
     target = str(setup.get("selected_gpu") or "cpu")
     if control.kaggle_gpu_cap_reached(artifacts_dir, target):
         reasons.append("today's Kaggle GPU cap is reached")
+    # A launch now would only be refused again: on 2-3 Dec every launch after a
+    # quota refusal started a Claude session that read the project and stopped,
+    # about $3 on Name That LLM for 0 rounds. No launch, no spend.
+    quota = control.gpu_quota_pause(artifacts_dir, target)
+    if quota is not None:
+        reasons.append(quota.describe())
     return reasons
 
 

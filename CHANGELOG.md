@@ -21,6 +21,15 @@
   - **Auto-run never builds on a rejected experiment.** One rejected as worse than its parent
     used to keep its score and could still be picked as the next starting point. You can still
     branch on one by hand.
+- **Kaggle auto-run waits out a used-up weekly GPU quota instead of paying to find out.** When
+  Kaggle refuses a round with "Maximum weekly GPU quota … reached", every later launch was
+  refused the same way. Each launch still started an AI session that read the project and
+  stopped: on the author's Mac that was three projects for two days, and about $3 on one of
+  them for 0 rounds. Now a project whose last round got that refusal starts no launches until
+  the quota resets (Saturday 00:00 UTC, as Kaggle users report it; a refusal on a Saturday
+  tries again six hours later). `execute-round` refuses GPU rounds until then without starting
+  or counting a round, and the status names the reset time. Rounds on CPU, Colab or your own
+  machine aren't affected.
 - **The ResearchForge logo no longer carries other companies' marks.** The README logo and
   `assets/logo.jpeg` showed marks resembling GitHub's, OpenAI's and X's around the red panda.
   Both are now the clean version of the same logo. The Claude plugin keeps its plain "RF" icon.

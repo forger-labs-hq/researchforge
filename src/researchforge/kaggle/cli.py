@@ -2437,6 +2437,13 @@ def _detect_merge_opportunity(all_rounds: list[Any]) -> dict[str, Any] | None:
     }
 
 
+def _quota_note(artifacts_dir: Path, target: str) -> str:
+    from researchforge.kaggle import control as _control
+
+    pause = _control.gpu_quota_pause(artifacts_dir, target)
+    return pause.describe() if pause is not None else ""
+
+
 @kaggle_app.command("prepare-round")
 def prepare_round(
     competition: Annotated[
@@ -2631,6 +2638,11 @@ def prepare_round(
             for q in _control.open_interactions(artifacts_dir)
         ],
         "kaggle_gpu_cap_reached": _control.kaggle_gpu_cap_reached(
+            artifacts_dir, setup.selected_gpu.value if setup.selected_gpu else "cpu"
+        ),
+        # Set when Kaggle refused the last GPU round for the weekly quota:
+        # execute-round refuses GPU rounds until it resets.
+        "kaggle_gpu_quota_paused": _quota_note(
             artifacts_dir, setup.selected_gpu.value if setup.selected_gpu else "cpu"
         ),
         # Hypothesis pool, ranked by kaggle/hypothesis_pool.py
@@ -3340,6 +3352,16 @@ def execute_round(
             f"({_control.kaggle_gpu_runs_today(artifacts_dir)} runs). Switch compute with "
             f"'researchforge kaggle compute {orchestrator.slug} <target>' or raise the cap with "
             f"'researchforge kaggle settings {orchestrator.slug} --kaggle-gpu-daily-cap N'.",
+            fg=typer.colors.RED,
+            err=True,
+        )
+        raise typer.Exit(1)
+    _quota = _control.gpu_quota_pause(artifacts_dir, _target)
+    if _quota is not None:
+        typer.secho(
+            f"⛔ {_quota.describe()}. A push now would be refused the same way, so no round "
+            f"was started and none was counted. Run on other compute with "
+            f"'researchforge kaggle compute {orchestrator.slug} <target>'.",
             fg=typer.colors.RED,
             err=True,
         )

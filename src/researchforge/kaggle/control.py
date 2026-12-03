@@ -487,6 +487,80 @@ def kaggle_gpu_cap_reached(artifacts_dir: Path, target: str) -> bool:
     return cap > 0 and kaggle_gpu_runs_today(artifacts_dir) >= cap
 
 
+# Kaggle's own words when an account's weekly GPU hours are spent, e.g.
+# "Maximum weekly GPU quota of 60.00 hours reached." (refused push, 2 Dec 2026).
+_GPU_QUOTA_RE = re.compile(r"weekly GPU quota", re.IGNORECASE)
+
+
+@dataclass(frozen=True)
+class GpuQuotaPause:
+    """Kaggle refused a GPU round for the account's weekly quota; wait for the reset."""
+
+    round_num: int
+    refused_at: datetime  # aware, UTC
+    until: datetime  # aware, UTC
+
+    def describe(self) -> str:
+        local = self.until.astimezone()
+        return (
+            f"Kaggle's weekly GPU quota is used up (R{self.round_num} was refused); "
+            f"GPU rounds wait for it to reset, about {local:%a %d %b %H:%M}"
+        )
+
+
+def gpu_quota_resets_after(refused_at: datetime) -> datetime:
+    """When to try a GPU round again after a weekly-quota refusal at `refused_at`.
+
+    Kaggle resets the weekly GPU quota once a week, Saturday 00:00 UTC as far as
+    its users report; the API does not say. So: the next Saturday 00:00 UTC. A
+    refusal on a Saturday itself means the reset has not happened yet that day,
+    so the next try is six hours later rather than a week.
+    """
+    from datetime import UTC, timedelta
+
+    refused = refused_at.astimezone(UTC)
+    midnight = refused.replace(hour=0, minute=0, second=0, microsecond=0)
+    if refused.weekday() == 5:  # Saturday
+        return refused + timedelta(hours=6)
+    return midnight + timedelta(days=(5 - refused.weekday()) % 7)
+
+
+def gpu_quota_pause(
+    artifacts_dir: Path, target: str, now: datetime | None = None
+) -> GpuQuotaPause | None:
+    """The pause in force when the newest round was refused for the weekly GPU quota.
+
+    Only the newest round counts: once any later round gets through, there is no
+    pause. Rounds that run somewhere other than Kaggle's GPU are never paused.
+    """
+    import sqlite3
+    from datetime import UTC
+
+    if target not in _KAGGLE_TARGETS:
+        return None
+    db = artifacts_dir / "experiment_log.db"
+    if not db.is_file():
+        return None
+    try:
+        with contextlib.closing(sqlite3.connect(f"file:{db}?mode=ro", uri=True)) as conn:
+            row = conn.execute(
+                "SELECT round_num, completed_at, rejected_reason FROM experiments "
+                "ORDER BY round_num DESC LIMIT 1"
+            ).fetchone()
+    except sqlite3.Error:
+        return None
+    if row is None or not row[1] or not _GPU_QUOTA_RE.search(str(row[2] or "")):
+        return None
+    try:
+        refused_at = datetime.fromisoformat(str(row[1])).astimezone(UTC)  # naive = local
+    except ValueError:
+        return None
+    until = gpu_quota_resets_after(refused_at)
+    if until <= (now or datetime.now(UTC)):
+        return None
+    return GpuQuotaPause(round_num=int(row[0]), refused_at=refused_at, until=until)
+
+
 # ---------------------------------------------------------------------------
 # Notifications and submission offers
 # ---------------------------------------------------------------------------
