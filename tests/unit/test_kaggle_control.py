@@ -259,3 +259,82 @@ def test_watcher_ideas_are_tagged_by_relation_to_the_experiment_path(overnight: 
     assert idea_relevance(overnight, "Pseudo-labelling unlabeled molecules")["relevance"] == (
         "new_direction"
     )
+
+
+# ── Kaggle's weekly GPU quota ───────────────────────────────────────────────
+
+# Kaggle's reply to Name That LLM's R195 push on 2 Dec 2026, as the round recorded it.
+QUOTA_REFUSAL = (
+    "Push failed: Kaggle refused the push of justforgags/rf-name-that-llm-5f19dd99, so no "
+    "notebook was created: Maximum weekly GPU quota of 60.00 hours reached."
+)
+
+
+def _round(overnight: Path, num: int, reason: str, completed_at: str) -> None:
+    import sqlite3
+
+    from researchforge.kaggle.experiment_loop import OvernightExperimentLoop
+
+    loop = OvernightExperimentLoop.__new__(OvernightExperimentLoop)
+    loop.db_path = overnight / "experiment_log.db"
+    loop._init_database()
+    with sqlite3.connect(overnight / "experiment_log.db") as c:
+        c.execute(
+            "INSERT INTO experiments (round_num, patch_description, patch_code, rejected_reason, "
+            "started_at, completed_at) VALUES (?, 'r', '', ?, ?, ?)",
+            (num, reason, completed_at, completed_at),
+        )
+
+
+class TestGpuQuotaPause:
+    def test_a_quota_refusal_pauses_gpu_rounds_until_saturday_utc(self, overnight: Path) -> None:
+        from datetime import UTC, datetime
+
+        # Wednesday 2 Dec, 22:54 IST (17:24 UTC), the time R195 was refused.
+        _round(overnight, 195, QUOTA_REFUSAL, "2026-12-02T17:24:52+00:00")
+        before = datetime(2026, 12, 4, 23, 59, tzinfo=UTC)
+        pause = control.gpu_quota_pause(overnight, "kaggle_gpu", now=before)
+        assert pause is not None and pause.round_num == 195
+        assert pause.until == datetime(2026, 12, 5, 0, 0, tzinfo=UTC)
+        assert "weekly GPU quota" in pause.describe() and "R195" in pause.describe()
+        after = datetime(2026, 12, 5, 0, 1, tzinfo=UTC)
+        assert control.gpu_quota_pause(overnight, "kaggle_gpu", now=after) is None
+
+    def test_only_kaggle_gpu_rounds_are_paused(self, overnight: Path) -> None:
+        _round(overnight, 195, QUOTA_REFUSAL, "2099-12-02T17:24:52+00:00")
+        assert control.gpu_quota_pause(overnight, "kaggle_gpu") is not None
+        assert control.gpu_quota_pause(overnight, "cpu") is None
+        assert control.gpu_quota_pause(overnight, "colab_gpu") is None
+
+    def test_a_later_round_that_got_through_lifts_the_pause(self, overnight: Path) -> None:
+        _round(overnight, 195, QUOTA_REFUSAL, "2099-12-02T17:24:52+00:00")
+        _round(overnight, 196, "", "2099-12-02T18:00:00+00:00")
+        assert control.gpu_quota_pause(overnight, "kaggle_gpu") is None
+
+    def test_other_push_failures_do_not_pause(self, overnight: Path) -> None:
+        _round(overnight, 9, "Push failed: Kaggle refused the push: bad slug", "2099-01-01T00:00")
+        assert control.gpu_quota_pause(overnight, "kaggle_gpu") is None
+
+    def test_reset_times(self) -> None:
+        from datetime import UTC, datetime
+
+        def at(day: int, hour: int) -> datetime:
+            return datetime(2026, 12, day, hour, tzinfo=UTC)
+
+        assert control.gpu_quota_resets_after(at(2, 17)) == at(5, 0)  # Wednesday
+        assert control.gpu_quota_resets_after(at(4, 23)) == at(5, 0)  # Friday night
+        assert control.gpu_quota_resets_after(at(6, 1)) == at(12, 0)  # Sunday
+        # A refusal on Saturday: the reset has not come yet that day; try again later.
+        assert control.gpu_quota_resets_after(at(5, 3)) == at(5, 9)
+
+    def test_execute_round_refuses_without_starting_or_counting_a_round(
+        self, overnight: Path
+    ) -> None:
+        import sqlite3
+
+        _round(overnight, 195, QUOTA_REFUSAL, "2099-12-02T17:24:52+00:00")
+        (overnight / "proposal.json").write_text(json.dumps({"title": "x", "code_changes": ""}))
+        code, out = _run("execute-round", SLUG)
+        assert code == 1 and "weekly GPU quota" in out
+        with sqlite3.connect(overnight / "experiment_log.db") as c:
+            assert c.execute("SELECT MAX(round_num) FROM experiments").fetchone() == (195,)
