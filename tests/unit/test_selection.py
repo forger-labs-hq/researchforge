@@ -190,3 +190,83 @@ class TestProposeMerge:
 
     def test_nothing_to_merge_on_an_empty_graph(self) -> None:
         assert propose_merge([], {}, already_merged=set()) is None
+
+
+class TestProposeMergeOnTheSpookyGraph:
+    """Bug B10: the Spooky 0.4.12 rerun proposed 13 merges and none succeeded.
+
+    The graph below is that run's, read from its database (`benchmarks/runs/
+    spooky-author-identification/seed1`): each node's hypothesis and lineage,
+    and its log-loss gain over the 0.3605 baseline. Every pair the loop
+    proposed implemented one idea twice; Claude declined them or wrote a patch
+    that could not apply.
+    """
+
+    HYPOTHESIS = {
+        "exp-001": "hyp-003", "exp-002": "hyp-001", "exp-003": "hyp-002",
+        "exp-005": "hyp-004", "exp-006": "hyp-005", "exp-008": "hyp-005",
+        "exp-009": "hyp-005", "exp-010": "hyp-005", "exp-011": "hyp-004",
+        "exp-012": "hyp-004", "exp-013": "hyp-004", "exp-015": "hyp-005",
+        "exp-017": "hyp-005", "exp-018": "hyp-005", "exp-019": "hyp-005",
+        "exp-026": "hyp-004",
+    }  # fmt: skip
+    PARENT = {
+        "exp-002": "exp-001", "exp-003": "exp-002", "exp-005": "exp-003",
+        "exp-006": "exp-005", "exp-008": "exp-005", "exp-009": "exp-005",
+        "exp-010": "exp-005", "exp-011": "exp-003", "exp-012": "exp-003",
+        "exp-013": "exp-003", "exp-015": "exp-011", "exp-017": "exp-011",
+        "exp-018": "exp-011", "exp-019": "exp-011", "exp-026": "exp-002",
+    }  # fmt: skip
+    GAIN = {
+        "exp-001": 0.0025, "exp-002": 0.0033, "exp-003": 0.0178, "exp-005": 0.0210,
+        "exp-006": 0.0217, "exp-008": 0.0225, "exp-009": 0.0489, "exp-010": 0.0213,
+        "exp-011": 0.0247, "exp-012": 0.0250, "exp-013": 0.0237, "exp-015": 0.0259,
+        "exp-017": 0.0306, "exp-018": 0.0248, "exp-019": 0.0511, "exp-026": 0.0076,
+    }  # fmt: skip
+
+    def _graph(self) -> tuple[list[NodeStats], dict[str, set[str]]]:
+        nodes = [NodeStats(node, gain=gain) for node, gain in self.GAIN.items()]
+        ancestors: dict[str, set[str]] = {}
+        for node in self.GAIN:
+            chain, current = {BASELINE_NODE}, node
+            while current in self.PARENT:
+                current = self.PARENT[current]
+                chain.add(current)
+            ancestors[node] = chain
+        return nodes, ancestors
+
+    def test_without_the_idea_rule_the_run_s_repeated_pair_comes_first(self) -> None:
+        nodes, ancestors = self._graph()
+        proposal = propose_merge(nodes, ancestors, already_merged=set())
+        assert proposal is not None
+        assert proposal.parents == ("exp-019", "exp-009")  # proposed 7 times in the run
+
+    def test_no_pair_in_the_spooky_graph_brings_two_different_ideas(self) -> None:
+        nodes, ancestors = self._graph()
+        assert (
+            propose_merge(nodes, ancestors, already_merged=set(), hypothesis_of=self.HYPOTHESIS)
+            is None
+        )
+
+    def test_two_different_ideas_are_still_merged(self) -> None:
+        nodes = [NodeStats("exp-001", gain=0.05), NodeStats("exp-002", gain=0.03)]
+        ancestors = {"exp-001": {BASELINE_NODE}, "exp-002": {BASELINE_NODE}}
+        proposal = propose_merge(
+            nodes,
+            ancestors,
+            already_merged=set(),
+            hypothesis_of={"exp-001": "hyp-001", "exp-002": "hyp-002"},
+        )
+        assert proposal is not None and proposal.parents == ("exp-001", "exp-002")
+
+    def test_a_pair_that_failed_before_is_not_proposed_again(self) -> None:
+        nodes = [
+            NodeStats("exp-001", gain=0.05),
+            NodeStats("exp-002", gain=0.03),
+            NodeStats("exp-003", gain=0.01),
+        ]
+        ancestors = {n.node_id: {BASELINE_NODE} for n in nodes}
+        proposal = propose_merge(
+            nodes, ancestors, already_merged=set(), failed={frozenset({"exp-001", "exp-002"})}
+        )
+        assert proposal is not None and proposal.parents == ("exp-001", "exp-003")

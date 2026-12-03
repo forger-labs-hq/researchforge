@@ -17,6 +17,7 @@ search drifts to an untried one on its own — backtracking with no rule for it.
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Set
 from dataclasses import dataclass
 from math import log, sqrt
 
@@ -123,24 +124,52 @@ def propose_merge(
     nodes: list[NodeStats],
     ancestors_of: dict[str, set[str]],
     already_merged: set[frozenset[str]],
+    *,
+    hypothesis_of: Mapping[str, str] | None = None,
+    failed: Set[frozenset[str]] = frozenset(),
 ) -> MergeProposal | None:
     """The most promising pair of unrelated winners, or None if there is none.
 
     Two nodes are worth merging only when each improved on the baseline on its
     own and neither is in the other's lineage — otherwise the "merge" is just
     the deeper of the two, which has already been measured.
+
+    Each side must also bring an idea the other lacks (`hypothesis_of`). Two
+    variants of one hypothesis, or a node whose idea the other's lineage
+    already carries, implement the same change twice: on Spooky every such
+    pair was declined or failed to apply, and the loop asked again each round.
+    Nor is a pair worth merging when some node already carries every idea of
+    both: that combination has been built and measured.
+    A pair in `failed` already failed once and is not proposed again.
     """
     winners = sorted(
         (node for node in nodes if node.gain > 0 and node.node_id != BASELINE_NODE),
         key=lambda node: (-node.gain, node.node_id),
     )
+
+    def ideas(node_id: str) -> set[str]:
+        if hypothesis_of is None:
+            return set()
+        lineage = {node_id, *ancestors_of.get(node_id, set())}
+        return {hypothesis_of[n] for n in lineage if n in hypothesis_of}
+
     for index, left in enumerate(winners):
         for right in winners[index + 1 :]:
             if right.node_id in ancestors_of.get(left.node_id, set()):
                 continue
             if left.node_id in ancestors_of.get(right.node_id, set()):
                 continue
-            if frozenset({left.node_id, right.node_id}) in already_merged:
+            pair = frozenset({left.node_id, right.node_id})
+            if pair in already_merged or pair in failed:
+                continue
+            if hypothesis_of is not None and (
+                hypothesis_of.get(left.node_id) in ideas(right.node_id)
+                or hypothesis_of.get(right.node_id) in ideas(left.node_id)
+                or any(
+                    ideas(left.node_id) | ideas(right.node_id) <= ideas(node.node_id)
+                    for node in nodes
+                )
+            ):
                 continue
             return MergeProposal(
                 parents=(left.node_id, right.node_id),

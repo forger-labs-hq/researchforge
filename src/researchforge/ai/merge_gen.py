@@ -19,7 +19,9 @@ from dataclasses import dataclass
 from researchforge.ai.providers import AiProvider
 from researchforge.ai.usage import purpose
 
-MAX_BRANCH_PATCH_CHARS = 12_000
+# Each branch is sent whole, as its full diff from the baseline. A cut diff is a
+# corrupt one, so a branch too large to send is refused rather than truncated.
+MAX_BRANCH_PATCH_CHARS = 60_000
 
 
 @dataclass(frozen=True)
@@ -38,6 +40,10 @@ You are combining two measured code experiments into one.
 Both changes were benchmarked separately and both improved the metric. They
 cannot be applied one after another because their diffs edit the same lines.
 Your job is to write the single patch that contains BOTH changes.
+
+Each branch is given as its whole change: one diff against the same original
+baseline. The two may share edits they inherited from a common ancestor; keep
+a shared edit once.
 
 RULES:
 - Output ONE unified diff against the ORIGINAL baseline code, not against
@@ -84,7 +90,7 @@ def _branch_section(label: str, branch: MergeBranch) -> str:
         f"## {label}: {branch.experiment_id} — {branch.title}\n"
         f"{branch.change_summary}\n\n"
         "```diff\n"
-        f"{branch.patch_text[:MAX_BRANCH_PATCH_CHARS]}\n"
+        f"{branch.patch_text}\n"
         "```\n"
     )
 
@@ -125,11 +131,17 @@ def generate_merged_patch(
     Raises MergeNotPossibleError when the AI reports the changes as
     contradictory or returns something that is not a diff.
     """
+    for branch in (left, right):
+        if len(branch.patch_text) > MAX_BRANCH_PATCH_CHARS:
+            raise MergeNotPossibleError(
+                f"{branch.experiment_id}'s change is {len(branch.patch_text):,} characters, "
+                f"too large to combine reliably (limit {MAX_BRANCH_PATCH_CHARS:,})"
+            )
     with purpose("merge"):
         raw = provider.generate(
             _SYSTEM,
             build_prompt(left, right, editable_paths, protected_paths),
-            max_tokens=8192,
+            max_tokens=16384,
         )
 
     impossible = _extract_tag(raw, "impossible")

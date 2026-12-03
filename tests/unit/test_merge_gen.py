@@ -63,10 +63,21 @@ class TestPrompt:
         assert "src/" in prompt
         assert "benchmarks/" in prompt
 
-    def test_a_huge_patch_is_truncated(self) -> None:
-        huge = MergeBranch("exp-009", "Big", "Rewrites everything", "z" * 40_000)
-        prompt = build_prompt(huge, RIGHT, ["src/"], ["benchmarks/"])
-        assert prompt.count("z") == MAX_BRANCH_PATCH_CHARS
+    def test_a_large_branch_is_sent_whole(self) -> None:
+        # Spooky's deep branches were 14k and 19k characters from the baseline.
+        # The old 12k cut handed the AI a corrupt diff (B10).
+        large = MergeBranch("exp-019", "Deep", "Five steps from the baseline", "z" * 19_038)
+        prompt = build_prompt(large, RIGHT, ["src/"], ["benchmarks/"])
+        assert prompt.count("z") == 19_038
+
+    def test_a_branch_too_large_to_send_whole_is_refused_not_cut(self) -> None:
+        huge = MergeBranch(
+            "exp-009", "Big", "Rewrites everything", "z" * (MAX_BRANCH_PATCH_CHARS + 1)
+        )
+        provider = StubProvider(f"<patch>\n{DIFF}</patch>")
+        with pytest.raises(MergeNotPossibleError, match="too large"):
+            generate_merged_patch(huge, RIGHT, ["src/"], [], provider)
+        assert provider.user == ""  # the AI was never asked
 
     def test_the_system_prompt_forbids_trusting_the_diffs(self) -> None:
         provider = StubProvider(f"<patch>\n{DIFF}</patch>")

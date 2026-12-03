@@ -115,6 +115,11 @@ class WorktreeManager:
         """Apply a patch to a worktree (raises WorktreeError with git's message)."""
         self._git("-C", str(worktree), "apply", str(patch))
 
+    def staged_diff(self, worktree: Path) -> str:
+        """Everything changed in a worktree, new files included, as one diff from HEAD."""
+        self._git("-C", str(worktree), "add", "-A")
+        return self._git("-C", str(worktree), "diff", "--cached", strip=False)
+
     def changed_paths(self, worktree: Path) -> list[str]:
         """Paths currently modified/added in a worktree, including untracked."""
         # strip=False: entries like " M path" carry a significant leading space.

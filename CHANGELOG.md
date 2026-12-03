@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- **Repository auto-run builds on its best result.** In a 12-hour benchmark run (Spooky author
+  identification, 0.4.12), the best result came in round 10 of 17 and nothing after it built on
+  it. Instead the loop proposed 13 merges, none of which worked (the same pair 7 times), and
+  spent its rounds on weaker branches, one of them an experiment it had rejected. Four fixes:
+  - **When every idea on record has been tried on the best result, auto-run asks for new
+    ideas for it** instead of going back to an older, weaker branch. (One more try of the best
+    result's own idea, next to it, still comes first: that is how this run found its best.) If
+    no new ideas come, it says so, carries on below, and doesn't ask again for that result
+    until the idea list changes.
+  - **Merges combine two different ideas only.** Two versions of the same idea, or a pair whose
+    ideas some result already combines, are no longer proposed. A merge that fails is
+    remembered, across auto-run restarts, and not proposed again.
+  - **When two branches need the AI to combine them, it sees each one's whole change from the
+    baseline.** It used to get each experiment's own step, written against its parent, so two
+    deep branches were "diffs of different files" it could not combine. A branch too large to
+    send whole is refused instead of being cut off mid-diff.
+  - **Auto-run never builds on a rejected experiment.** One rejected as worse than its parent
+    used to keep its score and could still be picked as the next starting point. You can still
+    branch on one by hand.
 - **The ResearchForge logo no longer carries other companies' marks.** The README logo and
   `assets/logo.jpeg` showed marks resembling GitHub's, OpenAI's and X's around the red panda.
   Both are now the clean version of the same logo. The Claude plugin keeps its plain "RF" icon.
