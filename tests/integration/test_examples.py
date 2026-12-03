@@ -330,10 +330,12 @@ def test_children_are_judged_against_their_parent(
         assert worse.decision.flag is DecisionFlag.WORSE_THAN_PARENT
         assert "0.8571" in worse.decision.reason
 
-        # The search never builds on the two that did not measure their change.
+        # The search builds only on the change it kept (B10: a rejected node
+        # kept its absolute gain and was expanded, as Spooky's exp-004 was).
         view = build_graph_view(conn, 0.75, MetricDirection.MAXIMIZE)
         nodes = {node.node_id for node in view.nodes}
-        assert winner.experiment_id in nodes and worse.experiment_id in nodes
+        assert winner.experiment_id in nodes
+        assert worse.experiment_id not in nodes
         assert noop.experiment_id not in nodes
         assert swallowed.experiment_id not in nodes
         attempts, _ = collect_attempts(conn, 0.75, MetricDirection.MAXIMIZE)

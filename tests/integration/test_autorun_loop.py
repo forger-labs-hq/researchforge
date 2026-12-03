@@ -7,7 +7,9 @@ loop's control flow, its stopping rules, and its persistence.
 """
 
 import json
+import re
 import sqlite3
+import subprocess
 from collections.abc import Callable, Iterator
 from contextlib import closing
 from pathlib import Path
@@ -29,6 +31,7 @@ from researchforge.cli import app
 from researchforge.config.paths import research_log_path
 from researchforge.domain.experiment import Experiment
 from researchforge.domain.hypothesis import Hypothesis, Level, NoveltyConfidence
+from researchforge.execution.worktrees import WorktreeManager
 from researchforge.experiments.importers import import_experiment_plan
 from researchforge.storage.db import open_project_db
 from researchforge.storage.experiment_repository import get_experiment
@@ -92,6 +95,17 @@ def _stage_plan(
     return plan
 
 
+def _knob_value(conn: sqlite3.Connection, experiment_id: str | None) -> int:
+    """The IMPROVEMENT a node leaves in src/algo.py, read from its own patch."""
+    if experiment_id is None:
+        return 0
+    experiment = get_experiment(conn, experiment_id)
+    assert experiment is not None
+    match = re.search(r"^\+IMPROVEMENT = (\d+)$", experiment.patch_text, re.MULTILINE)
+    assert match is not None, experiment.patch_text
+    return int(match.group(1))
+
+
 def _hypothesis(hypothesis_id: str) -> Hypothesis:
     return Hypothesis(
         hypothesis_id=hypothesis_id,
@@ -145,7 +159,7 @@ class FakeAI:
                 f"knob{self.plan_calls}",
                 improvement,
                 parent=parent_experiment_id,
-                parent_improvement=self.last_improvement,
+                parent_improvement=_knob_value(conn, parent_experiment_id),
             )
             result, plan = import_experiment_plan(conn, path)
             assert result.ok, result.errors
@@ -406,7 +420,8 @@ class TestGraphDrivenPlanning:
         assert any("Expanding" in message for message in messages)
 
     def test_overlapping_winners_are_re_authored_into_one_patch(self, fake_ai: FakeAI) -> None:
-        """Both winners create src/algo.py, so composition cannot combine them."""
+        """Two ideas both win; both create src/algo.py, so composition cannot combine them."""
+        _add_hypothesis("hyp-002")
         fake_ai.improvements = [5, 3, 0]
 
         result = _run(
@@ -419,6 +434,7 @@ class TestGraphDrivenPlanning:
         assert len(result.rounds) == 3
 
     def test_the_re_authored_merge_keeps_both_parents_as_lineage(self, fake_ai: FakeAI) -> None:
+        _add_hypothesis("hyp-002")
         fake_ai.improvements = [5, 3, 0]
 
         _run(AutorunConfig(global_stall=99, max_rounds=3, compound=False, merge=True, yes=True))
@@ -432,6 +448,7 @@ class TestGraphDrivenPlanning:
     def test_a_merge_the_ai_declines_is_reported_and_the_loop_continues(
         self, fake_ai: FakeAI, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        _add_hypothesis("hyp-002")
         fake_ai.improvements = [5, 3, 0]
         messages: list[str] = []
 
@@ -661,3 +678,131 @@ class TestPlanningOnTopOfAWinner:
 
         assert result.exit_code == 1
         assert "Unknown experiment id: exp-404" in result.output
+
+
+class TestTheBestNodeIsBuiltOn:
+    """Bug B10 from the Spooky 0.4.12 rerun: the same failed merge was proposed
+    seven launches in a row, and once every idea on record had been tried on the
+    best node, the loop spent the rest of the run on weaker nodes instead of
+    asking for a new idea. Nothing ever built on the run's best result."""
+
+    @staticmethod
+    def _two_independent_winners(fake_ai: FakeAI) -> None:
+        """exp-001 (hyp-001, +0.05) and exp-002 (hyp-002, +0.06), both from the baseline."""
+        _add_hypothesis("hyp-002")
+        _run(AutorunConfig(global_stall=99, max_rounds=2, compound=False, yes=True))
+
+    def _spooky_shape(self, fake_ai: FakeAI) -> None:
+        """exp-003 (+0.08) carries both ideas and is the best; exp-001 still has one open.
+
+        That is Spooky's graph in miniature: its best node exp-019 had all five
+        ideas in its lineage while weaker nodes such as exp-013 still had one.
+        The third launch spends the one allowed retry of exp-003's idea on its
+        parent (exp-004, a sibling): a move that stays with the best node.
+        """
+        self._two_independent_winners(fake_ai)
+        _run(AutorunConfig(global_stall=99, max_rounds=1, compound=True, yes=True))
+        _run(AutorunConfig(global_stall=99, max_rounds=1, compound=True, yes=True))
+        assert fake_ai.parents_seen == [None, None, "exp-002", "exp-002"]
+        assert fake_ai.resynth_calls == 0
+
+    def test_a_failed_merge_is_not_proposed_again_even_after_a_relaunch(
+        self, fake_ai: FakeAI, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        fake_ai.improvements = [5, 6, 0, 0]
+        self._two_independent_winners(fake_ai)
+        asked: list[tuple[str, str]] = []
+
+        def refuse(conn: object, left: Experiment, right: Experiment, *args: object) -> str:
+            asked.append((left.experiment_id, right.experiment_id))
+            raise MergeNotPossibleError("both branches set IMPROVEMENT to different values")
+
+        monkeypatch.setattr(engine, "author_merged_patch", refuse)
+        config = AutorunConfig(global_stall=99, max_rounds=1, compound=False, merge=True, yes=True)
+        _run(config)
+        _run(config)  # unattended auto-run relaunches every few rounds
+
+        assert asked == [("exp-002", "exp-001")]
+
+    def test_an_exhausted_best_node_gets_new_ideas_instead_of_a_weaker_node(
+        self, fake_ai: FakeAI
+    ) -> None:
+        fake_ai.improvements = [5, 6, 8, 7, 9]
+        self._spooky_shape(fake_ai)
+        messages: list[str] = []
+
+        _run(
+            AutorunConfig(global_stall=99, max_rounds=1, compound=True, yes=True),
+            on_progress=messages.append,
+        )
+
+        # Before the fix the last round went back to exp-001 with hyp-002.
+        assert fake_ai.parents_seen == [None, None, "exp-002", "exp-002", "exp-003"]
+        assert fake_ai.resynth_calls == 1
+        assert any("tried on the best node, exp-003" in m for m in messages)
+
+    def test_a_node_that_got_no_new_ideas_is_not_asked_again_until_the_pool_changes(
+        self, fake_ai: FakeAI, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Both later launches find exp-003 out of ideas while exp-001 still has a
+        # move (a probe of hyp-002, then, since it won, one retry).
+        fake_ai.improvements = [5, 6, 8, 7, 6, 6]
+        self._spooky_shape(fake_ai)
+        calls: list[int] = []
+
+        def nothing_new(*args: object, **kwargs: object) -> list[str]:
+            calls.append(1)
+            return []
+
+        monkeypatch.setattr(engine, "resynthesize_hypotheses", nothing_new)
+        config = AutorunConfig(global_stall=99, max_rounds=1, compound=True, yes=True)
+        _run(config)
+        _run(config)
+
+        assert len(calls) == 1
+        # With no new idea for exp-003, each launch still runs a round below it.
+        assert fake_ai.parents_seen[-2:] == ["exp-001", "exp-001"]
+
+    def test_a_rejected_experiment_is_never_built_on(self, fake_ai: FakeAI) -> None:
+        # exp-002 lands above the baseline but below its parent exp-001, so it
+        # is rejected as worse than its parent. It used to keep its absolute
+        # gain and stay expandable (Spooky's exp-004 got four children).
+        fake_ai.improvements = [5, 3]
+
+        _run(AutorunConfig(global_stall=99, max_rounds=2, compound=True, yes=True))
+
+        with closing(open_project_db()) as conn:
+            view = engine.build_graph_view(conn, 0.80, engine.MetricDirection.MAXIMIZE)
+            child = get_experiment(conn, "exp-002")
+        assert child is not None and child.status.value == "rejected"
+        assert "exp-002" not in {node.node_id for node in view.nodes}
+
+    def test_a_merge_is_shown_each_branch_s_whole_change_from_the_baseline(
+        self, fake_ai: FakeAI
+    ) -> None:
+        # exp-003 is a child: its own patch edits the src/algo.py that exp-002
+        # created, so on its own it does not apply at the baseline. That is the
+        # diff the merge step used to hand the AI ("the two diffs target
+        # different baseline revisions", on every Spooky merge of deep branches).
+        fake_ai.improvements = [5, 6, 8, 7]
+        self._spooky_shape(fake_ai)
+
+        with closing(open_project_db()) as conn:
+            deep = get_experiment(conn, "exp-003")
+            shallow = get_experiment(conn, "exp-001")
+            assert deep is not None and shallow is not None
+            assert deep.parent_experiment_ids == ["exp-002"]
+            deep_diff, shallow_diff = engine.branch_diffs_from_baseline(conn, deep, shallow)
+            project = get_project(conn)
+            assert project is not None and project.repository.path is not None
+            repo = Path(project.repository.path)
+
+        assert "+IMPROVEMENT = 8" in deep_diff and "new file mode" in deep_diff
+        assert "+IMPROVEMENT = 5" in shallow_diff
+        for name, text in (("own", deep.patch_text), ("whole", deep_diff)):
+            (repo / f".rf-{name}.patch").write_text(text, encoding="utf-8")
+        check = ["git", "-C", str(repo), "apply", "--check"]
+        assert subprocess.run([*check, ".rf-own.patch"], capture_output=True).returncode != 0
+        assert subprocess.run([*check, ".rf-whole.patch"], capture_output=True).returncode == 0
+        # The scratch worktree is gone afterwards.
+        assert engine.MERGE_DIFF_WORKTREE not in WorktreeManager(repo).list_names()

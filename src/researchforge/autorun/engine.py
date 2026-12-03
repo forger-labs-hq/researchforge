@@ -13,6 +13,7 @@ learned.  Nothing here can approve a contract or bypass a path guard.
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import sqlite3
 import time
@@ -34,6 +35,12 @@ from researchforge.autorun.frontier import (
     move_at,
     rank_hypotheses,
     round_breadth,
+)
+from researchforge.autorun.memory import (
+    dry_resynthesis,
+    failed_merges,
+    record_dry_resynthesis,
+    record_failed_merge,
 )
 from researchforge.autorun.state import (
     AutorunState,
@@ -83,6 +90,7 @@ from researchforge.storage.experiment_repository import (
     list_executions,
     list_experiments,
     list_plans,
+    patch_ancestry,
     stored_parents,
     update_experiment,
     update_plan_status,
@@ -229,9 +237,13 @@ MEASURED_STATUSES = (
     ExperimentStatus.IMPLEMENTATION_READY,
 )
 
-# A rejected experiment was measured too — it violated a constraint. It stays in
-# the graph as a node the search may branch from, carrying no gain.
-BRANCHABLE_STATUSES = (*MEASURED_STATUSES, ExperimentStatus.REJECTED)
+# The loop only builds on changes it kept. A rejected experiment was measured,
+# but it lost to its parent or broke a constraint, so a child of it starts from
+# a state the search already decided against. It used to stay branchable and
+# carried its absolute gain into the ranking: on Spooky the loop spent four
+# experiments on top of exp-004, rejected as worse than its parent (bug B10).
+# A person can still branch on one by hand; the importer allows it.
+BRANCHABLE_STATUSES = MEASURED_STATUSES
 
 
 def measured_something_else(
@@ -346,6 +358,7 @@ class GraphView:
     nodes: list[NodeStats] = field(default_factory=list)
     ancestors_of: dict[str, set[str]] = field(default_factory=dict)
     already_merged: set[frozenset[str]] = field(default_factory=set)
+    hypothesis_of: dict[str, str] = field(default_factory=dict)
 
 
 def build_graph_view(
@@ -394,6 +407,7 @@ def build_graph_view(
             BASELINE_NODE,
         }
     view.already_merged = {frozenset(e.parent_experiment_ids) for e in experiments if e.is_merge}
+    view.hypothesis_of = {e.experiment_id: e.hypothesis_id for e in experiments}
     return view
 
 
@@ -454,6 +468,46 @@ def choose_next_move(
         )
         return node, [by_id[h] for h in ranked[:take]]
     return None, []
+
+
+def best_node(view: GraphView, config: AutorunConfig) -> NodeStats | None:
+    """The improved node a greedy round should expand, or None.
+
+    Only meaningful for the default greedy search (`explore` 0, compounding):
+    there the best node is the one the round is meant to build on. With
+    exploration on, leaving it is the point.
+    """
+    if not config.compound or config.explore > 0:
+        return None
+    improved = [n for n in view.nodes if n.gain > 0 and n.node_id != BASELINE_NODE]
+    return max(improved, key=lambda n: (n.gain, n.node_id)) if improved else None
+
+
+def deepens_best(
+    conn: sqlite3.Connection,
+    view: GraphView,
+    best: NodeStats,
+    node: NodeStats | None,
+    pending: list[Hypothesis],
+) -> bool:
+    """Whether the round tries the best node's own idea again where it won.
+
+    That is a sibling of the best node, not a step away from it: another
+    variant of the winning idea on the same parent. On Spooky the best result
+    (exp-019) came that way, as the fourth try of its idea on exp-011. Only a
+    move elsewhere, to a branch that does not lead through the best node's
+    idea, counts as giving up on the best node.
+    """
+    from researchforge.storage.experiment_repository import get_experiment
+
+    if node is None or not pending:
+        return False
+    stored = get_experiment(conn, best.node_id)
+    if stored is None:
+        return False
+    parents = stored.parent_experiment_ids or [BASELINE_NODE]
+    idea = view.hypothesis_of.get(best.node_id)
+    return node.node_id in parents and all(h.hypothesis_id == idea for h in pending)
 
 
 def _variants_per_plan(conn: sqlite3.Connection) -> int:
@@ -754,13 +808,79 @@ def author_merged_patch(
     except RuntimeError as exc:
         raise MergeNotPossibleError(str(exc)) from exc
 
+    left_diff, right_diff = branch_diffs_from_baseline(conn, left, right)
     return generate_merged_patch(
-        MergeBranch(left.experiment_id, left.title, left.change_summary, left.patch_text),
-        MergeBranch(right.experiment_id, right.title, right.change_summary, right.patch_text),
+        MergeBranch(left.experiment_id, left.title, left.change_summary, left_diff),
+        MergeBranch(right.experiment_id, right.title, right.change_summary, right_diff),
         contract.spec.permissions.editable_paths,
         contract.spec.permissions.protected_paths,
         ai_provider,
     )
+
+
+MERGE_DIFF_WORKTREE = "merge-diff"
+
+
+def branch_diffs_from_baseline(
+    conn: sqlite3.Connection, left: Experiment, right: Experiment
+) -> tuple[str, str]:
+    """Each branch's whole change, as one diff against the shared baseline.
+
+    An experiment stores only its own step: a child's `patch_text` is written
+    against its parent. Handing those to the AI asked it to combine two diffs
+    of different files — on Spooky it said exactly that ("the two diffs target
+    different baseline revisions") in every merge of two deep branches (B10).
+    So each branch's ancestor chain is applied to the baseline in a scratch
+    worktree and git reports the cumulative diff, the way shipping rebuilds a
+    branch. Shared ancestors appear in both diffs; the merged patch keeps them once.
+    """
+    from researchforge.ai.merge_gen import MergeNotPossibleError
+    from researchforge.execution.worktrees import WorktreeError, WorktreeManager
+    from researchforge.storage.experiment_repository import get_experiment, get_plan
+
+    project = get_project(conn)
+    if project is None:
+        raise MergeNotPossibleError("no project")
+    baselines = set()
+    for experiment in (left, right):
+        plan = get_plan(conn, experiment.plan_id)
+        if plan is None:
+            raise MergeNotPossibleError(f"{experiment.experiment_id} has no stored plan")
+        baselines.add(plan.baseline_commit)
+    if len(baselines) != 1:
+        raise MergeNotPossibleError("the two branches were measured on different baselines")
+    baseline_commit = baselines.pop()
+
+    repo_root = Path(project.repository.path) if project.repository.path else Path.cwd()
+    manager = WorktreeManager(repo_root)
+    ancestry = patch_ancestry(conn)
+    diffs: list[str] = []
+    try:
+        for experiment in (left, right):
+            chain = [
+                stored.patch_text
+                for node in ancestor_order(experiment.experiment_id, ancestry)
+                if (stored := get_experiment(conn, node)) is not None and stored.patch_text
+            ]
+            if experiment.patch_text:
+                chain.append(experiment.patch_text)
+            worktree = manager.create(MERGE_DIFF_WORKTREE, baseline_commit, recreate=True)
+            for depth, text in enumerate(chain):
+                step = worktree / f".rf-merge-step-{depth}.patch"
+                step.write_text(text, encoding="utf-8")
+                try:
+                    manager.apply_patch(worktree, step)
+                finally:
+                    step.unlink(missing_ok=True)
+            diffs.append(manager.staged_diff(worktree))
+    except WorktreeError as exc:
+        raise MergeNotPossibleError(
+            f"could not rebuild {experiment.experiment_id} from the baseline: {exc}"
+        ) from exc
+    finally:
+        with contextlib.suppress(WorktreeError):
+            manager.remove(MERGE_DIFF_WORKTREE)
+    return diffs[0], diffs[1]
 
 
 def _plan_authored_merge(
@@ -1467,11 +1587,19 @@ def _run_autorun(
 
         merge_plan_ids: list[str] = []
         if config.merge:
-            proposal = propose_merge(view.nodes, view.ancestors_of, view.already_merged)
+            proposal = propose_merge(
+                view.nodes,
+                view.ancestors_of,
+                view.already_merged,
+                hypothesis_of=view.hypothesis_of,
+                failed=failed_merges(conn),
+            )
             if proposal is not None:
                 merged = plan_merge(conn, proposal, config.provider, config.model, on_progress)
                 if merged is not None:
                     merge_plan_ids.append(merged)
+                else:
+                    record_failed_merge(conn, *proposal.parents, reason="could not be planned")
 
         remaining = (
             None
@@ -1480,12 +1608,38 @@ def _run_autorun(
         )
         node, pending = choose_next_move(conn, view, config, loop, remaining)
 
+        # The best node has nothing left to try, so the order fell through to
+        # a weaker one. Every idea on record is already in the best node's
+        # lineage; what it needs is a new idea, not an old idea somewhere
+        # worse. On Spooky the loop never asked: it spent the rest of the run
+        # below its best node, which nothing ever built on (B10).
+        asked_for_more = False
+        best = best_node(view, config)
+        if (
+            best is not None
+            and config.resynthesize
+            and (node is None or node.node_id != best.node_id)
+            and not deepens_best(conn, view, best, node, pending)
+            and dry_resynthesis(conn).get(best.node_id) != len(list_hypotheses(conn))
+        ):
+            _report(
+                on_progress,
+                f"  Every idea on record has been tried on the best node, {best.node_id}.",
+            )
+            asked_for_more = True
+            new_ids = resynthesize_hypotheses(
+                conn, config.provider, config.model, build_resynth_context(loop.log), on_progress
+            )
+            if new_ids:
+                node, pending = choose_next_move(conn, view, config, loop, remaining)
+            else:
+                record_dry_resynthesis(conn, best.node_id, len(list_hypotheses(conn)))
+
         # Nothing left anywhere in the graph is what re-synthesis is for. That
         # is a fact about the frontier, not about which round this happens to
         # be: a second invocation starts at round one with the whole graph
         # already explored.
-        asked_for_more = False
-        if not pending and not merge_plan_ids and config.resynthesize:
+        if not pending and not merge_plan_ids and config.resynthesize and not asked_for_more:
             asked_for_more = True
             new_ids = resynthesize_hypotheses(
                 conn,
