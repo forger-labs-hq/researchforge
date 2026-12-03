@@ -43,6 +43,28 @@ GROUNDING_INSTRUCTIONS = [
 ]
 
 
+MODEL_KNOWLEDGE_LABEL = "From the model's own knowledge, not a retrieved paper:"
+"""How a hypothesis that cites no paper says where it came from (its rationale's start)."""
+
+MODEL_KNOWLEDGE_INSTRUCTION = (
+    "A hypothesis may also come from your own knowledge of this kind of task: a technique "
+    "that is standard or well established for it, even when no retrieved paper covers it. "
+    "Such a hypothesis cites no paper: leave supporting_paper_ids empty and begin its "
+    f"rationale with '{MODEL_KNOWLEDGE_LABEL}'. Cite a paper whenever one supports the idea."
+)
+PAPERS_ONLY_INSTRUCTION = "Each hypothesis must cite at least one paper_id from this bundle."
+
+
+def grounding_instructions(settings: ResearchSettings) -> list[str]:
+    """The bundle's rules, including where hypotheses may come from."""
+    source = (
+        MODEL_KNOWLEDGE_INSTRUCTION
+        if settings.ideas_from_model_knowledge
+        else PAPERS_ONLY_INSTRUCTION
+    )
+    return [*GROUNDING_INSTRUCTIONS, source]
+
+
 class HypothesesArtifact(BaseModel):
     """Wrapper schema for the hypotheses file Claude writes."""
 
@@ -140,7 +162,7 @@ def build_context(
             landscape_schema=ResearchLandscape.model_json_schema(),
             hypotheses_schema=HypothesesArtifact.model_json_schema(),
         ),
-        instructions=list(GROUNDING_INSTRUCTIONS),
+        instructions=grounding_instructions(settings),
     )
 
 
