@@ -1291,7 +1291,7 @@ def resynthesize_hypotheses(
     """Generate new hypotheses grounded in the results so far. Returns new ids."""
     from researchforge.ai.service import resolve_provider
     from researchforge.ai.synthesis import synthesize as ai_synthesize
-    from researchforge.ai.synthesis import write_artifacts
+    from researchforge.ai.synthesis import synthesize_hypotheses, write_artifacts
     from researchforge.config.settings import load_settings
     from researchforge.research.context_export import build_context
     from researchforge.research.importers import (
@@ -1315,7 +1315,7 @@ def resynthesize_hypotheses(
 
     settings = load_settings()
     bundle = build_context(conn, project, scan, settings)
-    if not bundle.papers:
+    if not bundle.papers and not settings.ideas_from_model_knowledge:
         _report(on_progress, "  No papers stored — nothing to re-synthesize from.")
         return []
 
@@ -1330,17 +1330,30 @@ def resynthesize_hypotheses(
         bundle.instructions = [*bundle.instructions, *leads]
         _report(on_progress, f"  Including {len(leads) - 2} Kaggle pool lead(s).")
 
-    try:
-        landscape_yaml, hypotheses_yaml = ai_synthesize(bundle, ai_provider)
-    except ValueError as exc:
-        _report(on_progress, f"  ✗ Synthesis failed: {exc}")
-        return []
-
-    landscape_path = Path(bundle.expected_artifacts.landscape_path)
     hypotheses_path = Path(bundle.expected_artifacts.hypotheses_path)
-    write_artifacts(landscape_yaml, hypotheses_yaml, landscape_path, hypotheses_path)
-
-    import_landscape(conn, landscape_path, project.id)
+    if not bundle.papers:
+        # No paper to ground a landscape in (arXiv refused the search, say). The
+        # ideas come from the model's own knowledge, each labelled as such; on
+        # Spooky the paper set alone never offered the idea that won (B11).
+        _report(
+            on_progress, "  No papers stored — asking for ideas from the model's own knowledge."
+        )
+        try:
+            hypotheses_yaml = synthesize_hypotheses(bundle, ai_provider)
+        except ValueError as exc:
+            _report(on_progress, f"  ✗ Synthesis failed: {exc}")
+            return []
+        hypotheses_path.parent.mkdir(parents=True, exist_ok=True)
+        hypotheses_path.write_text(hypotheses_yaml, encoding="utf-8")
+    else:
+        try:
+            landscape_yaml, hypotheses_yaml = ai_synthesize(bundle, ai_provider)
+        except ValueError as exc:
+            _report(on_progress, f"  ✗ Synthesis failed: {exc}")
+            return []
+        landscape_path = Path(bundle.expected_artifacts.landscape_path)
+        write_artifacts(landscape_yaml, hypotheses_yaml, landscape_path, hypotheses_path)
+        import_landscape(conn, landscape_path, project.id)
     additions = import_additional_hypotheses(conn, hypotheses_path, project.id, settings)
     if not additions.ok:
         _report(

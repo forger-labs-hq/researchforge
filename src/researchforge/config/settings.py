@@ -56,6 +56,10 @@ class ResearchSettings(BaseModel):
     deep_synthesis_count: int = Field(default=12, ge=1)
     hypothesis_min: int = Field(default=3, ge=1)
     hypothesis_max: int = Field(default=7, ge=1)
+    ideas_from_model_knowledge: bool = True
+    """Synthesis may propose hypotheses from the model's own knowledge of the task, not
+    only from stored papers. Such a hypothesis cites no paper and its rationale says
+    where it came from. False keeps synthesis to ideas a retrieved paper supports."""
     report_dir: str = "reports"
     screening_reject_margin_pct: float = Field(default=10.0, ge=0.0)
     # False = `autorun --no-metric-gate`: the local metric is a signal, not a gate —

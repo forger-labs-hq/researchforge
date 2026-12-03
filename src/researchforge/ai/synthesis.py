@@ -21,13 +21,13 @@ import yaml
 
 from researchforge.ai.providers import AiProvider
 from researchforge.ai.usage import purpose
-from researchforge.research.context_export import SynthesisContext
+from researchforge.research.context_export import MODEL_KNOWLEDGE_LABEL, SynthesisContext
 
 # ---------------------------------------------------------------------------
 # System prompt
 # ---------------------------------------------------------------------------
 
-_SYSTEM = """\
+_SYSTEM_PREAMBLE = """\
 You are a research synthesis assistant for ResearchForge, an AI-assisted \
 research benchmarking tool.
 
@@ -36,9 +36,25 @@ research objective, produce TWO structured YAML artifacts:
 
 1. A research landscape (landscape.yaml) that groups papers into research \
 directions with evidence claims.
-2. A hypotheses file (hypotheses.yaml) containing testable hypotheses \
-grounded in the retrieved papers.
+2. A hypotheses file (hypotheses.yaml) containing testable hypotheses, \
+grounded in the retrieved papers or, where the grounding rules in the prompt \
+allow it, in your own knowledge of the task.
 
+"""
+
+_IDEAS_ONLY_PREAMBLE = """\
+You are a research synthesis assistant for ResearchForge, an AI-assisted \
+research benchmarking tool.
+
+No papers were retrieved for this project. Your task: given its research \
+objective and what it has measured so far, produce ONE structured YAML \
+artifact, a hypotheses file (hypotheses.yaml) of testable hypotheses drawn \
+from your own knowledge of this kind of task. Prefer techniques that are \
+standard or well established for it over exotic ones.
+
+"""
+
+_RULES = """\
 CRITICAL RULES:
 - Cite ONLY paper_ids present in the provided bundle.
 - Base reported_findings ONLY on the abstract text; label anything beyond it \
@@ -62,8 +78,13 @@ it is; a costly idea can still have a high expected gain.
   high-quality — ONLY those 4 values.
 - HypothesisStatus must be: speculative
 - Do NOT include fields not in the schema.
-- Both YAML blocks must be valid, parseable YAML.
+- Every YAML block must be valid, parseable YAML.
+"""
 
+_SYSTEM = (
+    _SYSTEM_PREAMBLE
+    + _RULES
+    + """
 OUTPUT FORMAT — output EXACTLY this structure, nothing else:
 <landscape>
 (landscape YAML here)
@@ -72,6 +93,20 @@ OUTPUT FORMAT — output EXACTLY this structure, nothing else:
 (hypotheses YAML here)
 </hypotheses>
 """
+)
+
+_SYSTEM_IDEAS_ONLY = (
+    _IDEAS_ONLY_PREAMBLE
+    + _RULES
+    + f"""- No paper is available to cite: every hypothesis has an empty \
+supporting_paper_ids and its rationale begins with '{MODEL_KNOWLEDGE_LABEL}'.
+
+OUTPUT FORMAT — output EXACTLY this structure, nothing else:
+<hypotheses>
+(hypotheses YAML here)
+</hypotheses>
+"""
+)
 
 
 # ---------------------------------------------------------------------------
@@ -92,7 +127,10 @@ def _build_user_prompt(ctx: SynthesisContext) -> str:
             f"## Repository context\n- Compatibility: {repo.compatibility}\n- Keywords: {kw}\n"
         )
 
-    lines.append(f"## Papers ({len(ctx.papers)} retrieved)\n")
+    if not ctx.papers:
+        lines.append("## Papers\nNone were retrieved for this project.\n")
+    else:
+        lines.append(f"## Papers ({len(ctx.papers)} retrieved)\n")
     for p in ctx.papers:
         lines.append(
             f"### [{p.paper_id}] {p.title}\n"
@@ -103,12 +141,19 @@ def _build_user_prompt(ctx: SynthesisContext) -> str:
 
     n_min = ctx.settings.hypothesis_min
     n_max = ctx.settings.hypothesis_max
-    lines.append(
-        f"## Task\n"
-        f"1. Group the papers into research directions (landscape.yaml).\n"
-        f"2. Generate between {n_min} and {n_max} testable hypotheses (hypotheses.yaml).\n"
-        f"Each hypothesis must cite at least one paper_id from the bundle.\n"
-    )
+    if ctx.papers:
+        lines.append(
+            f"## Task\n"
+            f"1. Group the papers into research directions (landscape.yaml).\n"
+            f"2. Generate between {n_min} and {n_max} testable hypotheses (hypotheses.yaml).\n"
+            f"What each hypothesis must cite is in the grounding rules below.\n"
+        )
+    else:
+        lines.append(
+            f"## Task\n"
+            f"Generate between {n_min} and {n_max} testable hypotheses (hypotheses.yaml) "
+            f"from your own knowledge of this kind of task.\n"
+        )
 
     lines.append("## Grounding rules\n" + "\n".join(f"- {r}" for r in ctx.instructions))
 
@@ -123,6 +168,8 @@ def _build_user_prompt(ctx: SynthesisContext) -> str:
     lines.append(
         "Now produce the two YAML artifacts wrapped in <landscape>…</landscape> "
         "and <hypotheses>…</hypotheses> tags."
+        if ctx.papers
+        else "Now produce the hypotheses YAML wrapped in <hypotheses>…</hypotheses> tags."
     )
 
     return "\n".join(lines)
@@ -209,12 +256,53 @@ def synthesize(
         raw = provider.generate(_SYSTEM, user_prompt, max_tokens=16384)
 
     landscape_dict, hypotheses_dict = parse_synthesis_response(raw)
+    if ctx.settings.ideas_from_model_knowledge:
+        label_model_knowledge(hypotheses_dict)
 
     # Re-dump through PyYAML so the files are consistently formatted
     landscape_yaml = yaml.dump(landscape_dict, allow_unicode=True, sort_keys=False)
     hypotheses_yaml = yaml.dump(hypotheses_dict, allow_unicode=True, sort_keys=False)
 
     return landscape_yaml, hypotheses_yaml
+
+
+def label_model_knowledge(hypotheses: dict[str, Any]) -> dict[str, Any]:
+    """Make every hypothesis that cites no paper say so at the start of its rationale.
+
+    The prompt asks for the label; this guarantees it, so a reader of the
+    hypothesis list never mistakes the model's own idea for a paper's finding.
+    """
+    for hypothesis in hypotheses.get("hypotheses") or []:
+        if not isinstance(hypothesis, dict) or hypothesis.get("supporting_paper_ids"):
+            continue
+        rationale = str(hypothesis.get("rationale") or "").strip()
+        if not rationale.startswith(MODEL_KNOWLEDGE_LABEL):
+            hypothesis["rationale"] = f"{MODEL_KNOWLEDGE_LABEL} {rationale}".strip()
+    return hypotheses
+
+
+def synthesize_hypotheses(ctx: SynthesisContext, provider: AiProvider) -> str:
+    """Hypotheses from the model's own knowledge, for a project with no papers.
+
+    Returns the hypotheses YAML. There is no landscape: a research direction
+    needs at least one paper behind it.
+    """
+    with purpose("synthesis"):
+        raw = provider.generate(_SYSTEM_IDEAS_ONLY, _build_user_prompt(ctx), max_tokens=16384)
+    found = _extract_tag(raw, "hypotheses")
+    if found is None:
+        raise ValueError(
+            "Could not find <hypotheses>…</hypotheses> in model response. "
+            "The model may have produced malformed output — try again."
+        )
+    try:
+        hypotheses = yaml.safe_load(_strip_yaml_fence(found))
+    except yaml.YAMLError as exc:
+        raise ValueError(f"hypotheses YAML parse error: {exc}") from exc
+    if not isinstance(hypotheses, dict):
+        raise ValueError("hypotheses YAML must be a mapping at the top level.")
+    label_model_knowledge(hypotheses)
+    return yaml.dump(hypotheses, allow_unicode=True, sort_keys=False)
 
 
 def write_artifacts(

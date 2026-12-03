@@ -214,6 +214,15 @@ On successful import the CLI also:
 - labels hypotheses without supporting citations `UNSUPPORTED` (a computed
   field — the artifact cannot claim support it doesn't cite).
 
+Hypotheses may also come from the model's own knowledge of the task, not only
+from stored papers (on by default). Such a hypothesis cites no paper, so it is
+`UNSUPPORTED`, and its rationale begins
+"From the model's own knowledge, not a retrieved paper:". With no papers stored
+at all (arXiv refused the search, say), auto-run's re-synthesis asks for
+hypotheses alone, from the model's own knowledge. To keep every hypothesis to
+what a retrieved paper supports, set `"ideas_from_model_knowledge": false` in
+`.researchforge/config.json`.
+
 ## Artifact shapes (abridged)
 
 `landscape.yaml`:

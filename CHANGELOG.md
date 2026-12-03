@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **Hypotheses can come from the model's own knowledge, not only from the papers it found.**
+  In the Spooky benchmark rerun, setup's search returned only classic text-classification
+  papers, so in 12 hours no hypothesis ever suggested a pretrained transformer, the idea that
+  had won the run before. Now synthesis may also propose an established technique for the task
+  that no retrieved paper covers. Such an idea cites no paper, is marked unsupported, and its
+  rationale starts "From the model's own knowledge, not a retrieved paper:". Re-run on that same
+  project's papers, it proposed "Fine-tuned pretrained transformer as an additional stack
+  member" first. A project with no papers at all (arXiv refused the search, say) now gets
+  hypotheses from the model instead of none. It's on by default; set
+  `"ideas_from_model_knowledge": false` in `.researchforge/config.json` to keep hypotheses to
+  what a retrieved paper supports.
 - **Repository auto-run builds on its best result.** In a 12-hour benchmark run (Spooky author
   identification, 0.4.12), the best result came in round 10 of 17 and nothing after it built on
   it. Instead the loop proposed 13 merges, none of which worked (the same pair 7 times), and

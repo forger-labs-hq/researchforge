@@ -21,6 +21,9 @@ schema. Each hypothesis needs:
 - a falsifiable `claim` and `rationale`;
 - `supporting_paper_ids` / `contradicting_paper_ids` drawn only from stored
   papers (the validator rejects unknown ids);
+- an idea from your own knowledge of the task, when the context's grounding
+  rules allow it, cites no paper and begins its `rationale` with "From the
+  model's own knowledge, not a retrieved paper:";
 - an honest `evidence_status` and `novelty_confidence` — mark speculation as
   `speculative`; do not inflate support;
 - `limitations` the user should know before spending compute on it;
