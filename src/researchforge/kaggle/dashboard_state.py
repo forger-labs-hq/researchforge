@@ -548,8 +548,20 @@ def _kernel_claim(origin: str, h: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _our_best_lb(subs: dict[str, Any], direction: str) -> dict[str, Any] | None:
-    """Our best scored public-LB submission — the like-for-like yardstick for claims."""
+def _our_best_lb(
+    subs: dict[str, Any], direction: str, credits: dict[int, str] | None = None
+) -> dict[str, Any] | None:
+    """Our best scored public-LB submission — the like-for-like yardstick for claims.
+
+    Several submissions can share the best score: on 25 Nov 2026 Enveda's R129
+    (kchuang's E295) and R128 (ozertuu's Dual-Neural) both scored 0.509, four
+    minutes apart. Picking one by list order credited R128 alone. So ``tied``
+    lists every submission at the best score, earliest first, each with its round
+    and the notebook it credits; ``date``, ``ref``, ``round`` and ``credit`` are
+    the earliest one's, the submission that reached the score first.
+    """
+    from researchforge.kaggle.submission import _ROUND_IN_DESCRIPTION
+
     scored = []
     for s in subs.get("items") or []:
         try:
@@ -559,8 +571,32 @@ def _our_best_lb(subs: dict[str, Any], direction: str) -> dict[str, Any] | None:
     if not scored:
         return None
     pick = max if direction.startswith("max") else min
-    value, s = pick(scored, key=lambda x: x[0])
-    return {"value": value, "date": s.get("date"), "ref": s.get("ref")}
+    value = pick(v for v, _ in scored)
+    tied = []
+    for _, s in sorted(
+        (x for x in scored if x[0] == value),
+        key=lambda x: (str(x[1].get("date") or ""), x[1].get("ref") or ""),
+    ):
+        m = _ROUND_IN_DESCRIPTION.search(str(s.get("description") or ""))
+        num = int(m.group(1) or m.group(2)) if m else None
+        tied.append(
+            {
+                "round": num,
+                "date": s.get("date"),
+                "ref": s.get("ref"),
+                "credit": (credits or {}).get(num, "") if num is not None else "",
+                "description": s.get("description") or "",
+            }
+        )
+    first = tied[0]
+    return {
+        "value": value,
+        "date": first["date"],
+        "ref": first["ref"],
+        "round": first["round"],
+        "credit": first["credit"],
+        "tied": tied,
+    }
 
 
 _READY_CACHE: dict[tuple[str, str], tuple[float, dict[str, Any]]] = {}
@@ -1891,7 +1927,12 @@ def _build_project(
     # What Kaggle said was left today after our last submission (None: nothing today).
     subs["daily"] = o.get("submissions_daily") if o is not None else None
 
-    our_lb = _our_best_lb(subs, o["competition"]["direction"]) if o is not None else None
+    credits = {
+        int(e["num"]): str(e.get("credit") or "")
+        for e in experiments
+        if e.get("source") == "overnight" and isinstance(e.get("num"), int)
+    }
+    our_lb = _our_best_lb(subs, o["competition"]["direction"], credits) if o is not None else None
     if our_lb is not None:
         maximize = o is not None and o["competition"]["direction"].startswith("max")
         for h in hypotheses:
