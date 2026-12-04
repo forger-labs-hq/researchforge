@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **The dashboard lists your projects, not your home folder and every old experiment under it.**
+  Started from the home folder (as launchd and a fresh terminal do), it listed the home folder
+  itself as a project, because `~/.researchforge` (ResearchForge's own registry and hub files)
+  has the same name as a project's data folder, and it walked the whole home folder, listing old
+  August experiments nobody had registered. Now ResearchForge's own folder is never a project, a
+  `.researchforge` folder counts only with its database or a contract next to it, and the home
+  folder isn't walked: registered projects and the scan roots you configured still show.
 - **Hypotheses can come from the model's own knowledge, not only from the papers it found.**
   In the Spooky benchmark rerun, setup's search returned only classic text-classification
   papers, so in 12 hours no hypothesis ever suggested a pretrained transformer, the idea that

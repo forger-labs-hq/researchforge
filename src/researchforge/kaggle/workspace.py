@@ -271,9 +271,46 @@ def _hidden_roots() -> set[str]:
     return hidden
 
 
+def _cwd_is_a_project_place(cwd: Path) -> bool:
+    """Whether the working folder is somewhere a person keeps a project.
+
+    A dashboard started by launchd, or from a fresh terminal, runs in the home
+    folder (or /). Walking all of it listed every old ResearchForge folder under
+    it (August experiments nobody registered) alongside the projects in use.
+    The registries and configured roots still find everything that is.
+    """
+    try:
+        resolved = cwd.resolve()
+    except OSError:
+        return False
+    return resolved not in {Path.home().resolve(), Path(resolved.anchor)}
+
+
+def _is_repo_project(repo_dir: Path) -> bool:
+    """A `.researchforge` folder that belongs to a project, not ResearchForge's own.
+
+    `~/.researchforge` (or `$RESEARCHFORGE_HOME`) holds the machine-wide
+    registry and the hub's files under the same name, so a walk of the home
+    folder listed the home folder itself as a project. A project has its
+    database or its contract.
+    """
+    from researchforge.config.paths import DB_FILENAME
+    from researchforge.config.registry import researchforge_home
+
+    try:
+        if repo_dir.resolve() == researchforge_home().resolve():
+            return False
+    except OSError:
+        return False
+    return (repo_dir / DB_FILENAME).is_file() or (repo_dir.parent / "researchforge.yaml").is_file()
+
+
 def scan_roots(cwd: Path) -> list[Path]:
     """Every root worth walking: cwd, configured roots, and every registered project root."""
-    roots: list[Path] = [cwd, *_configured_scan_roots()]
+    roots: list[Path] = [
+        *([cwd] if _cwd_is_a_project_place(cwd) else []),
+        *_configured_scan_roots(),
+    ]
     for e in load_registry():
         p = Path(e["artifacts_dir"])
         roots.append(p.parent)
@@ -312,7 +349,8 @@ def _walk(root: Path, depth: int, hits: list[Path], errors: list[str]) -> None:
                 hits.append(Path(entry.path))
                 continue
             if name == REPO_DIR_NAME:
-                hits.append(Path(entry.path))
+                if _is_repo_project(Path(entry.path)):
+                    hits.append(Path(entry.path))
                 worktrees = Path(entry.path) / "worktrees"
                 if worktrees.is_dir():
                     for wt in worktrees.iterdir():
