@@ -730,15 +730,22 @@ def _watch_launch(root: Path, cfg: RepoAutoRunConfig) -> tuple[str, str]:
     return "ok", f"launch running {minutes:.0f} min of {cfg.max_minutes}"
 
 
+NO_PAPERS_RETRY_HOURS = 1.0
+"""How often the paper scan is retried while a project has no papers at all."""
+
+
 def _papers(root: Path, cfg: RepoAutoRunConfig, state: dict[str, Any]) -> tuple[str, str]:
     if cfg.papers_hours <= 0:
         return "skipped", "off"
-    last = str(state.get("last_papers_at") or "")
-    if last and datetime.now() - datetime.fromisoformat(last) < timedelta(hours=cfg.papers_hours):
-        return "skipped", f"not due — every {cfg.papers_hours:g}h"
-    since = (datetime.fromisoformat(last) if last else datetime.now() - timedelta(days=30)).date()
     with contextlib.closing(_read(root)) as conn:
         before = _paper_count(conn)
+    # With no papers stored, a failed scan is retried within the hour, not the next
+    # day: the arXiv refusals that leave a project empty usually pass in hours.
+    every = cfg.papers_hours if before else min(cfg.papers_hours, NO_PAPERS_RETRY_HOURS)
+    last = str(state.get("last_papers_at") or "")
+    if last and datetime.now() - datetime.fromisoformat(last) < timedelta(hours=every):
+        return "skipped", f"not due — every {every:g}h" + ("" if before else ", no papers yet")
+    since = (datetime.fromisoformat(last) if last else datetime.now() - timedelta(days=30)).date()
     proc = subprocess.run(
         [
             sys.executable,
@@ -760,9 +767,16 @@ def _papers(root: Path, cfg: RepoAutoRunConfig, state: dict[str, Any]) -> tuple[
     state["last_papers_at"] = datetime.now().isoformat(timespec="seconds")
     if proc.returncode != 0:
         tail = (proc.stderr or proc.stdout).strip().splitlines()
-        raise RuntimeError(tail[-1] if tail else f"research search exited {proc.returncode}")
+        why = tail[-1] if tail else f"research search exited {proc.returncode}"
+        if not before:
+            _tell_once_no_papers(root, state, why)
+            raise RuntimeError(f"no papers stored; the search failed: {why}")
+        raise RuntimeError(why)
     with contextlib.closing(_read(root)) as conn:
-        added = _paper_count(conn) - before
+        after = _paper_count(conn)
+    added = after - before
+    if after:
+        state.pop("no_papers_told", None)
     if added > 0:
         from researchforge.kaggle import control
 
@@ -772,6 +786,31 @@ def _papers(root: Path, cfg: RepoAutoRunConfig, state: dict[str, Any]) -> tuple[
             f"{added} new paper(s) on the objective; the next re-synthesis draws on them.",
         )
     return "ok", f"{max(0, added)} new paper(s) since {since}"
+
+
+def _tell_once_no_papers(root: Path, state: dict[str, Any], why: str) -> None:
+    """One push when a project is left with no papers, not one per failed retry.
+
+    On 2 Dec 2026 arXiv refused a benchmark project's searches for about 2.5 hours
+    and nothing said so: every launch idled on "No papers stored".
+    """
+    if state.get("no_papers_told"):
+        return
+    from researchforge.config.settings import load_settings
+    from researchforge.kaggle import control
+
+    if load_settings(root).ideas_from_model_knowledge:
+        meanwhile = "Auto-run keeps going on ideas from the model's own knowledge"
+    else:
+        meanwhile = "Re-synthesis has nothing to draw on until papers arrive"
+    control.notify(
+        rf_dir(root),
+        "alert",
+        f"{root.name} has no papers: the arXiv search failed ({why[:160]}). {meanwhile}; "
+        f"the search is retried every {NO_PAPERS_RETRY_HOURS:g}h until it works.",
+        priority="high",
+    )
+    state["no_papers_told"] = True
 
 
 def _paper_count(conn: sqlite3.Connection) -> int:

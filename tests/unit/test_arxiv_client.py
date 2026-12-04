@@ -161,6 +161,39 @@ class TestArxivClientSearch:
         with pytest.raises(ArxivError, match="after 3 attempts"):
             client.search("all:routing", max_results=3)
 
+    def test_a_refusal_is_waited_out_then_succeeds(self) -> None:
+        # arXiv's export API refused a benchmark project's searches with HTTP 403 for
+        # about 2.5 h on 2 Dec 2026; the client gave up on the first one.
+        calls = {"n": 0}
+        sleeps: list[float] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            calls["n"] += 1
+            if calls["n"] == 1:
+                return httpx.Response(403)
+            if calls["n"] == 2:
+                return httpx.Response(429, headers={"Retry-After": "7"})
+            return httpx.Response(200, text=_fixture("search_page1.xml"))
+
+        client = _client_with(httpx.MockTransport(handler), sleeps)
+        entries = client.search("all:routing", max_results=3, page_size=3)
+
+        assert len(entries) == 3 and calls["n"] == 3
+        assert 30 in sleeps  # the first refusal's backoff
+        assert 7 in sleeps  # Retry-After, when the refusal names one
+
+    def test_a_refusal_that_lasts_says_so(self) -> None:
+        calls = {"n": 0}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            calls["n"] += 1
+            return httpx.Response(403)
+
+        client = _client_with(httpx.MockTransport(handler))
+        with pytest.raises(ArxivError, match=r"refused the request \(HTTP 403\) 4 times"):
+            client.search("all:routing", max_results=3)
+        assert calls["n"] == 4
+
     def test_since_filters_at_the_api_not_after_fetching(self) -> None:
         requests: list[httpx.Request] = []
 
