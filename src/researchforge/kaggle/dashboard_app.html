@@ -1432,7 +1432,9 @@ function claimLine(p, x) {
     const ours = p.our_best_lb;
     if (ours && typeof k.vs_our_best === "number") {
       const g = k.vs_our_best, good = g > 0;
-      parts.push(`<span style="color:${good ? "var(--green)" : "var(--muted)"}">${g >= 0 ? "+" : ""}${esc(fmtM(g))} vs our best LB ${esc(fmtM(ours.value))}</span>`);
+      // Every round that reached our best LB, earliest first, with the notebook it credits.
+      const by = (ours.tied || []).map(t => (t.round != null ? `R${t.round}` : "a submission") + (t.credit ? ` (${t.credit})` : "")).join(", ");
+      parts.push(`<span style="color:${good ? "var(--green)" : "var(--muted)"}"${by ? ` title="${esc("Our best LB, reached by " + by)}"` : ""}>${g >= 0 ? "+" : ""}${esc(fmtM(g))} vs our best LB ${esc(fmtM(ours.value))}${by ? ` <span class="dim">(${esc(by)})</span>` : ""}</span>`);
     } else if (!ours) parts.push('<span class="dim">no scored submission of ours to compare</span>');
   } else if (k.ref) parts.push('<span class="dim">no LB claim in its title or notebook</span>');
   if (k.url) parts.push(`<a href="${esc(k.url)}" target="_blank" rel="noopener">notebook ↗</a>`);

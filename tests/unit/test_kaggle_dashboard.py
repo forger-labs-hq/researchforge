@@ -773,3 +773,59 @@ class TestKernelClaims:
         assert k["vs_our_best"] == pytest.approx(0.311)
         assert by["LB 0.40 baseline"]["kernel"]["claim_source"] == "title"
         assert "kernel" not in by["my own idea"]
+
+
+class TestTiedBestLeaderboardScore:
+    """25 Nov 2026: Enveda's R129 and R128 both scored 0.509 on the public LB, four
+    minutes apart. The dashboard credited R128 alone, because it came first in
+    Kaggle's newest-first list. The rows below are those submissions as Kaggle
+    returned them."""
+
+    SUBS = {
+        "items": [
+            {
+                "ref": "58871870",
+                "date": "2026-11-25T06:26:58",
+                "description": "RF R128: Public 0.515 Dual-Neural (ozertuu), wrapper v2",
+                "public": "0.509",
+            },
+            {
+                "ref": "58871700",
+                "date": "2026-11-25T06:23:14",
+                "description": "RF R129: Public E295: 0.509 base + VT rank-1 margin 1.25 (kchuang)",
+                "public": "0.509",
+            },
+            {
+                "ref": "58800000",
+                "date": "2026-11-24T10:00:00",
+                "description": "RF R90",
+                "public": "0.46",
+            },
+        ]
+    }
+    CREDITS = {
+        128: "ozertuu/0-515-casmi26-dual-neural-physical-isomer",
+        129: "kchuang/casmi26-e295-vt-margin125",
+    }
+
+    def test_every_tied_round_is_credited_earliest_first(self) -> None:
+        best = dashboard_state._our_best_lb(self.SUBS, "maximize", self.CREDITS)
+        assert best is not None and best["value"] == 0.509
+        assert [(t["round"], t["credit"]) for t in best["tied"]] == [
+            (129, "kchuang/casmi26-e295-vt-margin125"),
+            (128, "ozertuu/0-515-casmi26-dual-neural-physical-isomer"),
+        ]
+        # The headline is the submission that reached the score first.
+        assert (best["round"], best["ref"]) == (129, "58871700")
+
+    def test_the_order_does_not_depend_on_kaggle_s_list_order(self) -> None:
+        flipped = {"items": list(reversed(self.SUBS["items"]))}
+        a = dashboard_state._our_best_lb(self.SUBS, "maximize", self.CREDITS)
+        b = dashboard_state._our_best_lb(flipped, "maximize", self.CREDITS)
+        assert a == b
+
+    def test_a_single_best_is_a_list_of_one(self) -> None:
+        best = dashboard_state._our_best_lb(self.SUBS, "minimize", self.CREDITS)
+        assert best is not None and best["value"] == 0.46
+        assert [t["round"] for t in best["tied"]] == [90]
+        assert best["credit"] == ""  # R90 credits no public notebook

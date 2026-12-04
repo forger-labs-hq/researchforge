@@ -9,6 +9,12 @@
   August experiments nobody had registered. Now ResearchForge's own folder is never a project, a
   `.researchforge` folder counts only with its database or a contract next to it, and the home
   folder isn't walked: registered projects and the scan roots you configured still show.
+- **When several rounds share your best leaderboard score, the dashboard credits all of them.**
+  On 25 Nov Enveda's R129 (kchuang's E295) and R128 (ozertuu's Dual-Neural) both scored 0.509,
+  four minutes apart, and the dashboard credited R128 alone, only because Kaggle lists newest
+  first. Now the best score lists every round that reached it, earliest submission first, each
+  with the public notebook it credits (`our_best_lb.tied` in `/api/state`), and the dashboard
+  shows them beside "vs our best LB".
 - **Hypotheses can come from the model's own knowledge, not only from the papers it found.**
   In the Spooky benchmark rerun, setup's search returned only classic text-classification
   papers, so in 12 hours no hypothesis ever suggested a pretrained transformer, the idea that
