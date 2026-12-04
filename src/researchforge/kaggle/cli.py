@@ -2319,9 +2319,10 @@ def _star_prompt() -> None:
 
 
 def _round_outcome(improved: bool, error: str | None) -> str:
-    if improved:
-        return "improved"
-    return "failed" if error else "no_improvement"
+    """improved, no_improvement, failed, or infrastructure / pending (see idea_links)."""
+    from researchforge.kaggle.idea_links import classify_outcome
+
+    return classify_outcome(improved, error)
 
 
 def _notify_round_result(setup: Any, result: dict[str, Any]) -> None:

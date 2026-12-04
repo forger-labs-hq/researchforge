@@ -22,6 +22,17 @@
   a few minutes, as its `Retry-After` asks when it gives one. If the scheduled paper scan still
   fails with no papers stored, you get one push, the scan retries every hour instead of every
   day, and auto-run carries on with ideas from the model's own knowledge.
+- **Kaggle rounds are linked to the idea they tried, and Kaggle's failures no longer count
+  against the idea.** This is the groundwork for ranking ideas by how each source has really
+  done. A round was linked to its pool idea only when 60 characters of text matched, so a
+  round that ran a public notebook never linked: it names the notebook by ref. And every failed
+  round counted as "failed", including notebooks Kaggle refused to create and rounds its weekly
+  GPU quota turned away. Now a round links by the idea's id (prepare-round lists one for each
+  idea, and the overnight skill puts it in the proposal), then by notebook ref, then by text.
+  A failure caused by Kaggle or the machine is labelled `infrastructure`, and one still running
+  on Kaggle `pending`. `researchforge kaggle relink <competition>` reports, without writing
+  anything, what this changes for rounds already run. On Name That LLM: 105 of 195 rounds link
+  to a pool idea (92 before), 77 ran a whole public notebook, and 89 failures were Kaggle's.
 - **Hypotheses can come from the model's own knowledge, not only from the papers it found.**
   In the Spooky benchmark rerun, setup's search returned only classic text-classification
   papers, so in 12 hours no hypothesis ever suggested a pretrained transformer, the idea that

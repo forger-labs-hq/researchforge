@@ -28,6 +28,7 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
+from researchforge.kaggle.idea_links import idea_id
 from researchforge.kaggle.workspace import location_role, read_json
 
 POOL_FILE = "pending_hypotheses.json"
@@ -181,6 +182,7 @@ def rank_untested(
         confidence = str(tag_metric_confidence(idea, []))
         entry = {
             **h,
+            "idea_id": idea_id(idea),
             "metric_confidence": confidence,
             "confidence_note": confidence_note(confidence),
         }
@@ -243,33 +245,34 @@ def mark_tested(
 ) -> str | None:
     """Mark the pool idea a proposal tested. Returns the matched idea, if any.
 
-    Matches the proposal's ``hypothesis`` field (or, failing that, its
-    source_credit / title) against pool ideas on a case-insensitive 60-char
-    prefix — exact intent, no fuzzy guessing.
+    Found by the proposal's ``idea_id`` (from prepare-round's hypothesis_pool), then
+    the notebook its ``source_credit`` names, then its ``hypothesis`` / source_credit /
+    title text on a case-insensitive 60-char prefix (:func:`idea_links.find_idea`).
+    Exact intent, no fuzzy guessing. ``tested_link`` records which of the three it was.
     """
     from datetime import datetime
 
+    from researchforge.kaggle.idea_links import find_idea
     from researchforge.kaggle.workspace import atomic_write_json
 
     pool_path = artifacts_dir / POOL_FILE
     pool = read_json(pool_path, None)
     if not isinstance(pool, list):
         return None
-    keys = [
-        str(proposal_data.get(k) or "").strip().lower()[:60]
-        for k in ("hypothesis", "source_credit", "title")
-    ]
-    keys = [k for k in keys if k]
-    for h in pool:
-        idea = str(h.get("idea", "")).strip().lower()[:60]
-        if idea and idea in keys and not h.get("tested"):
-            h["tested"] = True
-            h["tested_in_round"] = round_num
-            h["tested_at"] = datetime.now().isoformat(timespec="seconds")
-            h["tested_outcome"] = outcome
-            atomic_write_json(pool_path, pool)
-            return str(h.get("idea") or "") or None
-    return None
+    found = find_idea(pool, proposal_data)
+    if found is None:
+        return None
+    index, how = found
+    h = pool[index]
+    if h.get("tested"):
+        return None  # tried before (a re-run of the same notebook keeps its first record)
+    h["tested"] = True
+    h["tested_in_round"] = round_num
+    h["tested_at"] = datetime.now().isoformat(timespec="seconds")
+    h["tested_outcome"] = outcome
+    h["tested_link"] = how
+    atomic_write_json(pool_path, pool)
+    return str(h.get("idea") or "") or None
 
 
 def set_round_outcome(artifacts_dir: Path, round_num: int, outcome: str) -> str | None:

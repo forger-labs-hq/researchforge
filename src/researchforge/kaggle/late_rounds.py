@@ -109,8 +109,10 @@ def _finish(artifacts_dir: Path, round_num: int, ref: str, version: object, stat
                 round_num,
             ),
         )
-    outcome = (
-        "improved" if result.metric_improved else ("no_improvement" if result.passed else "failed")
+    from researchforge.kaggle.idea_links import classify_outcome
+
+    outcome = classify_outcome(
+        result.metric_improved, None if result.passed else (result.error_message or "failed")
     )
     set_round_outcome(artifacts_dir, round_num, outcome)
     title = _round_title(artifacts_dir, round_num)
