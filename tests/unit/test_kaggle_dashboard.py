@@ -99,6 +99,7 @@ class TestWorkspace:
         _overnight(ws, "top")
         nested = _overnight(ws / "kaggle" / "proj", "deep")
         (ws / "kaggle" / "proj" / ".researchforge" / "worktrees" / "baseline").mkdir(parents=True)
+        (ws / "kaggle" / "proj" / ".researchforge" / "researchforge.db").touch()
         wt = _overnight(
             ws / "kaggle" / "proj" / ".researchforge" / "worktrees" / "baseline",
             "deep",
@@ -121,6 +122,52 @@ class TestWorkspace:
         nested_loc = next(loc for loc in locs if loc.root == nested.parent.resolve())
         assert nested_loc.repo_dir is not None  # repo project + overnight share one root
         assert report["scan_roots"] == [str(ws.resolve())]
+
+    def test_researchforge_s_own_home_folder_is_not_a_project(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # 2 Dec 2026: a dashboard started from ~ listed the home folder as a project,
+        # because ~/.researchforge (the registry and hub files) shares the name of a
+        # project's data folder.
+        ws = tmp_path / "ws"
+        home_dir = ws / ".researchforge"
+        home_dir.mkdir(parents=True)
+        (home_dir / "projects.json").write_text("[]")
+        (home_dir / "researchforge.db").touch()  # even with a file of that name
+        monkeypatch.setenv("RESEARCHFORGE_HOME", str(home_dir))
+        locs, _ = workspace.discover_locations(ws)
+        assert all(loc.repo_dir is None for loc in locs)
+
+    def test_a_researchforge_folder_without_a_database_or_contract_is_not_a_project(
+        self, tmp_path: Path
+    ) -> None:
+        ws = tmp_path / "ws"
+        (ws / "leftover" / ".researchforge" / "worktrees").mkdir(parents=True)
+        (ws / "by-contract" / ".researchforge").mkdir(parents=True)
+        (ws / "by-contract" / "researchforge.yaml").write_text("name: x\n")
+        locs, _ = workspace.discover_locations(ws)
+        roots = {loc.root for loc in locs if loc.repo_dir is not None}
+        assert roots == {(ws / "by-contract").resolve()}
+
+    def test_the_home_folder_is_not_walked_but_registered_projects_still_show(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # launchd and fresh terminals start in ~; walking it listed every old
+        # ResearchForge folder under it alongside the projects in use.
+        home = Path.home()
+        stray = home / "Desktop" / "old-august-project"
+        (stray / ".researchforge").mkdir(parents=True)
+        (stray / ".researchforge" / "researchforge.db").touch()
+        kept = _overnight(home / "kaggle" / "comp", "comp")
+        workspace.register_overnight_dir("comp", kept)
+        locs, report = workspace.discover_locations(home)
+        assert str(home.resolve()) not in report["scan_roots"]
+        roots = {loc.root for loc in locs}
+        assert stray.resolve() not in roots
+        assert kept.parent.resolve() in roots
+        # The same folder is walked when it is where the person is working.
+        locs, _ = workspace.discover_locations(home / "Desktop")
+        assert stray.resolve() in {loc.root for loc in locs}
 
     def test_registered_dirs_outside_cwd_are_discovered(self, tmp_path: Path) -> None:
         elsewhere = _overnight(tmp_path / "elsewhere" / "proj", "remote")
