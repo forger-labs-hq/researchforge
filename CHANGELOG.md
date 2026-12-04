@@ -15,6 +15,13 @@
   first. Now the best score lists every round that reached it, earliest submission first, each
   with the public notebook it credits (`our_best_lb.tied` in `/api/state`), and the dashboard
   shows them beside "vs our best LB".
+- **A refused arXiv search is waited out, and a project left with no papers says so.** arXiv's
+  export API turns callers away with HTTP 403 or 429 while it rate-limits (for about 2.5 hours
+  during a 2 Dec benchmark run). ResearchForge gave up on the first refusal, and a repository
+  project left with no papers idled at every launch without a word. Now a refusal is retried for
+  a few minutes, as its `Retry-After` asks when it gives one. If the scheduled paper scan still
+  fails with no papers stored, you get one push, the scan retries every hour instead of every
+  day, and auto-run carries on with ideas from the model's own knowledge.
 - **Hypotheses can come from the model's own knowledge, not only from the papers it found.**
   In the Spooky benchmark rerun, setup's search returned only classic text-classification
   papers, so in 12 hours no hypothesis ever suggested a pretrained transformer, the idea that

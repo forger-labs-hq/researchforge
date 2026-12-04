@@ -198,3 +198,54 @@ def test_a_launch_gets_the_project_topic_and_no_competition_dir(
     env = ua.child_env(tmp_path, ua.RepoAutoRunConfig.load(tmp_path))
     assert env["NTFY_TOPIC"] == "rf-repo-topic"
     assert "RESEARCHFORGE_OVERNIGHT_DIR" not in env
+
+
+def test_a_project_left_without_papers_is_told_once_and_retried_hourly(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """2 Dec 2026: arXiv refused a benchmark project's searches for about 2.5 hours,
+    and every launch idled on "No papers stored" without a word."""
+    import sqlite3
+    import subprocess
+    from datetime import datetime, timedelta
+
+    from researchforge.kaggle import control
+
+    root = tmp_path / "repo"
+    ua.rf_dir(root).mkdir(parents=True)
+    db = ua.rf_dir(root) / "researchforge.db"
+    with sqlite3.connect(db) as c:
+        c.execute("CREATE TABLE papers (paper_id TEXT)")
+    outcome = {"code": 1}
+
+    def fake_search(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        if outcome["code"] == 0:
+            with sqlite3.connect(db) as c:
+                c.execute("INSERT INTO papers VALUES ('arxiv:2401.00001')")
+        return subprocess.CompletedProcess(
+            cmd, outcome["code"], "", "Error: arXiv refused the request (HTTP 403) 4 times"
+        )
+
+    pushes: list[str] = []
+    monkeypatch.setattr(ua.subprocess, "run", fake_search)
+    monkeypatch.setattr(control, "notify", lambda d, cat, msg, **kw: pushes.append(msg) or True)
+    cfg = ua.RepoAutoRunConfig.load(root)
+    state: dict[str, Any] = {}
+
+    with pytest.raises(RuntimeError, match="no papers stored; the search failed"):
+        ua._papers(root, cfg, state)
+    assert len(pushes) == 1 and "HTTP 403" in pushes[0]
+    assert "model's own knowledge" in pushes[0]
+
+    # Retried within the hour while there are no papers, not the next day.
+    assert ua._papers(root, cfg, state) == ("skipped", "not due — every 1h, no papers yet")
+    state["last_papers_at"] = (datetime.now() - timedelta(hours=1, minutes=1)).isoformat()
+    with pytest.raises(RuntimeError):
+        ua._papers(root, cfg, state)
+    assert len(pushes) == 1  # told once, not on every failed retry
+
+    outcome["code"] = 0
+    state["last_papers_at"] = (datetime.now() - timedelta(hours=2)).isoformat()
+    status, detail = ua._papers(root, cfg, state)
+    assert status == "ok" and "no_papers_told" not in state
+    assert ua._papers(root, cfg, state)[1] == f"not due — every {cfg.papers_hours:g}h"

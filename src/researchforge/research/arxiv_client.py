@@ -139,6 +139,20 @@ def build_search_query(query: str, categories: list[str], submitted_since: date 
     return " AND ".join(clauses) if len(clauses) > 1 else query
 
 
+REFUSAL_STATUSES = (403, 429)
+REFUSAL_BACKOFF_S = (30, 90, 240)
+"""How long to wait after each refusal before asking again (about 6 min in all)."""
+MAX_RETRY_AFTER_S = 300
+
+
+def _retry_after(response: httpx.Response) -> float | None:
+    """The wait a refusal asks for, in seconds, when it says one (capped)."""
+    raw = response.headers.get("Retry-After", "").strip()
+    if not raw.isdigit():
+        return None
+    return float(min(int(raw), MAX_RETRY_AFTER_S))
+
+
 class ArxivClient:
     BASE_URL = "https://export.arxiv.org/api/query"
 
@@ -175,7 +189,9 @@ class ArxivClient:
 
     def _get(self, params: dict[str, str | int]) -> str:
         last_error: Exception | None = None
-        for attempt in range(self._max_retries + 1):
+        refusals = 0
+        attempt = 0
+        while attempt <= self._max_retries:
             if attempt > 0:
                 self._sleep(self._interval * attempt)
             self._throttle()
@@ -183,10 +199,28 @@ class ArxivClient:
                 response = self._client.get(self.BASE_URL, params=params)
             except httpx.TimeoutException as exc:
                 last_error = exc
+                attempt += 1
                 continue
             if response.status_code >= 500:
                 last_error = ArxivError(f"arXiv server error {response.status_code}")
+                attempt += 1
                 continue
+            if response.status_code in REFUSAL_STATUSES and refusals < len(REFUSAL_BACKOFF_S):
+                # arXiv's export API turns callers away with 403 or 429 while it
+                # rate-limits (403 for about 2.5 h during a 2 Dec 2026 benchmark
+                # run). Failing at once left a project with no papers; waiting it
+                # out for a few minutes, as its Retry-After asks, usually works.
+                self._sleep(_retry_after(response) or REFUSAL_BACKOFF_S[refusals])
+                refusals += 1
+                last_error = ArxivError(f"arXiv refused the request (HTTP {response.status_code})")
+                continue
+            if response.status_code in REFUSAL_STATUSES:
+                raise ArxivError(
+                    f"arXiv refused the request (HTTP {response.status_code}) "
+                    f"{refusals + 1} times over about {sum(REFUSAL_BACKOFF_S) // 60} min "
+                    f"for query {params.get('search_query')!r}. arXiv does this while it "
+                    "rate-limits; try again later."
+                )
             if response.status_code != 200:
                 raise ArxivError(
                     f"arXiv request failed with HTTP {response.status_code} "
