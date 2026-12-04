@@ -32,6 +32,7 @@ from researchforge.kaggle.workspace import (
     read_json,
     resolve_artifacts_dir,
 )
+from researchforge.utils.output import JsonOption
 
 _LOCAL_TARGETS = {"cpu"}
 
@@ -1302,6 +1303,37 @@ def merge_history_cmd(competition: SlugArg) -> None:
             f"   Their scores are the repo benchmark's {result['metric_name']}, not comparable "
             "with round scores: shown, never best or a parent."
         )
+
+
+@kaggle_app.command("relink")
+def relink_cmd(competition: SlugArg, json_output: JsonOption = False) -> None:
+    """Report how this competition's rounds link to the ideas they tried. Writes nothing.
+
+    Rounds are linked to pool ideas by id, notebook ref or text; a failure Kaggle or
+    the machine caused is labelled infrastructure instead of counting against the
+    idea. This shows what that changes for the rounds already run.
+    """
+    from researchforge.kaggle.idea_links import relink_report
+
+    report = relink_report(_artifacts(competition))
+    if json_output:
+        typer.echo(json.dumps(report, indent=2))
+        return
+    by = report["by"]
+    typer.echo(f"{report['rounds']} rounds.")
+    typer.echo(
+        f"  Linked to a pool idea: {report['linked_before']} now, {report['linked_after']} with "
+        f"the new links (+{by['notebook']} by notebook ref, +{by['text']} by text, "
+        f"+{by['id']} by idea id)."
+    )
+    typer.echo(
+        f"  Ran a whole public notebook (a source of its own): {len(report['notebook_runs'])}"
+    )
+    if report["no_proposal"]:
+        typer.echo(f"  No archived proposal to read: {len(report['no_proposal'])}")
+    typer.echo(f"  Not linked to any pool idea: {len(report['unlinked'])}")
+    for change, count in sorted(report["relabelled"].items()):
+        typer.echo(f"  Outcome {change}: {count} round(s)")
 
 
 def _round_number(value: str) -> int:

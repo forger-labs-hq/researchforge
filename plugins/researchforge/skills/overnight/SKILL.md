@@ -304,14 +304,17 @@ Create `.overnight_<slug>/proposal.json`:
   "parent_round_num": <best_round_num from dag_state, or null for baseline>,
   "branch_tag": "<features|model|cv|ensemble|augmentation|merge>",
   "hypothesis": "<the exact `idea` text from hypothesis_pool this tests, or \"\">",
+  "idea_id": "<that entry's idea_id from hypothesis_pool, e.g. i-3f9a1c2b, or \"\">",
   "follows": ["<ids from up_next this round follows, e.g. d-1a2b3c or p-4d5e6f>"],
   "declines": {"<up_next id this round cannot follow>": "<why>"}
 }
 ```
 
-Always fill `hypothesis` when the proposal comes from the pool: execute-round marks that pool
-entry tested (with the round number and outcome), which is what links hypotheses to DAG nodes
-in the dashboard and keeps the same idea from being re-proposed.
+Always fill `hypothesis` and `idea_id` when the proposal comes from the pool: execute-round
+marks that pool entry tested (with the round number and outcome), which is what links hypotheses
+to DAG nodes in the dashboard, keeps the same idea from being re-proposed, and gives each source
+of ideas its honest track record. A round that runs a whole public notebook puts the notebook's
+ref (`owner/slug`) in `source_credit`.
 
 **If `merge_opportunity` is set:** This is the highest-priority move.
 - Read both parent rounds' code from the DB (round A and round B)
