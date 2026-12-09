@@ -2,48 +2,8 @@
 
 ## Unreleased
 
-- **The dashboard lists your projects, not your home folder and every old experiment under it.**
-  Started from the home folder (as launchd and a fresh terminal do), it listed the home folder
-  itself as a project, because `~/.researchforge` (ResearchForge's own registry and hub files)
-  has the same name as a project's data folder, and it walked the whole home folder, listing old
-  August experiments nobody had registered. Now ResearchForge's own folder is never a project, a
-  `.researchforge` folder counts only with its database or a contract next to it, and the home
-  folder isn't walked: registered projects and the scan roots you configured still show.
-- **When several rounds share your best leaderboard score, the dashboard credits all of them.**
-  On 25 Nov Enveda's R129 (kchuang's E295) and R128 (ozertuu's Dual-Neural) both scored 0.509,
-  four minutes apart, and the dashboard credited R128 alone, only because Kaggle lists newest
-  first. Now the best score lists every round that reached it, earliest submission first, each
-  with the public notebook it credits (`our_best_lb.tied` in `/api/state`), and the dashboard
-  shows them beside "vs our best LB".
-- **A refused arXiv search is waited out, and a project left with no papers says so.** arXiv's
-  export API turns callers away with HTTP 403 or 429 while it rate-limits (for about 2.5 hours
-  during a 2 Dec benchmark run). ResearchForge gave up on the first refusal, and a repository
-  project left with no papers idled at every launch without a word. Now a refusal is retried for
-  a few minutes, as its `Retry-After` asks when it gives one. If the scheduled paper scan still
-  fails with no papers stored, you get one push, the scan retries every hour instead of every
-  day, and auto-run carries on with ideas from the model's own knowledge.
-- **Kaggle rounds are linked to the idea they tried, and Kaggle's failures no longer count
-  against the idea.** This is the groundwork for ranking ideas by how each source has really
-  done. A round was linked to its pool idea only when 60 characters of text matched, so a
-  round that ran a public notebook never linked: it names the notebook by ref. And every failed
-  round counted as "failed", including notebooks Kaggle refused to create and rounds its weekly
-  GPU quota turned away. Now a round links by the idea's id (prepare-round lists one for each
-  idea, and the overnight skill puts it in the proposal), then by notebook ref, then by text.
-  A failure caused by Kaggle or the machine is labelled `infrastructure`, and one still running
-  on Kaggle `pending`. `researchforge kaggle relink <competition>` reports, without writing
-  anything, what this changes for rounds already run. On Name That LLM: 105 of 195 rounds link
-  to a pool idea (92 before), 77 ran a whole public notebook, and 89 failures were Kaggle's.
-- **Hypotheses can come from the model's own knowledge, not only from the papers it found.**
-  In the Spooky benchmark rerun, setup's search returned only classic text-classification
-  papers, so in 12 hours no hypothesis ever suggested a pretrained transformer, the idea that
-  had won the run before. Now synthesis may also propose an established technique for the task
-  that no retrieved paper covers. Such an idea cites no paper, is marked unsupported, and its
-  rationale starts "From the model's own knowledge, not a retrieved paper:". Re-run on that same
-  project's papers, it proposed "Fine-tuned pretrained transformer as an additional stack
-  member" first. A project with no papers at all (arXiv refused the search, say) now gets
-  hypotheses from the model instead of none. It's on by default; set
-  `"ideas_from_model_knowledge": false` in `.researchforge/config.json` to keep hypotheses to
-  what a retrieved paper supports.
+## 0.4.14 — Auto-run builds on its best result, ideas beyond the papers, a GPU-quota pause (2026-12-09)
+
 - **Repository auto-run builds on its best result.** In a 12-hour benchmark run (Spooky author
   identification, 0.4.12), the best result came in round 10 of 17 and nothing after it built on
   it. Instead the loop proposed 13 merges, none of which worked (the same pair 7 times), and
@@ -63,6 +23,17 @@
   - **Auto-run never builds on a rejected experiment.** One rejected as worse than its parent
     used to keep its score and could still be picked as the next starting point. You can still
     branch on one by hand.
+- **Hypotheses can come from the model's own knowledge, not only from the papers it found.**
+  In the Spooky benchmark rerun, setup's search returned only classic text-classification
+  papers, so in 12 hours no hypothesis ever suggested a pretrained transformer, the idea that
+  had won the run before. Now synthesis may also propose an established technique for the task
+  that no retrieved paper covers. Such an idea cites no paper, is marked unsupported, and its
+  rationale starts "From the model's own knowledge, not a retrieved paper:". Re-run on that same
+  project's papers, it proposed "Fine-tuned pretrained transformer as an additional stack
+  member" first. A project with no papers at all (arXiv refused the search, say) now gets
+  hypotheses from the model instead of none. It's on by default; set
+  `"ideas_from_model_knowledge": false` in `.researchforge/config.json` to keep hypotheses to
+  what a retrieved paper supports.
 - **Kaggle auto-run waits out a used-up weekly GPU quota instead of paying to find out.** When
   Kaggle refuses a round with "Maximum weekly GPU quota … reached", every later launch was
   refused the same way. Each launch still started an AI session that read the project and
@@ -78,6 +49,37 @@
   for making F1 worse. `scripts/record_demo_gif.py` re-records it, and the raw recording sits
   next to the GIF so the two can be checked against each other. The star ask moved under it as
   one line.
+- **Kaggle rounds are linked to the idea they tried, and Kaggle's failures no longer count
+  against the idea.** This is the groundwork for ranking ideas by how each source has really
+  done. A round was linked to its pool idea only when 60 characters of text matched, so a
+  round that ran a public notebook never linked: it names the notebook by ref. And every failed
+  round counted as "failed", including notebooks Kaggle refused to create and rounds its weekly
+  GPU quota turned away. Now a round links by the idea's id (prepare-round lists one for each
+  idea, and the overnight skill puts it in the proposal), then by notebook ref, then by text.
+  A failure caused by Kaggle or the machine is labelled `infrastructure`, and one still running
+  on Kaggle `pending`. `researchforge kaggle relink <competition>` reports, without writing
+  anything, what this changes for rounds already run. On Name That LLM: 105 of 195 rounds link
+  to a pool idea (92 before), 77 ran a whole public notebook, and 89 failures were Kaggle's.
+- **A refused arXiv search is waited out, and a project left with no papers says so.** arXiv's
+  export API turns callers away with HTTP 403 or 429 while it rate-limits (for about 2.5 hours
+  during a 2 Dec benchmark run). ResearchForge gave up on the first refusal, and a repository
+  project left with no papers idled at every launch without a word. Now a refusal is retried for
+  a few minutes, as its `Retry-After` asks when it gives one. If the scheduled paper scan still
+  fails with no papers stored, you get one push, the scan retries every hour instead of every
+  day, and auto-run carries on with ideas from the model's own knowledge.
+- **When several rounds share your best leaderboard score, the dashboard credits all of them.**
+  On 25 Nov Enveda's R129 (kchuang's E295) and R128 (ozertuu's Dual-Neural) both scored 0.509,
+  four minutes apart, and the dashboard credited R128 alone, only because Kaggle lists newest
+  first. Now the best score lists every round that reached it, earliest submission first, each
+  with the public notebook it credits (`our_best_lb.tied` in `/api/state`), and the dashboard
+  shows them beside "vs our best LB".
+- **The dashboard lists your projects, not your home folder and every old experiment under it.**
+  Started from the home folder (as launchd and a fresh terminal do), it listed the home folder
+  itself as a project, because `~/.researchforge` (ResearchForge's own registry and hub files)
+  has the same name as a project's data folder, and it walked the whole home folder, listing old
+  August experiments nobody had registered. Now ResearchForge's own folder is never a project, a
+  `.researchforge` folder counts only with its database or a contract next to it, and the home
+  folder isn't walked: registered projects and the scan roots you configured still show.
 - **The ResearchForge logo no longer carries other companies' marks.** The README logo and
   `assets/logo.jpeg` showed marks resembling GitHub's, OpenAI's and X's around the red panda.
   Both are now the clean version of the same logo. The Claude plugin keeps its plain "RF" icon.
