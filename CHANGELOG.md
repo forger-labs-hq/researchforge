@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **`ship branch` without a git name and email says how to set them, before doing any work.**
+  It used to re-run the full pre-ship benchmark first and then stop with a long traceback,
+  right after the demo suggests running it. Now it checks first and prints the two `git config`
+  commands to run.
 ## 0.4.14 — Auto-run builds on its best result, ideas beyond the papers, a GPU-quota pause (2026-12-09)
 
 - **Repository auto-run builds on its best result.** In a 12-hour benchmark run (Spooky author

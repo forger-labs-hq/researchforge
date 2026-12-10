@@ -44,7 +44,7 @@ from researchforge.execution.experiments import (
 )
 from researchforge.execution.runner import CommandRunner, SubprocessRunner
 from researchforge.execution.validation import summarize_validation
-from researchforge.execution.worktrees import WorktreeManager
+from researchforge.execution.worktrees import GIT_IDENTITY_MESSAGE, WorktreeManager
 from researchforge.experiments.graph import ancestor_order
 from researchforge.storage.deliverable_repository import (
     get_branch_deliverable,
@@ -452,6 +452,10 @@ def ship_branch(
 ) -> ShipResult:
     ship = prepare_ship(conn, experiment_id, docker)
     manager = WorktreeManager(ship.prep.repo_root)
+    # Checked before the pre-ship benchmark, which can take minutes: without a git
+    # identity the commit at the end fails, so say so before spending that time.
+    if manager.missing_identity():
+        raise ShipBlockedError(GIT_IDENTITY_MESSAGE)
 
     if branch is not None and not manager.check_branch_name(branch):
         raise ShipBlockedError(f"{branch!r} is not a valid git branch name.")

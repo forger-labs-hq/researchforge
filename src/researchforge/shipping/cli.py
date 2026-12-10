@@ -181,7 +181,7 @@ def branch_command(
 
         try:
             result = ship_branch(conn, experiment_id, branch=branch)
-        except ShipBlockedError as exc:
+        except (ShipBlockedError, WorktreeError) as exc:
             typer.echo(str(exc))
             raise typer.Exit(code=1) from None
 
