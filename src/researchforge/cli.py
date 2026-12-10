@@ -115,7 +115,12 @@ def _root(
         with suppress(OSError):  # registry is best-effort bookkeeping
             touch_project(Path.cwd())
 
-    if ctx.invoked_subcommand not in ("claude", None):
+    # `researchforge demo` promises nothing outside its own folder: it must not offer or
+    # refresh the user's Claude skills (linkedin chat, 9 Dec 2026: a throwaway-venv demo
+    # upgraded ~/.claude/skills).
+    if ctx.invoked_subcommand not in ("claude", "demo", None) and not os.environ.get(
+        "RESEARCHFORGE_IN_DEMO"
+    ):
         with suppress(Exception):  # a convenience offer must never break a command
             _offer_skills_once()
         with suppress(Exception):  # nor may keeping installed skills current
@@ -594,6 +599,19 @@ def _experiment_next_action(conn: sqlite3.Connection | None = None) -> str:
         return (
             "Phase 1 complete — `researchforge paper package` builds the research "
             "bundle; `researchforge dashboard --open` visualizes the results."
+        )
+    if latest.status is PlanStatus.COMPLETED:
+        # The plan has run: what's next depends on what it found, not on running it
+        # again. After `researchforge demo` this said "experiment run plan-001", a step
+        # the demo had just done (videos chat, 4 Dec 2026).
+        from researchforge.storage.experiment_repository import list_runs
+
+        if any(e.status is ExperimentStatus.PROMISING for e in experiments):
+            runs = [r for r in list_runs(conn) if r.plan_id == latest.plan_id]
+            target = runs[-1].run_id if runs else "<run-id>"
+            return f"researchforge validate {target}  # re-run the winner to confirm it"
+        return (
+            "researchforge experiment plan <hyp-id>  # nothing beat the baseline; plan a new batch"
         )
     return f"researchforge experiment run {latest.plan_id}  # or plan a new batch"
 

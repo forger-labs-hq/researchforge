@@ -109,6 +109,10 @@ def template_dir() -> Path:
     raise DemoError("The demo repository is missing from this installation.")
 
 
+IN_DEMO = "RESEARCHFORGE_IN_DEMO"
+"""Set while the demo's own steps run: nothing outside the demo folder is touched."""
+
+
 def _cli(*args: str) -> str:
     """Run one real `researchforge` command in this process; its output, or DemoError."""
     from typer.main import get_command
@@ -211,17 +215,22 @@ def _write_plan(repo: Path) -> Path:
 
 @contextlib.contextmanager
 def _star_line_held() -> Iterator[None]:
-    """The steps run quietly, so the one-time star line waits for the demo's own summary."""
-    key = "RESEARCHFORGE_NO_STAR_PROMPT"
-    before = os.environ.get(key)
-    os.environ[key] = "1"
+    """The steps run quietly, so the one-time star line waits for the demo's own summary.
+
+    They also leave the user's Claude skills alone (``IN_DEMO``): each step goes through
+    the CLI's root callback, which otherwise offers or refreshes ``~/.claude/skills``.
+    """
+    keys = ("RESEARCHFORGE_NO_STAR_PROMPT", IN_DEMO)
+    before = {key: os.environ.get(key) for key in keys}
+    os.environ.update(dict.fromkeys(keys, "1"))
     try:
         yield
     finally:
-        if before is None:
-            os.environ.pop(key, None)
-        else:
-            os.environ[key] = before
+        for key, value in before.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
 
 
 def run_demo(target: Path) -> dict[str, Any]:

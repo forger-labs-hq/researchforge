@@ -34,6 +34,18 @@
   notebooks still running, which the monitor collects as they finish, so nobody is asked
   whether sessions are stuck.
 
+- **After `researchforge demo`, "What to do next" says to validate the winner.** It said
+  `researchforge experiment run plan-001`, a step the demo had just done. Once a plan has run,
+  the next step now follows from what it found: validate the run with a winner, or plan again
+  when nothing beat the baseline.
+- **`researchforge demo` leaves your Claude skills alone.** Run from a throwaway environment, it
+  updated the skills in `~/.claude/skills`. The demo now touches nothing outside its own folder;
+  your other ResearchForge commands still keep installed skills current.
+- **Report and hub pages show the logo that ships with ResearchForge.** They read a copy in
+  `~/.researchforge/`, which no install ever updated, so one machine kept showing the old logo
+  with other companies' marks a week after the clean one shipped. The package now carries a
+  small copy of the clean logo, and pages use it.
+
 ## 0.4.14 — Auto-run builds on its best result, ideas beyond the papers, a GPU-quota pause (2026-12-09)
 
 - **Repository auto-run builds on its best result.** In a 12-hour benchmark run (Spooky author
