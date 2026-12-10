@@ -155,6 +155,23 @@ class TestGates:
         (d / "overnight_setup.json").write_text(json.dumps({**setup, "selected_gpu": "cpu"}))
         assert not any("weekly GPU quota" in g for g in ar.gates(d, cfg))
 
+    def test_an_ended_competition_and_full_gpu_sessions_stop_launches(self, tmp_path: Path) -> None:
+        d = _project(tmp_path)
+        setup = json.loads((d / "overnight_setup.json").read_text())
+        (d / "overnight_setup.json").write_text(json.dumps({**setup, "selected_gpu": "kaggle_gpu"}))
+        cfg = ar.AutoRunConfig()
+        assert ar.gates(d, cfg) == []
+        with sqlite3.connect(d / "experiment_log.db") as c:
+            c.execute(
+                "INSERT INTO experiments (round_num, patch_description, patch_code, "
+                "rejected_reason, started_at, completed_at) VALUES (174, 'r', '', ?, "
+                "datetime('now', 'localtime'), datetime('now', 'localtime'))",
+                ("Push failed: … Maximum batch GPU session count of 2 reached.",),
+            )
+        assert any("GPU sessions are all in use" in g for g in ar.gates(d, cfg))
+        (d / "competition_metadata.json").write_text(json.dumps({"deadline": "2026-12-02 23:59"}))
+        assert any(g.startswith("the competition ended") for g in ar.gates(d, cfg))
+
 
 class TestDrivers:
     def test_keys_come_only_from_a_private_env_file(self, _isolated_home: Path) -> None:

@@ -298,6 +298,14 @@ def _daily_allowance(d: Path) -> dict[str, Any] | None:
 KERNEL_BOARD_ROWS = 60
 
 
+def _ended_at(d: Path) -> str | None:
+    """When the competition ended (ISO, UTC), or None while it is open."""
+    from researchforge.kaggle.control import competition_ended
+
+    ended = competition_ended(d)
+    return ended.isoformat() if ended else None
+
+
 def _kernel_board_view(d: Path) -> dict[str, Any] | None:
     """The public-notebook board the kernel watcher keeps (kernel_board), trimmed."""
     from researchforge.kaggle.kernel_board import load_board
@@ -794,12 +802,13 @@ def _read_overnight(d: Path, slug: str, sibling_setups: list[str]) -> dict[str, 
     )
 
     sent, lb = submitted_rounds(d), leaderboard_by_round(d)
+    ended = _ended_at(d) is not None
     for e in experiments:
         ran = drivers.get(str(e["num"]), {})
         e["driver"] = ran.get("driver", "")
         e["auto_run"] = bool(ran.get("auto_run"))
         # Whether the Submit button can send it, and whether it already went.
-        e["submittable"] = submittable(d, int(e["num"]))
+        e["submittable"] = not ended and submittable(d, int(e["num"]))
         e["submitted"] = int(e["num"]) in sent or int(e["num"]) in lb
         e["lb"] = lb.get(int(e["num"]))  # what Kaggle scored it, if it was submitted
     # Archived rounds leave every view, the DAG and "best"; Runs lists them apart.
@@ -1025,6 +1034,8 @@ def _read_overnight(d: Path, slug: str, sibling_setups: list[str]) -> dict[str, 
             "direction": direction,
             "direction_source": meta.get("metric_direction_source") or "",
             "deadline": _norm_ts(meta.get("deadline")),
+            # Set once the deadline has passed: no more rounds or submissions.
+            "ended": _ended_at(d),
             "is_code_competition": bool(meta.get("is_code_competition")),
             "url": f"https://www.kaggle.com/competitions/{slug}",
         },

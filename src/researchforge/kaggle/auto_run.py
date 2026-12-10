@@ -859,6 +859,12 @@ def gates(artifacts_dir: Path, cfg: AutoRunConfig) -> list[str]:
     quota = control.gpu_quota_pause(artifacts_dir, target)
     if quota is not None:
         reasons.append(quota.describe())
+    sessions = control.gpu_session_wait(artifacts_dir, target)
+    if sessions:
+        reasons.append(sessions)
+    ended = control.competition_ended(artifacts_dir)
+    if ended is not None:
+        reasons.append(f"the competition ended {ended.astimezone():%d %b %Y}")
     return reasons
 
 

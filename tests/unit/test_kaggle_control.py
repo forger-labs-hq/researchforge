@@ -338,3 +338,99 @@ class TestGpuQuotaPause:
         assert code == 1 and "weekly GPU quota" in out
         with sqlite3.connect(overnight / "experiment_log.db") as c:
             assert c.execute("SELECT MAX(round_num) FROM experiments").fetchone() == (195,)
+
+
+# ── Kaggle's limit on GPU sessions at a time ───────────────────────────────
+
+# Kaggle's reply to Enveda's R174 push on 7 Dec 2026, as the round recorded it.
+SESSIONS_REFUSAL = (
+    "Push failed: Kaggle refused the push of justforgags/rf-enveda-casmi26-molec-ecddc549, so "
+    "no notebook was created: Maximum batch GPU session count of 2 reached."
+)
+
+
+class TestGpuSessionWait:
+    def test_a_session_count_refusal_waits_half_an_hour_and_names_our_running_rounds(
+        self, overnight: Path
+    ) -> None:
+        from datetime import UTC, datetime, timedelta
+
+        from researchforge.kaggle.submission import record_round_outputs
+
+        refused = datetime(2026, 12, 7, 0, 2, tzinfo=UTC)
+        _round(overnight, 174, SESSIONS_REFUSAL, refused.isoformat())
+        record_round_outputs(overnight, 172, {"kernel_ref": "me/r172", "pending": True})
+
+        why = control.gpu_session_wait(overnight, "kaggle_gpu", now=refused + timedelta(minutes=5))
+        assert "R174 was refused" in why and "R172 still on Kaggle" in why
+        assert control.gpu_session_wait(overnight, "cpu", now=refused) == ""
+        later = refused + timedelta(minutes=control.GPU_SESSION_WAIT_MINUTES + 1)
+        assert control.gpu_session_wait(overnight, "kaggle_gpu", now=later) == ""
+
+    def test_the_weekly_quota_is_not_mistaken_for_it(self, overnight: Path) -> None:
+        _round(overnight, 195, QUOTA_REFUSAL, "2099-12-02T17:24:52+00:00")
+        assert control.gpu_session_wait(overnight, "kaggle_gpu") == ""
+
+    def test_execute_round_refuses_while_waiting(self, overnight: Path) -> None:
+        import sqlite3
+
+        _round(overnight, 174, SESSIONS_REFUSAL, "2099-12-07T00:02:00+00:00")
+        (overnight / "proposal.json").write_text(json.dumps({"title": "x", "code_changes": ""}))
+        code, out = _run("execute-round", SLUG)
+        assert code == 1 and "GPU sessions are all in use" in out
+        with sqlite3.connect(overnight / "experiment_log.db") as c:
+            assert c.execute("SELECT MAX(round_num) FROM experiments").fetchone() == (174,)
+
+
+# ── Competitions past their deadline ───────────────────────────────────────
+
+
+def _deadline(overnight: Path, when: str) -> None:
+    (overnight / "competition_metadata.json").write_text(json.dumps({"deadline": when}))
+
+
+class TestEndedCompetition:
+    def test_the_stored_deadline_decides(self, overnight: Path) -> None:
+        from datetime import UTC, datetime
+
+        _deadline(overnight, "2026-12-02 23:59:00")  # Gemma 4's, as Kaggle stored it
+        assert (
+            control.competition_ended(overnight, now=datetime(2026, 12, 2, 23, 0, tzinfo=UTC))
+            is None
+        )
+        ended = control.competition_ended(overnight, now=datetime(2026, 12, 3, tzinfo=UTC))
+        assert ended is not None and ended.day == 2
+        (overnight / "competition_metadata.json").write_text("{}")
+        assert control.competition_ended(overnight) is None  # unknown counts as open
+
+    def test_its_kaggle_sensors_stop_but_a_last_score_is_still_awaited(
+        self, overnight: Path
+    ) -> None:
+        from datetime import UTC, datetime, timedelta
+
+        _deadline(overnight, (datetime.now(UTC) - timedelta(days=1)).isoformat())
+        for sensor in control.ENDED_STOPS:
+            assert "the competition ended" in control.stopped_by_end(overnight, sensor)
+        assert control.stopped_by_end(overnight, "morning_briefing_sensor") == ""
+        (overnight / "submissions.json").write_text(
+            json.dumps(
+                {"submissions": [{"description": "RF R9: x", "status": "PENDING", "date": "x"}]}
+            )
+        )
+        assert control.stopped_by_end(overnight, "submission_status_sensor") == ""  # scoring
+        assert control.stopped_by_end(overnight, "auto_run_sensor")
+
+    def test_open_submission_questions_are_withdrawn_and_rounds_refused(
+        self, overnight: Path
+    ) -> None:
+        q = control.request_interaction(
+            overnight, "Submit R7 to Kaggle?", kind="submission_approval", answer_key="round:7"
+        )
+        assert control.withdraw_offers_after_end(overnight) == []  # still open
+        _deadline(overnight, "2026-12-02 23:59:00")
+        assert control.withdraw_offers_after_end(overnight) == [q.id]
+        assert control.open_interactions(overnight) == []
+
+        (overnight / "proposal.json").write_text(json.dumps({"title": "x", "code_changes": ""}))
+        code, out = _run("execute-round", SLUG)
+        assert code == 1 and "The competition ended" in out

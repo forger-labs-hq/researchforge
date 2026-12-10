@@ -829,3 +829,30 @@ class TestTiedBestLeaderboardScore:
         assert best is not None and best["value"] == 0.46
         assert [t["round"] for t in best["tied"]] == [90]
         assert best["credit"] == ""  # R90 credits no public notebook
+
+
+class TestEndedCompetitionOnTheDashboard:
+    """The user, 4-5 Dec 2026: ended competitions still showed submissions and Submit."""
+
+    def test_an_ended_competition_shows_ended_and_offers_no_submit(self, tmp_path: Path) -> None:
+        from researchforge.kaggle.submission import record_round_outputs
+
+        d = _overnight(tmp_path, "gemma")
+        (d / "competition_metadata.json").write_text(
+            json.dumps({"deadline": "2026-12-02 23:59:00"})  # Gemma 4's, as Kaggle stored it
+        )
+        _db(d, [(1, None, "", "idea 1", 0.6, 1, "2026-12-01T10:00:00", "2026-12-01T11:00:00")])
+        f = d / "sub.csv"
+        f.write_text("id,y\n")
+        record_round_outputs(d, 1, {"submission_file": str(f)})
+
+        p = _project(dashboard_state.build_state(tmp_path), d)
+
+        assert p["overnight"]["competition"]["ended"].startswith("2026-12-02T23:59")
+        (r1,) = [e for e in p["experiments"] if e["num"] == 1]
+        assert r1["submittable"] is False  # its history stays, its Submit goes
+
+        (d / "competition_metadata.json").write_text(json.dumps({"deadline": "2099-01-01"}))
+        p = _project(dashboard_state.build_state(tmp_path), d)
+        assert p["overnight"]["competition"]["ended"] is None
+        assert [e["submittable"] for e in p["experiments"] if e["num"] == 1] == [True]
