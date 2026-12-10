@@ -40,6 +40,8 @@ _NUMBER = r"(-?[0-9]+(?:\.[0-9]+)?(?:[eE][-+]?[0-9]+)?)"
 # round is kept unscored with its file, so it can still be offered for submission
 # (kaggle.submission.offer_missed). Older rounds carry the earlier wordings.
 UNSCORED_REASON = "Ran to the end and wrote a submission file, but printed no score (unscored)"
+# A finished notebook whose output Kaggle wouldn't hand over yet: collected again later.
+OUTPUT_RETRY_NOTE = "collected again on the next monitor cycle"
 # A notebook round whose collected output had neither a score nor a submission file.
 NO_SUBMISSION_REASON = "Kernel completed but no metric found in output files"
 UNSCORED_PATTERN = re.compile(
@@ -626,6 +628,26 @@ class BenchmarkRunner:
         output_dir = self.setup.artifacts_dir / "kernel_outputs" / kernel_ref.split("/")[-1]
         # Only the log and the submission file: a notebook can leave hundreds of files.
         output_files = fetch_kernel_output(kernel_ref, output_dir, file_pattern=r"^submission\.")
+        if not output_files:
+            # A finished run always leaves its log, so nothing at all means the download
+            # failed (Kaggle answers 429 when it rate-limits), not that the run wrote
+            # nothing. Enveda R172 was closed as "no metric found" this way while its
+            # submission.csv sat on Kaggle. Keep it pending: the monitor collects it again.
+            return BenchmarkResult(
+                passed=False,
+                metric_value=baseline_score,
+                metric_improved=False,
+                duration_seconds=duration,
+                error_message=(
+                    f"finished on Kaggle as {kernel_ref}, but its output couldn't be "
+                    f"downloaded; {OUTPUT_RETRY_NOTE}"
+                ),
+                outputs={
+                    "kernel_ref": kernel_ref,
+                    "kernel_version": kernel_version,
+                    "pending": True,
+                },
+            )
         # The score is what the run printed: its log, never a data file it wrote.
         metric, declared, check = None, "", None
         for output_file in (p for p in output_files if p.suffix == ".log"):

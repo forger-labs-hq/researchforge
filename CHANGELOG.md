@@ -6,6 +6,16 @@
   It used to re-run the full pre-ship benchmark first and then stop with a long traceback,
   right after the demo suggests running it. Now it checks first and prints the two `git config`
   commands to run.
+- **A Kaggle notebook round whose output download failed is no longer lost.** When a notebook
+  ran to the end but downloading its output hit Kaggle's rate limit (HTTP 429), the round was
+  closed as "no metric found in output files" and never looked at again, and its submission
+  couldn't be offered. On Enveda, R172's valid `submission.csv` sat on Kaggle that way. Now:
+  - a finished run whose output doesn't come back at all stays pending, and the monitor
+    collects it again each cycle, for up to 48 hours, before closing it as Kaggle's failure;
+  - before refusing to offer a notebook round for submission, ResearchForge looks in its Kaggle
+    output for the submission file. If Kaggle can't be read just then, it says so instead of
+    concluding there's nothing to submit.
+
 ## 0.4.14 — Auto-run builds on its best result, ideas beyond the papers, a GPU-quota pause (2026-12-09)
 
 - **Repository auto-run builds on its best result.** In a 12-hour benchmark run (Spooky author

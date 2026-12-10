@@ -738,13 +738,20 @@ def ask_submission(
     A round already offered and still open is not asked again: the engine and the
     agent driving a launch both offer improved rounds, seconds apart.
     """
-    from researchforge.kaggle.submission import submittable
+    from researchforge.kaggle.submission import submittable_or_recovered
 
-    if require_output and not submittable(artifacts_dir, round_num):
-        raise ValueError(
-            f"R{round_num} left nothing Kaggle takes (it wrote no submission file), "
-            "so it cannot be submitted; nothing was asked"
-        )
+    if require_output:
+        can = submittable_or_recovered(artifacts_dir, round_num)
+        if can is None:
+            raise ValueError(
+                f"Kaggle couldn't be read for R{round_num}'s output just now, so whether it "
+                "wrote a submission file is unknown; nothing was asked. Try again later."
+            )
+        if not can:
+            raise ValueError(
+                f"R{round_num} left nothing Kaggle takes (it wrote no submission file), "
+                "so it cannot be submitted; nothing was asked"
+            )
     key = f"round:{round_num}"
     for open_item in open_interactions(artifacts_dir):
         if open_item.kind == "submission_approval" and open_item.answer_key == key:
@@ -794,14 +801,14 @@ def offer_submission(
     Nothing is submitted until the person answers "yes" (kaggle.submission does it then).
     """
     from researchforge.kaggle.fixes import unproven
-    from researchforge.kaggle.submission import submittable
+    from researchforge.kaggle.submission import submittable_or_recovered
 
     policy = LoopControl.load(artifacts_dir).submission_policy
     if policy == "conservative":
         return None
     if unproven(artifacts_dir, round_num):
         return None  # a fix round that has not shown the error is gone would fail again
-    if policy == "balanced" and not submittable(artifacts_dir, round_num):
+    if policy == "balanced" and not submittable_or_recovered(artifacts_dir, round_num):
         return None
     scored = isinstance(metric, (int, float))
     shown = f"{metric:.4f}" if scored else "unscored"

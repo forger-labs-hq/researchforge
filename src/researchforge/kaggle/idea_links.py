@@ -29,11 +29,13 @@ INFRASTRUCTURE, PENDING = "infrastructure", "pending"
 # Kaggle's and the round runner's own words for "the idea never got to run".
 _KAGGLE_INFRASTRUCTURE = re.compile(
     r"Push failed|Kernel push error|refused the push|weekly GPU quota|"
-    r"no longer has the notebook|\(404\)|Too Many Requests|\b429\b|"
+    r"no longer has the notebook|\(404\)|Too Many Requests|\b429\b|output couldn't be downloaded|"
     r"Colab (?:refused|exit None|is not ready)|could not (?:start|reach) (?:the )?(?:VM|runtime)",
     re.IGNORECASE,
 )
-_STILL_RUNNING = re.compile(r"still running on Kaggle", re.IGNORECASE)
+_STILL_RUNNING = re.compile(
+    r"still running on Kaggle|output couldn't be downloaded; collected again", re.IGNORECASE
+)
 
 
 def idea_id(idea: str) -> str:

@@ -64,6 +64,24 @@ def submittable(artifacts_dir: Path, round_num: int) -> bool:
     return bool(file) and (bool(out.get("kernel_ref")) or Path(file).is_file())
 
 
+def submittable_or_recovered(artifacts_dir: Path, round_num: int) -> bool | None:
+    """Whether a round can be offered, recovering a notebook's lost submission file first.
+
+    A notebook round whose output download failed has no recorded file, so
+    :func:`submittable` says no, though the file is on Kaggle. Enveda R172 could
+    never be offered that way. True: submittable (now, or after recovering the
+    file). False: the run's output has no submission file. None: Kaggle couldn't be
+    read; try again later rather than conclude anything.
+    """
+    if submittable(artifacts_dir, round_num):
+        return True
+    out = round_outputs(artifacts_dir, round_num)
+    if not out.get("kernel_ref") or out.get("pending"):
+        return False
+    found = recover_notebook_file(artifacts_dir, round_num)
+    return None if found is None else bool(found) and submittable(artifacts_dir, round_num)
+
+
 def recover_notebook_file(artifacts_dir: Path, round_num: int) -> bool | None:
     """Look in a notebook round's Kaggle output for a submission file it never kept.
 
