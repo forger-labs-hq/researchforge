@@ -1,7 +1,9 @@
 """Global registry, walk-up discovery, and the hub dashboard."""
 
 import json
+import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from typer.testing import CliRunner
@@ -48,6 +50,17 @@ class TestRegistry:
         assert touch_project(tmp_path / "nothing-here") is None
         assert load_registry() == []
 
+    def test_touch_ignores_project_in_configured_tempdir(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        temp_root = tmp_path / "custom-temp"
+        root = temp_root / "demo"
+        (root / ".researchforge").mkdir(parents=True)
+        monkeypatch.setattr(tempfile, "gettempdir", lambda: str(temp_root))
+
+        assert touch_project(root) is None
+        assert not registry_path().exists()
+
 
 class TestWalkUpDiscovery:
     def test_command_in_subfolder_finds_project(
@@ -80,15 +93,25 @@ class TestWalkUpDiscovery:
         assert (sub / ".researchforge").is_dir()  # cwd honored, no walk-up
 
     def test_init_registers_project(
-        self, cli_runner: CliRunner, isolated_project_dir: Path
+        self, cli_runner: CliRunner, isolated_project_dir: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        from researchforge.config import registry
+
+        monkeypatch.setattr(registry, "_is_temporary_project", lambda _root: False)
         assert cli_runner.invoke(cli_app, ["init"]).exit_code == 0
         entries = load_registry()
         assert [entry.path for entry in entries] == [str(isolated_project_dir.resolve())]
 
     def test_commands_touch_registry(
-        self, cli_runner: CliRunner, funnel_project: Path, isolated_project_dir: Path
+        self,
+        cli_runner: CliRunner,
+        funnel_project: Path,
+        isolated_project_dir: Path,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
+        from researchforge.config import registry
+
+        monkeypatch.setattr(registry, "_is_temporary_project", lambda _root: False)
         assert cli_runner.invoke(cli_app, ["status"]).exit_code == 0
         assert [entry.path for entry in load_registry()] == [str(isolated_project_dir.resolve())]
 
@@ -208,6 +231,31 @@ class TestHubApp:
 
 
 class TestHubCli:
+    def test_starting_hub_from_temp_project_registers_it_explicitly(
+        self,
+        cli_runner: CliRunner,
+        isolated_project_dir: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        from researchforge.server import cli
+
+        assert cli_runner.invoke(cli_app, ["init"]).exit_code == 0
+        monkeypatch.setattr(cli, "read_hub", lambda: None)
+        monkeypatch.setattr(cli, "pick_port", lambda _host, port: port)
+        monkeypatch.setattr(
+            cli,
+            "spawn_background_hub",
+            lambda *_: SimpleNamespace(pid=42, url="http://127.0.0.1:9000/"),
+        )
+
+        status = cli_runner.invoke(cli_app, ["hub", "--status"])
+        assert status.exit_code == 0, status.output
+        assert not registry_path().exists()
+
+        result = cli_runner.invoke(cli_app, ["hub", "--background"])
+        assert result.exit_code == 0, result.output
+        assert [entry.path for entry in load_registry()] == [str(isolated_project_dir.resolve())]
+
     def test_status_and_stop_without_hub(
         self, cli_runner: CliRunner, isolated_project_dir: Path
     ) -> None:

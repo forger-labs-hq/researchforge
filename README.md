@@ -54,6 +54,8 @@ Baseline (frozen)  f1 0.75 · p95 latency 72 ms
               screening primary metric 0.5714 is 23.8% worse than the screening baseline 0.75 (> 10.0% margin)
 ```
 
+Demos in a system temporary directory are not added to the hub automatically. To list one, run `researchforge hub` from inside its project directory.
+
 A better F1 that breaks the latency budget is thrown out, and a change that makes things worse never gets near your code. Then, in `researchforge-demo`: `researchforge dashboard --open` to see every run, `researchforge validate run-001` to confirm the winner, and `researchforge ship branch` for the winning change as a clean git branch. Needs Python 3.12+ and git.
 
 ### 1. Install (one minute)
