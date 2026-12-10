@@ -24,8 +24,11 @@ Output schema (facts.json):
 from __future__ import annotations
 
 import json
+import re
 import shutil
+import sqlite3
 import subprocess
+from contextlib import closing
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -54,7 +57,7 @@ class LocalOption(ComputeOption):
 class KaggleGpuOption(ComputeOption):
     credentials_exist: bool = False
     username: str = ""
-    quota_hours_remaining: float = 0.0
+    quota_hours_remaining: float | None = None
 
 
 @dataclass
@@ -149,7 +152,7 @@ def gather_facts(slug: str, artifacts_dir: Path, force_refresh: bool = False) ->
     facts.local = _check_local(facts.data_size_gb)
 
     # --- Kaggle GPU ---
-    facts.kaggle_gpu = _check_kaggle_gpu()
+    facts.kaggle_gpu = _check_kaggle_gpu(artifacts_dir)
 
     # --- Colab (always viable, manual step) ---
     facts.colab = _check_colab()
@@ -375,7 +378,30 @@ def _check_remote(artifacts_dir: Path) -> tuple[ComputeOption, ComputeOption]:
 # ---------------------------------------------------------------------------
 
 
-def _check_kaggle_gpu() -> KaggleGpuOption:
+_GPU_QUOTA_LIMIT = re.compile(
+    r"Maximum weekly GPU quota of ([0-9]+(?:\.[0-9]+)?) hours reached", re.IGNORECASE
+)
+
+
+def _last_recorded_gpu_limit(artifacts_dir: Path) -> float | None:
+    """Read the most recent explicit weekly cap from this project's refusal history."""
+    db = artifacts_dir / "experiment_log.db"
+    if not db.is_file():
+        return None
+    try:
+        with closing(sqlite3.connect(f"{db.resolve().as_uri()}?mode=ro", uri=True)) as conn:
+            for (reason,) in conn.execute(
+                "SELECT rejected_reason FROM experiments "
+                "WHERE rejected_reason LIKE '%weekly GPU quota%' ORDER BY round_num DESC"
+            ):
+                if match := _GPU_QUOTA_LIMIT.search(reason):
+                    return float(match[1])
+    except sqlite3.Error:
+        pass
+    return None
+
+
+def _check_kaggle_gpu(artifacts_dir: Path) -> KaggleGpuOption:
     creds_path = Path.home() / ".kaggle" / "kaggle.json"
     if not creds_path.exists():
         return KaggleGpuOption(
@@ -391,9 +417,7 @@ def _check_kaggle_gpu() -> KaggleGpuOption:
     except Exception:
         username = ""
 
-    # Quota: Kaggle doesn't expose remaining quota directly via CLI.
-    # Approximate by checking if the account can list kernels.
-    quota_hours = 30.0  # default assumption for free tier
+    # Listing kernels checks the credentials, not the amount of GPU time left.
     try:
         result = subprocess.run(
             ["kaggle", "kernels", "list", "--mine", "--csv"],
@@ -406,15 +430,15 @@ def _check_kaggle_gpu() -> KaggleGpuOption:
     except Exception:
         viable = False
 
+    limit = _last_recorded_gpu_limit(artifacts_dir)
+    reason = "Kaggle's free GPU quota varies by account. Check kaggle.com/me/account."
+    if limit is not None:
+        reason += f" The last recorded quota refusal listed a weekly limit of {limit:g} hours."
     return KaggleGpuOption(
         viable=viable,
         credentials_exist=True,
         username=username,
-        quota_hours_remaining=quota_hours,
-        reason=(
-            f"Kaggle free GPU available (~{quota_hours:.0f}h/week quota). "
-            "Data stays on Kaggle's servers."
-        ),
+        reason=reason,
     )
 
 
