@@ -612,7 +612,7 @@ function dirState(d) {
   return `<span class="badge b-amber">waiting for the next round${more}</span>`;
 }
 function vSteer() {
-  const ps = projects().filter(p => p.overnight && p.overnight.has_setup && match(p.name, p.overnight.steering));
+  const ps = projects().filter(p => p.overnight && p.overnight.has_setup && !ended(p) && match(p.name, p.overnight.steering));
   if (!ps.length) return `<div class="empty">No set-up competition here. Start one under <a href="${hashOf({ view: "new" })}">New competition</a>.</div>`;
   return `<div class="sub mb">Up next is the order the loop works in: <b>#1 is what the next round does</b>. Your directions always come first, then ideas you pinned, then the engine's own ranking. Move anything with ↑/↓ or drag — moving one of the engine's ideas up pins it. The round must follow #1 or say why it can't, and that reason shows here. Open questions never stop the loop.</div>` + ps.map(steerCard).join("");
 }
@@ -1016,13 +1016,16 @@ function vHome() {
   h += discoveryPanel();
   return h;
 }
+// A competition past its deadline: no more rounds or submissions, its history read-only.
+function ended(p) { return !!(p.overnight && p.overnight.competition && p.overnight.competition.ended); }
+function endedBadge(p) { return ended(p) ? `<span class="badge" title="Kaggle's deadline passed on ${esc(new Date(p.overnight.competition.ended).toLocaleDateString())}; rounds and submissions stopped, history kept">Ended</span>` : ""; }
 function projectCard(p) {
   const exps = p.experiments, imp = exps.filter(e => e.status === "improved").length;
   const untested = p.hypotheses.filter(h => !h.tested && h.status !== "rejected").length;
   const s = p.scheduler;
   const sched = s ? `${badge(s.state)}${s.installed && !s.targets_this_dir ? ' <span class="dim">(other dir)</span>' : ""}` : '<span class="dim">no scheduler (repo project)</span>';
   const dl = p.overnight && p.overnight.competition.deadline;
-  return `<div class="card"><div class="hd">${badge(p.state)}<a class="title trunc" href="${hashOf({ view: S.route.view, p: p.id })}">${esc(p.name)}</a><span class="right">${kindBadges(p)}</span></div>
+  return `<div class="card"><div class="hd">${badge(p.state)}<a class="title trunc" href="${hashOf({ view: S.route.view, p: p.id })}">${esc(p.name)}</a><span class="right">${endedBadge(p)}${kindBadges(p)}</span></div>
     <div class="bd"><div class="sub mono trunc" title="${esc(p.location)}">${shortPath(p.location)}</div>
     <div class="grid g4 mt" style="grid-template-columns:repeat(4,1fr);gap:6px;text-align:center">
       <a href="${hashOf({ view: "runs", p: p.id })}"><div class="v" style="font-size:18px;font-weight:700">${exps.length}</div><div class="dim">runs</div></a>
@@ -1237,6 +1240,7 @@ function lbCell(e) {
 function subFail(err) { return /exceeded the allowed runtime|timed? ?out/i.test(err || "") ? "timed out" : "failed"; }
 function submitBtn(p, e) {
   if (e.source !== "overnight" || e.status === "running") return "";
+  if (ended(p)) return e.submitted ? `<span class="badge" title="Sent to Kaggle; Submissions shows its score">submitted ✓</span>` : "";
   if (e.submitted) return `<span class="badge" title="Sent to Kaggle; Submissions shows its score">submitted ✓</span>`;
   if (!e.submittable) return "";
   return `<button data-act="round" data-op="submit" data-id="${p.id}" data-round="${e.num}" title="Send R${e.num} to Kaggle now. It uses one of today's submissions.">Submit</button>`;

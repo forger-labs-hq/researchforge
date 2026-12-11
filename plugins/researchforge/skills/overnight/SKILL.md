@@ -443,6 +443,12 @@ How these affect your loop:
 - **`kaggle_gpu_quota_paused` is set** → Kaggle refused the last round because the account's
   weekly GPU quota is used up, and `execute-round` refuses GPU rounds until the time it names.
   Stop without preparing more rounds and tell the user once; do not switch compute for them.
+- **`kaggle_gpu_session_wait` is set** → the account's GPU notebooks are all running (Kaggle
+  allows a few at a time), and `execute-round` refuses GPU rounds until the time it names. Stop
+  for now. Don't ask the user whether sessions are stuck: the monitor checks and collects this
+  project's own notebooks as they finish.
+- **`competition_ended` is set** → the deadline has passed. Kaggle takes no more rounds or
+  submissions, and `execute-round` refuses. Stop, and don't offer submissions.
 - **A submission question appears** (`kind: submission_approval`) after an improved round when
   the submission policy says so (the default, `balanced`, asks whenever the round left something
   Kaggle takes — its Kaggle notebook or a submission file — wherever it ran; the monitor also

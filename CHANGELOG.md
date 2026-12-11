@@ -16,6 +16,24 @@
     output for the submission file. If Kaggle can't be read just then, it says so instead of
     concluding there's nothing to submit.
 
+- **Ended Kaggle competitions stop working on Kaggle and show as Ended.** Each project stores
+  Kaggle's deadline, but nothing read it, so after a competition closed (Gemma 4 on 2 Dec) its
+  monitor kept checking submissions every 15 minutes, watching public notebooks and launching
+  auto-run, and the dashboard still offered Submit. Now, once the deadline has passed:
+  - the notebook watcher and auto-run stop;
+  - submission checks continue only while a last submission is still being scored, for up to 3
+    days;
+  - open submission questions are withdrawn with the reason;
+  - `execute-round` refuses;
+  - the dashboard marks the competition Ended, keeps its history read-only, and offers no
+    Submit or Steer.
+- **Kaggle auto-run waits for a free GPU session instead of pushing into a full slot.** Kaggle
+  lets an account run only a few GPU notebooks at once and refuses the rest with "Maximum batch
+  GPU session count of 2 reached" (Enveda: three refusals in 81 minutes on 7 Dec). After that
+  refusal, auto-run and `execute-round` wait 30 minutes. Meanwhile they name this project's own
+  notebooks still running, which the monitor collects as they finish, so nobody is asked
+  whether sessions are stuck.
+
 ## 0.4.14 — Auto-run builds on its best result, ideas beyond the papers, a GPU-quota pause (2026-12-09)
 
 - **Repository auto-run builds on its best result.** In a 12-hour benchmark run (Spooky author

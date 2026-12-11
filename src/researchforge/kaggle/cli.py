@@ -236,6 +236,7 @@ def monitor_cmd(
     import os as _os
     from datetime import timedelta as _td
 
+    from researchforge.kaggle import control as _control_mod
     from researchforge.kaggle import sensors as _sensors
     from researchforge.kaggle.orchestrator import OvernightOrchestrator
 
@@ -294,10 +295,15 @@ def monitor_cmd(
         results: dict[str, Any] = {"slug": slug, "cycle_at": datetime.now().isoformat()}
         # Re-read every cycle so dashboard / CLI toggles apply without a restart.
         cfg = _sensors.load_config(artifacts_dir, slug)
+        _control_mod.withdraw_offers_after_end(artifacts_dir)
 
         def _sensor(name: str, fn: Any) -> None:
             if not _sensors.is_enabled(cfg, name):
                 _sensors.record(state, name, "disabled")
+                return
+            ended = _control_mod.stopped_by_end(artifacts_dir, name)
+            if ended:
+                _sensors.record(state, name, "skipped", ended)
                 return
             try:
                 status, detail = fn()
@@ -470,6 +476,8 @@ def monitor_cmd(
         name = "submission_status_sensor"
         if not _sensors.is_enabled(_sensors.load_config(artifacts_dir, slug), name):
             return
+        if _control_mod.stopped_by_end(artifacts_dir, name):
+            return  # the cycle records why
         try:
             status, detail = _submission_check(slug, artifacts_dir)
             _sensors.record(state, name, status, detail)
@@ -485,6 +493,8 @@ def monitor_cmd(
         name = "auto_run_sensor"
         if not _sensors.is_enabled(_sensors.load_config(artifacts_dir, slug), name):
             return
+        if _control_mod.stopped_by_end(artifacts_dir, name):
+            return  # the cycle records why
         if not AutoRunConfig.load(artifacts_dir).back_to_back or current_launch(artifacts_dir):
             return
         try:
@@ -499,6 +509,8 @@ def monitor_cmd(
         name = "kernel_watcher_sensor"
         if not _sensors.is_enabled(_sensors.load_config(artifacts_dir, slug), name):
             return
+        if _control_mod.stopped_by_end(artifacts_dir, name):
+            return  # the cycle records why
         try:
             status, detail = _kernels({})
             _sensors.record(state, name, status, detail)
@@ -2646,6 +2658,15 @@ def prepare_round(
         "kaggle_gpu_quota_paused": _quota_note(
             artifacts_dir, setup.selected_gpu.value if setup.selected_gpu else "cpu"
         ),
+        # Set while the account's GPU sessions are all in use: wait, don't ask the person.
+        "kaggle_gpu_session_wait": _control.gpu_session_wait(
+            artifacts_dir, setup.selected_gpu.value if setup.selected_gpu else "cpu"
+        ),
+        "competition_ended": (
+            f"{_ended:%Y-%m-%d %H:%M} UTC"
+            if (_ended := _control.competition_ended(artifacts_dir))
+            else ""
+        ),
         # Hypothesis pool, ranked by kaggle/hypothesis_pool.py
         "hypothesis_pool": tagged_pool,
         "hypothesis_pool_untested_total": len(untested),
@@ -3353,6 +3374,24 @@ def execute_round(
             f"({_control.kaggle_gpu_runs_today(artifacts_dir)} runs). Switch compute with "
             f"'researchforge kaggle compute {orchestrator.slug} <target>' or raise the cap with "
             f"'researchforge kaggle settings {orchestrator.slug} --kaggle-gpu-daily-cap N'.",
+            fg=typer.colors.RED,
+            err=True,
+        )
+        raise typer.Exit(1)
+    _ended = _control.competition_ended(artifacts_dir)
+    if _ended is not None:
+        typer.secho(
+            f"⛔ The competition ended {_ended.astimezone():%d %b %Y %H:%M}; Kaggle takes no "
+            "more rounds or submissions for it, so no round was started.",
+            fg=typer.colors.RED,
+            err=True,
+        )
+        raise typer.Exit(1)
+    _wait = _control.gpu_session_wait(artifacts_dir, _target)
+    if _wait:
+        typer.secho(
+            f"⛔ {_wait}. A push now would be refused the same way, so no round was started "
+            "and none was counted.",
             fg=typer.colors.RED,
             err=True,
         )

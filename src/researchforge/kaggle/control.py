@@ -561,6 +561,134 @@ def gpu_quota_pause(
     return GpuQuotaPause(round_num=int(row[0]), refused_at=refused_at, until=until)
 
 
+# Kaggle's reply when the account already has as many GPU notebooks running as it may,
+# e.g. "Maximum batch GPU session count of 2 reached." (Enveda R174-R176, 7 Dec 2026).
+_GPU_SESSIONS_RE = re.compile(r"batch GPU session count", re.IGNORECASE)
+GPU_SESSION_WAIT_MINUTES = 30
+
+
+def gpu_session_wait(artifacts_dir: Path, target: str, now: datetime | None = None) -> str:
+    """Why a GPU round should wait for a free session, or "" when it needn't.
+
+    The account may run only so many GPU notebooks at once. After a refusal for that,
+    a new push within minutes is refused again (Enveda: three in 81 minutes), so the
+    loop waits GPU_SESSION_WAIT_MINUTES. It names this project's own notebooks still
+    running on Kaggle, which the monitor collects as they finish; a question to the
+    person about "stuck sessions" is never needed (q-4be911 asked about two that had
+    already finished).
+    """
+    import sqlite3
+    from datetime import UTC, timedelta
+
+    if target not in _KAGGLE_TARGETS:
+        return ""
+    db = artifacts_dir / "experiment_log.db"
+    if not db.is_file():
+        return ""
+    try:
+        with contextlib.closing(sqlite3.connect(f"file:{db}?mode=ro", uri=True)) as conn:
+            row = conn.execute(
+                "SELECT round_num, completed_at, rejected_reason FROM experiments "
+                "ORDER BY round_num DESC LIMIT 1"
+            ).fetchone()
+    except sqlite3.Error:
+        return ""
+    if row is None or not row[1] or not _GPU_SESSIONS_RE.search(str(row[2] or "")):
+        return ""
+    try:
+        refused_at = datetime.fromisoformat(str(row[1])).astimezone(UTC)  # naive = local
+    except ValueError:
+        return ""
+    until = refused_at + timedelta(minutes=GPU_SESSION_WAIT_MINUTES)
+    if until <= (now or datetime.now(UTC)):
+        return ""
+    from researchforge.kaggle.late_rounds import pending_rounds
+
+    running = sorted(pending_rounds(artifacts_dir))
+    ours = (
+        f"this project's {', '.join(f'R{n}' for n in running)} still on Kaggle (collected as "
+        "they finish)"
+        if running
+        else "the sessions belong to other projects on the account"
+    )
+    return (
+        f"Kaggle's GPU sessions are all in use (R{row[0]} was refused); {ours}. "
+        f"Next try about {until.astimezone():%H:%M}"
+    )
+
+
+def competition_ended(artifacts_dir: Path, now: datetime | None = None) -> datetime | None:
+    """The competition's deadline once it has passed, else None.
+
+    Setup stores Kaggle's deadline (UTC) in competition_metadata.json. Nothing read
+    it, so ended competitions kept polling Kaggle and offering Submit (Gemma 4
+    closed 2 Dec 2026). An unknown deadline counts as open.
+    """
+    from datetime import UTC
+
+    meta = read_json(artifacts_dir / "competition_metadata.json", {}) or {}
+    raw = str(meta.get("deadline") or "").strip() if isinstance(meta, dict) else ""
+    if not raw:
+        return None
+    try:
+        deadline = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if deadline.tzinfo is None:
+        deadline = deadline.replace(tzinfo=UTC)
+    return deadline if deadline <= (now or datetime.now(UTC)) else None
+
+
+def withdraw_offers_after_end(artifacts_dir: Path) -> list[str]:
+    """Close the open submission questions of a competition that has ended.
+
+    Kaggle takes no submissions after the deadline, so a "yes" could only fail.
+    Returns the ids closed.
+    """
+    ended = competition_ended(artifacts_dir)
+    if ended is None:
+        return []
+    closed = []
+    for item in open_interactions(artifacts_dir):
+        if item.kind == "submission_approval":
+            dismiss(
+                artifacts_dir,
+                item.id,
+                f"withdrawn: the competition ended {ended.astimezone():%d %b %Y}, so Kaggle "
+                "takes no more submissions",
+            )
+            closed.append(item.id)
+    return closed
+
+
+# Sensors that only make sense while a competition takes rounds and submissions.
+ENDED_STOPS = ("kernel_watcher_sensor", "submission_status_sensor", "auto_run_sensor")
+SCORING_GRACE_DAYS = 3
+
+
+def stopped_by_end(artifacts_dir: Path, sensor: str) -> str:
+    """Why a sensor is off because the competition ended, or "" when it should run.
+
+    Submission checks go on for a few days after the end while a submission is still
+    being scored, so its score isn't missed; nothing else needs Kaggle any more.
+    """
+    from datetime import UTC, timedelta
+
+    if sensor not in ENDED_STOPS:
+        return ""
+    ended = competition_ended(artifacts_dir)
+    if ended is None:
+        return ""
+    if sensor == "submission_status_sensor" and datetime.now(UTC) - ended < timedelta(
+        days=SCORING_GRACE_DAYS
+    ):
+        from researchforge.kaggle.submission import leaderboard_by_round
+
+        if any(v.get("status") == "pending" for v in leaderboard_by_round(artifacts_dir).values()):
+            return ""
+    return f"the competition ended {ended.astimezone():%d %b %Y}"
+
+
 # ---------------------------------------------------------------------------
 # Notifications and submission offers
 # ---------------------------------------------------------------------------
