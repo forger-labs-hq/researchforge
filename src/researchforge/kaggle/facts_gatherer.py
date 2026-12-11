@@ -431,7 +431,10 @@ def _check_kaggle_gpu(artifacts_dir: Path) -> KaggleGpuOption:
         viable = False
 
     limit = _last_recorded_gpu_limit(artifacts_dir)
-    reason = "Kaggle's free GPU quota varies by account. Check kaggle.com/me/account."
+    reason = (
+        "Kaggle's free GPU quota varies by account. Check kaggle.com/me/account. "
+        "Data stays on Kaggle's servers."
+    )
     if limit is not None:
         reason += f" The last recorded quota refusal listed a weekly limit of {limit:g} hours."
     return KaggleGpuOption(

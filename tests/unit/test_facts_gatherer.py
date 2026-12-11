@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from researchforge.kaggle import facts_gatherer
 from researchforge.kaggle.facts_gatherer import CompetitionFacts, _check_kaggle_gpu
 
 
@@ -50,3 +51,12 @@ def test_recorded_refusal_reports_limit_not_remaining_time(
     assert saved.kaggle_gpu.quota_hours_remaining is None
     assert "60 hours" in saved.kaggle_gpu.reason
     assert "last recorded" in saved.kaggle_gpu.reason
+
+
+def test_dashboard_omits_hours_worth_guessing() -> None:
+    """A null quota must not render as "? h of GPU quota left this week"."""
+    html = (
+        Path(facts_gatherer.__file__).with_name("dashboard_app.html").read_text(encoding="utf-8")
+    )
+    assert '${f.kaggle_gpu.quota_hours_remaining ?? "?"} h of GPU quota left' not in html
+    assert "GPU quota per account (see kaggle.com/me/account) · data stays on Kaggle" in html
