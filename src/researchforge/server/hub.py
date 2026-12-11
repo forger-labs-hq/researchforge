@@ -29,15 +29,11 @@ from researchforge.server.pages import (
     session_page,
 )
 
-_LOGO_SEARCH_PATHS = [
-    Path.home() / ".researchforge" / "logo.png",
-    Path.home() / ".researchforge" / "logo.jpeg",
-    Path.home() / ".researchforge" / "logo.jpg",
-]
-
 
 def _logo_path() -> Path | None:
-    return next((p for p in _LOGO_SEARCH_PATHS if p.is_file()), None)
+    from researchforge.static import logo_path
+
+    return logo_path()
 
 
 def _logo_html(size: int = 56, extra_style: str = "") -> str:

@@ -125,3 +125,39 @@ def test_a_repository_run_that_beats_the_baseline_asks_for_a_star_once(
 
     experiments_cli._emit_summary(win, json_output=False)
     assert star_prompt.REPO_URL not in capsys.readouterr().err  # once per machine
+
+
+def test_after_the_demo_the_next_step_is_to_validate_its_winner(
+    cli_runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """videos chat, 4 Dec 2026: the dashboard's "What to do next" said
+    `experiment run plan-001`, a step the demo had just done."""
+    from contextlib import closing
+
+    from researchforge.cli import _experiment_next_action
+    from researchforge.storage.db import open_project_db
+
+    target = tmp_path / "researchforge-demo"
+    assert cli_runner.invoke(app, ["demo", str(target)]).exit_code == 0
+    monkeypatch.chdir(target)
+    with closing(open_project_db()) as conn:
+        step = _experiment_next_action(conn)
+    assert step.startswith("researchforge validate run-001")
+
+
+def test_the_demo_leaves_the_users_claude_skills_alone(
+    cli_runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """linkedin chat, 9 Dec 2026: a demo run in a throwaway venv upgraded ~/.claude/skills.
+    The demo promises nothing outside its own folder."""
+    from researchforge import cli as rf_cli
+
+    monkeypatch.delenv("RESEARCHFORGE_NO_SKILL_REFRESH", raising=False)
+    touched: list[str] = []
+    monkeypatch.setattr(rf_cli, "_refresh_skills", lambda: touched.append("refresh"))
+    monkeypatch.setattr(rf_cli, "_offer_skills_once", lambda: touched.append("offer"))
+
+    assert cli_runner.invoke(app, ["demo", str(tmp_path / "d")]).exit_code == 0
+    assert touched == []
+    cli_runner.invoke(app, ["status"])  # any other command still keeps them current
+    assert "refresh" in touched

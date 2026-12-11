@@ -11,7 +11,6 @@ from __future__ import annotations
 import sqlite3
 from datetime import UTC, datetime
 from html import escape
-from pathlib import Path
 
 from researchforge import __version__
 from researchforge.config.settings import load_settings
@@ -177,20 +176,16 @@ def _logo_html_inline(size: int = 56) -> str:
     """
     import base64
 
-    search_paths = [
-        Path.home() / ".researchforge" / "logo.png",
-        Path.home() / ".researchforge" / "logo.jpeg",
-        Path.home() / ".researchforge" / "logo.jpg",
-    ]
-    for p in search_paths:
-        if p.is_file():
-            mime = "image/png" if p.suffix == ".png" else "image/jpeg"
-            b64 = base64.b64encode(p.read_bytes()).decode()
-            return (
-                f"<img src='data:{mime};base64,{b64}' alt='ResearchForge' "
-                f"style='width:{size}px;height:{size}px;object-fit:contain;"
-                f"border-radius:8px;background:transparent'>"
-            )
+    from researchforge.static import logo_path
+
+    p = logo_path()
+    if p is not None:
+        b64 = base64.b64encode(p.read_bytes()).decode()
+        return (
+            f"<img src='data:image/png;base64,{b64}' alt='ResearchForge' "
+            f"style='width:{size}px;height:{size}px;object-fit:contain;"
+            f"border-radius:8px;background:transparent'>"
+        )
     return "<pre class='rf-fox'>/\\   /\\\n( o   o )\n \\_____/</pre>"
 
 
