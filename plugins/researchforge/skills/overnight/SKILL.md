@@ -83,7 +83,10 @@ and keys** (Phase 2) and run it again.
 Read the JSON output carefully. Key fields:
 - `is_code_competition` → affects execution mode
 - `data_size_gb` vs `local.free_disk_gb` → determines if Kaggle GPU is needed
-- `kaggle_gpu.viable` + `quota_hours_remaining` → Kaggle GPU availability
+- `kaggle_gpu.viable` → Kaggle GPU availability. `quota_hours_remaining` is usually `null`:
+  Kaggle does not expose it, and it is only set when a recorded refusal named a weekly limit.
+  When it is `null`, say the remaining quota is unknown and point at `kaggle_gpu.reason`
+  (kaggle.com/me/account) — never quote or assume a number of hours.
 - `top_kernel` + `starter_notebooks` → baseline to build from
 - `recommended_compute` + `recommended_reason` → the recommendation for Q1 (still ask)
 
@@ -109,7 +112,7 @@ and let the user pick. Say up front where each one sends the data and what it co
 | Option | `--gpu` | Show from the facts |
 |---|---|---|
 | This machine | `local` | `local.gpu_name` (CUDA / Apple MPS) or "CPU only", `local.free_disk_gb` vs `data_size_gb` |
-| Kaggle free GPU | `kaggle` | `kaggle_gpu.quota_hours_remaining` this week; data stays on Kaggle |
+| Kaggle free GPU | `kaggle` | `kaggle_gpu.quota_hours_remaining` when set, else `kaggle_gpu.reason` (quota per account) — no invented hours; data stays on Kaggle |
 | Google Colab | `colab` | `colab.reason` — unattended through Google's Colab CLI once installed and signed in; otherwise the user runs each notebook |
 | Your own server | `ssh` | `ssh.reason` — configured host, or "needs host + key" |
 | Paid cloud GPU | `cloud` | `cloud_gpu.reason` — RunPod, Lambda, vast.ai or AWS, billed per hour |
