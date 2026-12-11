@@ -55,8 +55,6 @@ def test_recorded_refusal_reports_limit_not_remaining_time(
 
 def test_dashboard_omits_hours_worth_guessing() -> None:
     """A null quota must not render as "? h of GPU quota left this week"."""
-    html = (
-        Path(facts_gatherer.__file__).with_name("dashboard_app.html").read_text(encoding="utf-8")
-    )
+    html = Path(facts_gatherer.__file__).with_name("dashboard_app.html").read_text(encoding="utf-8")
     assert '${f.kaggle_gpu.quota_hours_remaining ?? "?"} h of GPU quota left' not in html
     assert "GPU quota per account (see kaggle.com/me/account) · data stays on Kaggle" in html
