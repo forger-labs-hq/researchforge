@@ -369,8 +369,11 @@ def _notebook_output(
     return asked
 
 
-def test_a_notebook_that_wrote_no_submission_is_not_submittable(tmp_path: Path) -> None:
+def test_a_notebook_that_wrote_no_submission_is_not_submittable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     d = _project(tmp_path, code=True)
+    _notebook_output(monkeypatch, [])  # its output: the log, and no submission file
     submission.record_round_outputs(d, 49, {"kernel_ref": "me/nb", "kernel_version": 1})
     assert not submission.submittable(d, 49)
     assert control.offer_submission(d, 49, "public demo", None, "kaggle_gpu") is None
@@ -888,3 +891,76 @@ def test_a_refusal_while_kaggle_still_scores_the_last_one_says_so(
     _fake_kaggle(monkeypatch, "400 Client Error: Bad Request for url: …/CreateSubmission", code=1)
     with pytest.raises(ValueError, match="still scoring R65, submitted 21 h ago.*one submission"):
         submission._submit(d, SLUG, 70, "retry")
+
+
+# ---------------------------------------------------------------------------
+# A notebook round whose output download failed (Enveda R172, 9 Dec 2026)
+# ---------------------------------------------------------------------------
+
+
+def test_a_finished_round_whose_download_failed_is_offered_once_its_file_is_recovered(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R172 ran to the end with a valid submission.csv on Kaggle, but its download hit a
+    429, so no file was recorded and the offer was refused without looking again."""
+    d = _project(tmp_path, code=True)
+    submission.record_round_outputs(d, 172, {"kernel_ref": "me/rf-r172", "kernel_version": 1})
+    assert not submission.submittable(d, 172)
+    asked = _notebook_output(monkeypatch, ["submission.csv"])
+
+    q = control.offer_submission(d, 172, "omerfarukmerey's notebook", None, "kaggle_gpu")
+
+    assert q is not None and q.answer_key == "round:172"
+    assert asked == ["me/rf-r172"]
+    assert Path(str(submission.round_outputs(d, 172)["submission_file"])).name == "submission.csv"
+
+
+def test_asking_while_kaggle_cannot_be_read_says_so_and_asks_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    d = _project(tmp_path, code=True)
+    submission.record_round_outputs(d, 172, {"kernel_ref": "me/rf-r172", "kernel_version": 1})
+    _notebook_output(monkeypatch, None)  # rate-limited: nothing came back
+    with pytest.raises(ValueError, match="couldn't be read"):
+        control.ask(d, "Submit R172 to Kaggle?", options=["yes", "no"])
+    assert control.open_interactions(d) == []
+
+
+def test_a_finished_round_whose_output_cannot_be_downloaded_stays_pending(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import sqlite3
+
+    from researchforge.kaggle import api, late_rounds
+
+    d = _project(tmp_path)
+    (d / "overnight_setup.json").write_text(
+        json.dumps({"competition_slug": SLUG, "artifacts_dir": str(d), "data_dir": str(d)})
+    )
+    _log(d, [(1, 0.8, 1, 1), (2, None, 0, 0)], minimize=False)
+    submission.record_round_outputs(d, 2, {"kernel_ref": "me/rf-r2", "pending": True})
+    monkeypatch.setattr(api, "get_kernel_run_status", lambda ref: ("complete", ""))
+    _notebook_output(monkeypatch, None)  # Kaggle answers 429: nothing at all came back
+
+    (line,) = late_rounds.collect(d)
+
+    assert "output couldn't be downloaded" in line
+    assert 2 in late_rounds.pending_rounds(d)  # tried again next cycle, not closed
+    with sqlite3.connect(d / "experiment_log.db") as conn:
+        reason = conn.execute(
+            "SELECT rejected_reason FROM experiments WHERE round_num = 2"
+        ).fetchone()[0]
+    assert "no metric found" not in str(reason)
+
+    # Two days on and still refused: closed, and counted as Kaggle's failure, not the idea's.
+    with sqlite3.connect(d / "experiment_log.db") as conn:
+        conn.execute("UPDATE experiments SET started_at = '2026-01-01T00:00:00'")
+    (line,) = late_rounds.collect(d)
+    assert late_rounds.pending_rounds(d) == {}
+    from researchforge.kaggle.idea_links import classify_outcome
+
+    with sqlite3.connect(d / "experiment_log.db") as conn:
+        reason = conn.execute(
+            "SELECT rejected_reason FROM experiments WHERE round_num = 2"
+        ).fetchone()[0]
+    assert classify_outcome(False, reason) == "infrastructure"

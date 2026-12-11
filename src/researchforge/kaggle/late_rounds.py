@@ -18,6 +18,9 @@ _STILL_RUNNING = ("running", "queued", "unknown")
 # Kaggle says 404 for a notebook it no longer has, and briefly for one just pushed; a
 # pending round this old whose notebook is gone is closed instead of waited on forever.
 MISSING_AFTER_HOURS = 12
+# A finished round whose output Kaggle keeps refusing to hand over is retried this long
+# (measured from the round's start), then closed with the reason.
+OUTPUT_RETRY_HOURS = 48
 
 
 def pending_rounds(artifacts_dir: Path) -> dict[int, dict[str, object]]:
@@ -96,6 +99,21 @@ def _finish(artifacts_dir: Path, round_num: int, ref: str, version: object, stat
             error_message=why,
         )
     outputs = dict(result.outputs or {"kernel_ref": ref, "kernel_version": kernel_version})
+    if outputs.get("pending"):
+        if _hours_since_start(artifacts_dir, round_num) < OUTPUT_RETRY_HOURS:
+            record_round_outputs(artifacts_dir, round_num, outputs)
+            return f"R{round_num}: {result.error_message}"
+        outputs.pop("pending")
+        result = BenchmarkResult(
+            passed=False,
+            metric_value=0.0,
+            metric_improved=False,
+            duration_seconds=0.0,
+            error_message=(
+                f"finished on Kaggle as {ref}, but its output couldn't be downloaded for "
+                f"{OUTPUT_RETRY_HOURS} h"
+            ),
+        )
     record_round_outputs(artifacts_dir, round_num, outputs)
     with sqlite3.connect(artifacts_dir / "experiment_log.db") as conn:
         conn.execute(
