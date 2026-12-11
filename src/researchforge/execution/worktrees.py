@@ -20,6 +20,14 @@ _GIT_TIMEOUT_S = 60
 _FETCH_TIMEOUT_S = 300
 
 
+GIT_IDENTITY_MESSAGE = (
+    "Git doesn't know who you are yet, and the shipped commit is authored by you. "
+    "Set your name and email once, then run this again:\n"
+    '  git config --global user.name "Your Name"\n'
+    '  git config --global user.email "you@example.com"'
+)
+
+
 class WorktreeError(Exception):
     """A git worktree operation failed; message includes git's stderr."""
 
@@ -163,6 +171,17 @@ class WorktreeManager:
     def delete_branch(self, name: str) -> None:
         self._git("branch", "-D", name)
 
+    def missing_identity(self) -> list[str]:
+        """The git identity settings a commit here would lack ([] when both are set)."""
+        missing = []
+        for key in ("user.name", "user.email"):
+            try:
+                if not self._git("config", key):
+                    missing.append(key)
+            except WorktreeError:
+                missing.append(key)
+        return missing
+
     def commit_all_in_worktree(self, worktree: Path, message_file: Path) -> str:
         """Stage everything in a worktree and commit; returns the new sha.
 
@@ -173,10 +192,7 @@ class WorktreeManager:
             self._git("-C", str(worktree), "config", "user.email")
             self._git("-C", str(worktree), "config", "user.name")
         except WorktreeError:
-            raise WorktreeError(
-                "Git identity is not configured — set user.name and user.email "
-                "(git config) so the shipped commit is authored by you."
-            ) from None
+            raise WorktreeError(GIT_IDENTITY_MESSAGE) from None
         self._git("-C", str(worktree), "add", "-A")
         self._git("-C", str(worktree), "commit", "-F", str(message_file))
         return self._git("-C", str(worktree), "rev-parse", "HEAD")

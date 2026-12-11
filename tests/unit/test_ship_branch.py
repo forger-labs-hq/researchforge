@@ -119,6 +119,35 @@ class TestShipBranchEndToEnd:
         assert again.exit_code == 1
         assert "already shipped" in again.output
 
+    def test_no_git_identity_stops_before_the_preship_run_with_the_fix(
+        self,
+        cli_runner: CliRunner,
+        validated_project: Path,
+        isolated_project_dir: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        # videos chat, 4 Dec: with no git identity, `ship branch` re-ran the full
+        # benchmark first and then printed a 53-line traceback.
+        from researchforge.shipping import branch as shipping_branch
+
+        _git(validated_project, "config", "--unset", "user.name")
+        _git(validated_project, "config", "--unset", "user.email")
+        monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+        monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+        ran: list[object] = []
+        monkeypatch.setattr(
+            shipping_branch, "run_preship_validation", lambda *a, **k: ran.append(a)
+        )
+
+        result = cli_runner.invoke(app, ["ship", "branch", "--yes"])
+
+        assert result.exit_code == 1
+        assert "Traceback" not in result.output
+        assert 'git config --global user.name "Your Name"' in result.output
+        assert 'git config --global user.email "you@example.com"' in result.output
+        assert ran == []  # nothing was re-run
+        assert _git(validated_project, "branch", "--list", "researchforge/*") == ""
+
     def test_typed_confirmation_declined(
         self, cli_runner: CliRunner, validated_project: Path, isolated_project_dir: Path
     ) -> None:
