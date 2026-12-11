@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import webbrowser
+from contextlib import suppress
+from pathlib import Path
 from typing import Annotated
 
 import typer
@@ -199,6 +201,11 @@ def hub_command(
         return
 
     _require_serve_deps()
+    if not foreground and is_initialized():
+        from researchforge.config.registry import register_project
+
+        with suppress(OSError):  # registry is best-effort bookkeeping
+            register_project(Path.cwd())
     host = "127.0.0.1"
 
     if background:

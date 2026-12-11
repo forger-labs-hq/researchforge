@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -97,9 +98,17 @@ def register_project(root: Path) -> RegistryEntry:
     return entry
 
 
+def _is_temporary_project(root: Path) -> bool:
+    resolved = root.resolve()
+    return any(
+        resolved.is_relative_to(base.resolve())
+        for base in (Path(tempfile.gettempdir()), Path("/tmp"), Path("/private/tmp"))
+    )
+
+
 def touch_project(root: Path) -> RegistryEntry | None:
-    """Record activity for an initialized project (registers it if unknown)."""
-    if not (root / ".researchforge").is_dir():
+    """Record activity for an initialized project outside temporary directories."""
+    if not (root / ".researchforge").is_dir() or _is_temporary_project(root):
         return None
     return register_project(root)
 
