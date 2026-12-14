@@ -355,6 +355,10 @@ through the `researchforge.plugins` entry point. `researchforge plugins` lists w
 installed. With no plugin installed, nothing changes. See
 [writing a plugin](https://github.com/forger-labs-hq/researchforge/blob/main/docs/plugins.md).
 
+# Contributors
+
+Thank you to [@Gamttae](https://github.com/Gamttae), our first outside contributor: demos in a temporary folder no longer stay on the hub ([#74](https://github.com/forger-labs-hq/researchforge/pull/74)), and `gather-facts` no longer guesses a 30-hour Kaggle GPU quota ([#75](https://github.com/forger-labs-hq/researchforge/pull/75)). Both shipped in 0.4.15. Want to be next? Issues labelled [good first issue](https://github.com/forger-labs-hq/researchforge/labels/good%20first%20issue) are a good place to start.
+
 # Learn more
 
 - [Docs](https://www.researchforgehq.com/docs): [Kaggle overnight](https://www.researchforgehq.com/docs/kaggle-overnight) · [Repository & research loop](https://www.researchforgehq.com/docs/research-loop) · [Dashboard](https://www.researchforgehq.com/docs/dashboard) · [Compute](https://www.researchforgehq.com/docs/compute) · [Drivers](https://www.researchforgehq.com/docs/drivers) · [Submissions](https://www.researchforgehq.com/docs/submissions) · [Notifications](https://www.researchforgehq.com/docs/notifications) · [CLI reference](https://www.researchforgehq.com/docs/reference)

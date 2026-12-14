@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.15 — Lost Kaggle outputs recovered, ended competitions stop, no guessed GPU quota (2026-12-14)
+
 - **`ship branch` without a git name and email says how to set them, before doing any work.**
   It used to re-run the full pre-ship benchmark first and then stop with a long traceback,
   right after the demo suggests running it. Now it checks first and prints the two `git config`
@@ -45,6 +47,19 @@
   `~/.researchforge/`, which no install ever updated, so one machine kept showing the old logo
   with other companies' marks a week after the clean one shipped. The package now carries a
   small copy of the clean logo, and pages use it.
+- **A demo run in a temporary folder no longer stays on the dashboard after the folder is
+  gone.** Every command run inside a project added it to the hub's list, so a `researchforge
+  demo` in a system temporary folder (a throwaway environment, a CI job) stayed listed after
+  the folder was deleted. Projects under the system temporary folder are no longer added
+  automatically; to list one, run `researchforge hub` from inside it. Projects anywhere else are
+  listed as before. Thanks to @Gamttae, our first outside contributor (#74, fixing #67).
+- **`gather-facts` no longer guesses your Kaggle GPU quota.** It reported "~30h/week" for every
+  account, but Kaggle's weekly GPU quota varies by account and Kaggle doesn't publish what's
+  left. Now the remaining quota is unknown (`quota_hours_remaining` is null), the reason points
+  at kaggle.com/me/account, and when a round of this project was refused with "Maximum weekly
+  GPU quota of N hours reached", it names that limit. On the dashboard's compute choice, Kaggle
+  shows "GPU quota per account (see kaggle.com/me/account) · data stays on Kaggle" instead of a
+  number of hours. Thanks to @Gamttae (#75, fixing #69).
 
 ## 0.4.14 — Auto-run builds on its best result, ideas beyond the papers, a GPU-quota pause (2026-12-09)
 
