@@ -545,7 +545,7 @@ function computeRows(art, f) {
   const code = f.is_code_competition, rec = { kaggle_gpu: "kaggle", cpu: "local", colab_gpu: "colab" }[f.recommended_compute] || f.recommended_compute;
   const why = {
     local: f.local && (f.local.gpu_name || (f.local.gpu_type === "none" ? "CPU only" : f.local.gpu_type)) + (f.local ? ` · ${f.local.free_disk_gb} GB free, data ${gb(f.data_size_gb)}` : ""),
-    kaggle: f.kaggle_gpu && `${f.kaggle_gpu.quota_hours_remaining ?? "?"} h of GPU quota left this week · data stays on Kaggle`,
+    kaggle: f.kaggle_gpu && (f.kaggle_gpu.quota_hours_remaining == null ? "GPU quota per account (see kaggle.com/me/account) · data stays on Kaggle" : `${f.kaggle_gpu.quota_hours_remaining} h of GPU quota left this week · data stays on Kaggle`),
     colab: f.colab && f.colab.reason, ssh: f.ssh && f.ssh.reason, cloud: f.cloud_gpu && f.cloud_gpu.reason,
   };
   const pick = wget(S.wiz[art], "compute");
