@@ -107,7 +107,8 @@ class TestGatesAndMonitor:
         cfg = ua.RepoAutoRunConfig.load(repo_auto)
         assert ua.gates(repo_auto, cfg) == []
         control.pause(ua.rf_dir(repo_auto), "testing")
-        assert ua.gates(repo_auto, cfg) == ["the loop is paused"]
+        # The gate names why, as the dashboard does: a pause for a dead machine says so.
+        assert ua.gates(repo_auto, cfg) == ["the loop is paused: testing"]
 
     def test_a_usage_limit_holds_launches_until_it_resets(self, repo_auto: Path) -> None:
         d = ua.rf_dir(repo_auto)

@@ -82,6 +82,8 @@ from researchforge.storage.experiment_repository import (
     insert_run,
     list_executions,
     list_experiments,
+    list_plans,
+    list_runs,
     next_run_id,
     patch_ancestry,
     update_execution,
@@ -345,15 +347,88 @@ def start_run(
                     "status": RunStatus.COMPLETED,
                     "completed_at": datetime.now(UTC),
                     "warnings": [
-                        "Screening baseline failed "
+                        f"{SCREENING_BASELINE_FAILED} "
                         f"({screening_baseline.status.value}: "
                         f"{screening_baseline.failure_reason}) — screening comparisons "
                         "would be meaningless, so no experiments were run."
                     ],
                 }
             )
+            # Nothing ran, so the plan is still waiting to run, not running. On a
+            # dead remote machine this left plans "running" and their experiments
+            # "approved" for good (Spooky attempt 3: 45 plans), with nothing to say
+            # they could simply be run again once the machine was back.
+            update_plan_status(conn, plan_id, PlanStatus.APPROVED)
         update_run(conn, run)
     return prep, run
+
+
+SCREENING_BASELINE_FAILED = "Screening baseline failed"
+
+
+def screening_failure(run: ExperimentRunGroup) -> str | None:
+    """Why this run never ran an experiment because its unchanged code failed, or None.
+
+    The screening baseline runs the plan's starting commit, unchanged, before any
+    variant. When that fails, the failure belongs to the machine or its environment
+    (a dead remote VM, a broken install), not to any idea in the plan.
+    """
+    if run.status is not RunStatus.COMPLETED:
+        return None
+    for warning in run.warnings:
+        if warning.startswith(SCREENING_BASELINE_FAILED):
+            return warning
+    return None
+
+
+def retire_stranded_plan(conn: sqlite3.Connection, plan_id: str, reason: str) -> None:
+    """Drop a plan that never ran and can no longer run (planned against an older
+    baseline or contract, say), so it cannot hold up the loop.
+
+    Its experiments end cancelled as the machine's doing, not the idea's, so the
+    idea can be planned again against what is current.
+    """
+    for experiment in list_experiments(conn, plan_id):
+        if experiment.status is ExperimentStatus.APPROVED:
+            update_experiment(
+                conn,
+                experiment.model_copy(
+                    update={
+                        "status": advance(experiment.status, ExperimentStatus.CANCELLED),
+                        "decision": Decision(
+                            outcome=DecisionOutcome.REJECT,
+                            reason=(
+                                "never ran: the unchanged code failed on the machine, and "
+                                f"by the time it could run again the plan was blocked ({reason})"
+                            ),
+                            flag=DecisionFlag.INFRASTRUCTURE,
+                        ),
+                    }
+                ),
+            )
+    update_plan_status(conn, plan_id, PlanStatus.CANCELLED)
+
+
+def stranded_plans(conn: sqlite3.Connection) -> list[str]:
+    """Approved plans that were started but never ran an experiment, oldest first.
+
+    That is what a failed screening baseline leaves behind: every experiment still
+    approved, and no run in progress. Planning them cost an AI call already, so they
+    are run again before anything new is planned.
+    """
+    runs = list_runs(conn)
+    started = {run.plan_id for run in runs if screening_failure(run) is not None}
+    open_runs = {run.plan_id for run in runs if run.status is RunStatus.IN_PROGRESS}
+    stranded: list[str] = []
+    for plan in list_plans(conn):
+        if plan.plan_id not in started or plan.plan_id in open_runs:
+            continue
+        if plan.status not in (PlanStatus.APPROVED, PlanStatus.RUNNING):
+            continue
+        experiments = list_experiments(conn, plan.plan_id)
+        if experiments and all(e.status is ExperimentStatus.APPROVED for e in experiments):
+            stranded.append(plan.plan_id)
+    return stranded
 
 
 def _screening_decision(

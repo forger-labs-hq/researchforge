@@ -38,6 +38,7 @@ import signal
 import sqlite3
 import subprocess
 import sys
+import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta
@@ -346,8 +347,11 @@ def gates(root: Path, cfg: RepoAutoRunConfig) -> list[str]:
     blocked = _loop_ready(root)
     if blocked:
         reasons.append(f"the loop cannot run yet: {blocked}")
-    if control.LoopControl.load(d).paused:
-        reasons.append("the loop is paused")
+    ctl = control.LoopControl.load(d)
+    if ctl.paused:
+        reasons.append(
+            f"the loop is paused: {ctl.pause_reason}" if ctl.pause_reason else "the loop is paused"
+        )
     holding = control.holding_questions(d)
     if holding:
         reasons.append(f"{len(holding)} question(s) put the loop on hold until you answer")
@@ -451,9 +455,12 @@ def _run_approved(conn: sqlite3.Connection, plan_id: str, metric_gate: bool) -> 
     """Run a plan the person approved: screening then full benchmark."""
     from dataclasses import replace
 
-    from researchforge.execution.experiments import execute_run, start_run
+    from researchforge.execution.experiments import execute_run, screening_failure, start_run
 
     prep, run = start_run(conn, plan_id)
+    failure = screening_failure(run)
+    if failure is not None:  # the machine, not the plan: it stays approved, to run again
+        return {"plan_id": plan_id, "counts": {}, "promising": [], "compute_unavailable": failure}
     if not metric_gate:
         prep = replace(prep, settings=prep.settings.model_copy(update={"metric_gate": False}))
     from researchforge.autorun.frontier import PLATEAU_VARIANTS
@@ -492,6 +499,9 @@ def run_launch(root: Path) -> dict[str, Any]:
         print(message, flush=True)
         said.append(message)
 
+    pause_after = AutorunConfig().compute_pause_after
+    failures = int(_kaggle.load_state(d).get("compute_failures") or 0)
+    machine_down = ""
     rounds = 0
     ran: list[dict[str, Any]] = []
     with contextlib.closing(_db(root)) as conn:
@@ -506,23 +516,44 @@ def run_launch(root: Path) -> dict[str, Any]:
                 progress(screened)
         except Exception as exc:  # a screen is an optimisation: never a reason to stop
             progress(f"Screen step skipped: {type(exc).__name__}: {exc}")
+        from researchforge.execution.experiments import retire_stranded_plan, stranded_plans
+
+        stranded = set(stranded_plans(conn))
         for plan_id in plans_approved(root):
             if rounds >= cfg.rounds_per_launch:
                 break
             progress(f"Running approved {plan_id}…")
             try:
-                ran.append(_run_approved(conn, plan_id, cfg.metric_gate))
+                done = _run_approved(conn, plan_id, cfg.metric_gate)
             except ExperimentBlockedError as exc:
+                if plan_id in stranded:  # never ran, and now cannot: nothing to ask anyone
+                    retire_stranded_plan(conn, plan_id, str(exc))
+                    progress(f"  Dropped {plan_id}, which never ran and now cannot: {exc}")
+                    continue
                 progress(f"  ✗ {plan_id} blocked: {exc}")
                 control.notify(d, "alert", f"Auto-run could not run {plan_id}: {exc}"[:300])
                 continue
+            if done.get("compute_unavailable"):
+                machine_down = str(done["compute_unavailable"])
+                failures += 1
+                progress(
+                    f"  ✗ {plan_id} did not run: {machine_down} This is the machine, not the "
+                    f"idea ({failures}/{pause_after} rounds in a row); no new plan this launch."
+                )
+                break
+            ran.append(done)
+            failures = 0
             rounds += 1
         for r in ran:
             counts = ", ".join(f"{v} {k}" for k, v in sorted(r["counts"].items()))
             control.notify(d, "result", f"{r['plan_id']} ran: {counts}. {_best_line(conn)}")
 
         outcome: dict[str, Any] = {"plans_run": [r["plan_id"] for r in ran]}
-        left = cfg.rounds_per_launch - rounds
+        outcome["compute_failures"] = failures  # the engine's count replaces it if it runs
+        if machine_down and failures >= pause_after:
+            outcome["compute_unavailable"] = machine_down
+        # Planning new ideas for a machine that cannot run them is the waste 1.8 stops.
+        left = 0 if machine_down else cfg.rounds_per_launch - rounds
         if left > 0:
             before = {w["plan_id"] for w in plans_waiting(root)}
             watch = _LimitWatch(driver_provider(root, cfg))
@@ -536,6 +567,7 @@ def run_launch(root: Path) -> dict[str, Any]:
                 yes=cfg.standing,
                 ask_every_plan=not cfg.standing,
                 no_metric_gate=not cfg.metric_gate,
+                compute_failures=failures,
             )
             with provider_override(watch):
                 result = run_autorun(
@@ -543,6 +575,9 @@ def run_launch(root: Path) -> dict[str, Any]:
                 )
             rounds += sum(1 for r in result.rounds if r.experiments_run)
             outcome["stop_reason"] = result.stop_reason
+            outcome["compute_failures"] = result.compute_failures
+            if result.compute_unavailable:
+                outcome["compute_unavailable"] = result.compute_unavailable
             if watch.hit is not None:
                 message, until = watch.hit
                 outcome["usage_limit"] = {"message": message, "until": until}
@@ -567,6 +602,26 @@ def _decline(preview: Any) -> bool:
     return False
 
 
+SLEEP_NOTE_MINUTES = 5
+
+
+def slept_minutes(wall_start: float, monotonic_start: float) -> int:
+    """Minutes this computer slept since the two readings, or 0 under the threshold.
+
+    The monotonic clock stops while a Mac (or a suspended Linux box) sleeps, and the
+    wall clock does not. On the Spooky benchmark, two runs "hung" for hours because
+    the laptop running them had its lid closed; their logs just went quiet.
+    """
+    asleep = (time.time() - wall_start) - (time.monotonic() - monotonic_start)
+    minutes = int(asleep // 60)
+    return minutes if minutes >= SLEEP_NOTE_MINUTES else 0
+
+
+def sleep_note(minutes: int) -> str:
+    machine = "this Mac" if sys.platform == "darwin" else "this machine"
+    return f"{machine[0].upper()}{machine[1:]} slept {minutes} min during the launch."
+
+
 def _finish(root: Path, outcome: dict[str, Any]) -> None:
     from researchforge.kaggle import control
 
@@ -577,8 +632,15 @@ def _finish(root: Path, outcome: dict[str, Any]) -> None:
     state["history"] = [*history, record]
     state["current"] = None
     state["last"] = record
+    if "compute_failures" in record:
+        state["compute_failures"] = record["compute_failures"]
     _kaggle._save_state(d, state)
     status = record.get("status")
+    slept = record.get("slept_minutes")
+    note = f" {sleep_note(int(slept))}" if slept else ""
+    if record.get("compute_unavailable"):
+        _pause_for_compute(d, record, note)
+        return
     if status == "finished" and not record.get("rounds_run") and not record.get("plans_waiting"):
         return  # nothing ran and nothing waits on the person: not worth a push
     if status in ("finished", "stopped"):
@@ -587,18 +649,51 @@ def _finish(root: Path, outcome: dict[str, Any]) -> None:
         ask = f" {', '.join(waiting)} wait(s) for your approval." if waiting else ""
         msg = (
             f"Auto-run ({record.get('driver')}): {record.get('rounds_run', 0)} round(s) "
-            f"ran{how}. {record.get('best', '')}.{ask}"
+            f"ran{how}. {record.get('best', '')}.{ask}{note}"
         )
         control.notify(d, "briefing", msg[:300])
     elif status == "usage_limit":
-        control.notify(d, "alert", f"Auto-run paused: {record.get('error', '')}"[:300])
+        control.notify(d, "alert", f"Auto-run paused: {record.get('error', '')}{note}"[:300])
     else:
         control.notify(
             d,
             "alert",
-            f"Auto-run ({record.get('driver')}) {status}: {record.get('error', '')}"[:300],
+            f"Auto-run ({record.get('driver')}) {status}: {record.get('error', '')}{note}"[:300],
             priority="high",
         )
+
+
+def _pause_for_compute(d: Path, record: dict[str, Any], note: str = "") -> None:
+    """Stop launching against a machine that cannot run the unchanged code, and say so.
+
+    Before this, a dead remote VM had every launch plan new ideas (an AI call each)
+    that could never run, for hours (Spooky attempt 2: 89 runs; attempt 3: 43).
+    Only the person resumes: the loop cannot tell a fixed machine from a lucky one.
+    """
+    from researchforge.kaggle import control
+
+    failures = record.get("compute_failures", 0)
+    why = str(record["compute_unavailable"])
+    stop = str(record.get("stop_reason") or "")
+    # The engine names which it was; a launch that stopped at an approved plan's own
+    # run is the machine (no AI was asked).
+    what = (
+        "the AI that plans could not be reached"
+        if stop.startswith("compute unavailable (AI unreachable)")
+        else "the unchanged code failed on the machine"
+    )
+    control.pause(d, f"compute unavailable — {what} {failures} rounds in a row ({why[:200]})")
+    check = "the network and the AI driver" if "AI" in what else "the machine"
+    control.notify(
+        d,
+        "alert",
+        (
+            f"Auto-run paused: {what} {failures} rounds in a row, so nothing more will "
+            f"launch.{note} Check {check}, then Resume on the dashboard or run: "
+            f"researchforge auto-run resume. {why}"
+        )[:300],
+        priority="high",
+    )
 
 
 def run_child(root: Path) -> int:
@@ -612,6 +707,7 @@ def run_child(root: Path) -> int:
         flush=True,
     )
     signal.signal(signal.SIGTERM, _kaggle._on_sigterm)
+    wall0, mono0 = time.time(), time.monotonic()
     outcome: dict[str, Any]
     try:
         outcome = {"status": "finished", **run_launch(root)}
@@ -634,6 +730,10 @@ def run_child(root: Path) -> int:
         }
         _kaggle._save_state(rf_dir(root), state)
     outcome.setdefault("rounds_run", 0)
+    slept = slept_minutes(wall0, mono0)
+    if slept:
+        outcome["slept_minutes"] = slept
+        print(f"  {sleep_note(slept)} Remote runs lose their connection while it sleeps.")
     outcome["finished_at"] = datetime.now().isoformat(timespec="seconds")
     _finish(root, outcome)
     print(f"[{outcome['finished_at']}] repo auto-run {outcome['status']}", flush=True)

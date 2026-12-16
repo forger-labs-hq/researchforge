@@ -150,6 +150,8 @@ class AutorunResult:
     total_duration_seconds: float = 0.0
     objective_achieved: bool = False
     resumed_from_round: int = 0
+    compute_failures: int = 0  # rounds in a row whose unchanged code failed on the machine
+    compute_unavailable: str = ""  # why the loop stopped for the machine, when it did
 
     @property
     def improved(self) -> bool:
@@ -194,6 +196,11 @@ class AutorunConfig:
         )
 
     dry_run: bool = False  # preview only — do not execute anything
+    # Rounds in a row whose unchanged code failed on the machine before the loop stops
+    # for the person (roadmap 1.8). `compute_failures` carries the count in from
+    # earlier launches, so a run of one-round launches stops just the same.
+    compute_pause_after: int = 3
+    compute_failures: int = 0
     no_metric_gate: bool = False  # record every result; a local metric is a signal, not a gate
     kaggle: bool = False  # evidence tiers + Kaggle GPU decisions (autorun/kaggle_mode.py)
     judgment: bool = False  # decide Kaggle GPU validation per experiment instead of by rule
@@ -1075,6 +1082,8 @@ def plan_all_hypotheses(
                 )
         except Exception as exc:  # noqa: BLE001 — one bad hypothesis must not end the loop
             _report(on_progress, f"  ✗ {hypothesis.hypothesis_id} planning failed: {exc}")
+            if driver_unreachable(exc):  # every other hypothesis would fail the same way
+                raise DriverUnreachable(str(exc)[:300]) from exc
 
     return plan_ids
 
@@ -1125,12 +1134,10 @@ def run_single_plan(
 
     When `gate` is supplied the plan only runs if the gate returns True — that
     is the human approval for the first autonomous batch.
+
+    Raises `ComputeUnavailable` when the plan's unchanged code fails on the
+    machine: its experiments stay approved, to be run again (`stranded_plans`).
     """
-    from researchforge.execution.experiments import (
-        ExperimentBlockedError,
-        execute_run,
-        start_run,
-    )
     from researchforge.storage.experiment_repository import get_plan
 
     plan = get_plan(conn, plan_id)
@@ -1154,15 +1161,82 @@ def run_single_plan(
 
     approve_plan(conn, plan_id, runnable, typed=gate is not None)
     _report(on_progress, f"Running {len(runnable)} experiment(s) for {plan_id}…")
+    return _execute_plan(conn, plan_id, len(runnable), stall, on_progress, metric_gate)
+
+
+def _next_stranded_plan(conn: sqlite3.Connection, on_progress: ProgressFn | None) -> str | None:
+    """The oldest plan that never ran and can still run; retire the ones that cannot.
+
+    A stranded plan the checks now refuse (planned against an older baseline) would
+    otherwise be picked every round and stop the loop planning anything new.
+    """
+    from researchforge.execution.experiments import (
+        ExperimentBlockedError,
+        prepare_run,
+        retire_stranded_plan,
+        stranded_plans,
+    )
+
+    for plan_id in stranded_plans(conn):
+        try:
+            prepare_run(conn, plan_id)
+        except ExperimentBlockedError as exc:
+            retire_stranded_plan(conn, plan_id, str(exc))
+            _report(on_progress, f"  Dropped {plan_id}, which never ran and now cannot: {exc}")
+            continue
+        return plan_id
+    return None
+
+
+def rerun_stranded_plan(
+    conn: sqlite3.Connection,
+    plan_id: str,
+    stall: int | None,
+    on_progress: ProgressFn | None = None,
+    *,
+    metric_gate: bool = True,
+) -> tuple[list[Experiment], list[Experiment], list[Experiment]]:
+    """Run again a plan whose unchanged code failed before any experiment ran.
+
+    Its experiments are already approved and its AI call already paid for, so
+    running it is also the cheapest way to learn whether the machine is back.
+    """
+    waiting = [e for e in list_experiments(conn, plan_id) if e.status is ExperimentStatus.APPROVED]
+    _report(
+        on_progress,
+        f"Running {plan_id} again: it never ran, because the unchanged code failed on the "
+        f"machine ({len(waiting)} experiment(s))…",
+    )
+    return _execute_plan(conn, plan_id, len(waiting), stall, on_progress, metric_gate)
+
+
+def _execute_plan(
+    conn: sqlite3.Connection,
+    plan_id: str,
+    count: int,
+    stall: int | None,
+    on_progress: ProgressFn | None,
+    metric_gate: bool,
+) -> tuple[list[Experiment], list[Experiment], list[Experiment]]:
+    from researchforge.execution.experiments import (
+        ExperimentBlockedError,
+        execute_run,
+        screening_failure,
+        start_run,
+    )
 
     try:
         prep, run = start_run(conn, plan_id)
+        failure = screening_failure(run)
+        if failure is not None:
+            _report(on_progress, f"  ✗ {plan_id} did not run: {failure}")
+            raise ComputeUnavailable(plan_id, failure)
         if not metric_gate:
             prep = replace(prep, settings=prep.settings.model_copy(update={"metric_gate": False}))
         # Each experiment is a full install-and-benchmark cycle, so this is the
         # longest stretch of the round by far. Show the stage it is on.
         with LiveProgress(
-            f"{plan_id} · {len(runnable)} experiment(s)",
+            f"{plan_id} · {count} experiment(s)",
             enabled=on_progress is not None,
         ) as live:
             execute_run(
@@ -1187,6 +1261,50 @@ def run_single_plan(
         if e.status in (ExperimentStatus.FAILED_SETUP, ExperimentStatus.FAILED_EXECUTION)
     ]
     return promising, rejected, failed
+
+
+_UNREACHABLE_MARKERS = (
+    "can't reach the api server",
+    "enotfound",
+    "connection_failed",
+    "econnrefused",
+    "network is unreachable",
+    "nodename nor servname",
+    "temporary failure in name resolution",
+    "connection error",
+)
+
+
+def driver_unreachable(exc: BaseException) -> bool:
+    """Whether a planning failure was the AI being out of reach, not a bad answer.
+
+    Seen on the Spooky benchmark: "API Error: Can't reach the API server — check your
+    internet or DNS (ENOTFOUND)" from the Claude CLI while the Mac had no network.
+    """
+    seen: BaseException | None = exc
+    while seen is not None:
+        if type(seen).__name__ in ("APIConnectionError", "ConnectError", "URLError"):
+            return True
+        if isinstance(seen, ConnectionError):
+            return True
+        text = str(seen).lower()
+        if any(marker in text for marker in _UNREACHABLE_MARKERS):
+            return True
+        seen = seen.__cause__
+    return False
+
+
+class DriverUnreachable(RuntimeError):
+    """The AI that plans could not be reached at all, so no idea was planned."""
+
+
+class ComputeUnavailable(RuntimeError):
+    """A plan's unchanged code failed on the machine, so none of its ideas ran."""
+
+    def __init__(self, plan_id: str, reason: str) -> None:
+        super().__init__(reason)
+        self.plan_id = plan_id
+        self.reason = reason
 
 
 class AutorunDeclined(RuntimeError):
@@ -1560,6 +1678,28 @@ def _run_autorun(
     result.best_metric_value = best_value
 
     round_num = result.resumed_from_round
+    result.compute_failures = config.compute_failures
+
+    def machine_failure(why: str, what: str, short: str) -> bool:
+        """Count a round that failed for the machine or the AI, not the idea (1.8).
+
+        Returns True when the loop should stop for the person.
+        """
+        nonlocal state
+        result.compute_failures += 1  # no stall: this says nothing about the ideas
+        _report(
+            on_progress,
+            f"  ✗ Nothing ran: {what}, so this is the machine, not the idea "
+            f"({result.compute_failures}/{config.compute_pause_after} rounds in a row).",
+        )
+        stop = result.compute_failures >= config.compute_pause_after
+        if stop:
+            result.compute_unavailable = why
+            result.stop_reason = (
+                f"compute unavailable ({short}): {what} {result.compute_failures} rounds in a row"
+            )
+        state = _persist(state, result, elapsed_seconds())
+        return stop
 
     while True:
         round_num += 1
@@ -1594,109 +1734,134 @@ def _run_autorun(
                 f"  Target: {best_value:.4f} / {config.target_value} ({pct:.0f}%)",
             )
 
-        # Which node the round expands. With --explore 0 this is the current
-        # best; above 0 the search can pivot to an under-explored branch.
-        view = build_graph_view(conn, loop.baseline_value, loop.direction)
+        # A plan whose unchanged code failed on the machine never ran: run it again
+        # before paying for a new one. That retry is also how the loop learns the
+        # machine is back (roadmap 1.8; Spooky attempts 2 and 3 paid for 132 plans
+        # that never ran).
+        retry_plan = _next_stranded_plan(conn, on_progress)
+        if retry_plan is not None:
+            pending: list[Hypothesis] = []
+            round_started = time.monotonic()
+            plan_ids = [retry_plan]
+        else:
+            # Which node the round expands. With --explore 0 this is the current
+            # best; above 0 the search can pivot to an under-explored branch.
+            view = build_graph_view(conn, loop.baseline_value, loop.direction)
 
-        merge_plan_ids: list[str] = []
-        if config.merge:
-            proposal = propose_merge(
-                view.nodes,
-                view.ancestors_of,
-                view.already_merged,
-                hypothesis_of=view.hypothesis_of,
-                failed=failed_merges(conn),
+            merge_plan_ids: list[str] = []
+            if config.merge:
+                proposal = propose_merge(
+                    view.nodes,
+                    view.ancestors_of,
+                    view.already_merged,
+                    hypothesis_of=view.hypothesis_of,
+                    failed=failed_merges(conn),
+                )
+                if proposal is not None:
+                    merged = plan_merge(conn, proposal, config.provider, config.model, on_progress)
+                    if merged is not None:
+                        merge_plan_ids.append(merged)
+                    else:
+                        record_failed_merge(conn, *proposal.parents, reason="could not be planned")
+
+            remaining = (
+                None
+                if config.max_hours is None
+                else max(0.0, config.max_hours * 60 - elapsed_seconds() / 60)
             )
-            if proposal is not None:
-                merged = plan_merge(conn, proposal, config.provider, config.model, on_progress)
-                if merged is not None:
-                    merge_plan_ids.append(merged)
+            node, pending = choose_next_move(conn, view, config, loop, remaining)
+
+            # The best node has nothing left to try, so the order fell through to
+            # a weaker one. Every idea on record is already in the best node's
+            # lineage; what it needs is a new idea, not an old idea somewhere
+            # worse. On Spooky the loop never asked: it spent the rest of the run
+            # below its best node, which nothing ever built on (B10).
+            asked_for_more = False
+            best = best_node(view, config)
+            if (
+                best is not None
+                and config.resynthesize
+                and (node is None or node.node_id != best.node_id)
+                and not deepens_best(conn, view, best, node, pending)
+                and dry_resynthesis(conn).get(best.node_id) != len(list_hypotheses(conn))
+            ):
+                _report(
+                    on_progress,
+                    f"  Every idea on record has been tried on the best node, {best.node_id}.",
+                )
+                asked_for_more = True
+                new_ids = resynthesize_hypotheses(
+                    conn,
+                    config.provider,
+                    config.model,
+                    build_resynth_context(loop.log),
+                    on_progress,
+                )
+                if new_ids:
+                    node, pending = choose_next_move(conn, view, config, loop, remaining)
                 else:
-                    record_failed_merge(conn, *proposal.parents, reason="could not be planned")
+                    record_dry_resynthesis(conn, best.node_id, len(list_hypotheses(conn)))
 
-        remaining = (
-            None
-            if config.max_hours is None
-            else max(0.0, config.max_hours * 60 - elapsed_seconds() / 60)
-        )
-        node, pending = choose_next_move(conn, view, config, loop, remaining)
+            # Nothing left anywhere in the graph is what re-synthesis is for. That
+            # is a fact about the frontier, not about which round this happens to
+            # be: a second invocation starts at round one with the whole graph
+            # already explored.
+            if not pending and not merge_plan_ids and config.resynthesize and not asked_for_more:
+                asked_for_more = True
+                new_ids = resynthesize_hypotheses(
+                    conn,
+                    config.provider,
+                    config.model,
+                    build_resynth_context(loop.log),
+                    on_progress,
+                )
+                if new_ids:
+                    node, pending = choose_next_move(conn, view, config, loop, remaining)
 
-        # The best node has nothing left to try, so the order fell through to
-        # a weaker one. Every idea on record is already in the best node's
-        # lineage; what it needs is a new idea, not an old idea somewhere
-        # worse. On Spooky the loop never asked: it spent the rest of the run
-        # below its best node, which nothing ever built on (B10).
-        asked_for_more = False
-        best = best_node(view, config)
-        if (
-            best is not None
-            and config.resynthesize
-            and (node is None or node.node_id != best.node_id)
-            and not deepens_best(conn, view, best, node, pending)
-            and dry_resynthesis(conn).get(best.node_id) != len(list_hypotheses(conn))
-        ):
-            _report(
-                on_progress,
-                f"  Every idea on record has been tried on the best node, {best.node_id}.",
+            # Out of new ideas and out of moves on the winning branches. Old ideas
+            # on the branches that never won are all that is left, so take them
+            # rather than stop with the clock still running.
+            if not pending and not merge_plan_ids:
+                node, pending = choose_next_move(conn, view, config, loop, remaining, retreat=True)
+
+            if not pending and not merge_plan_ids:
+                result.stop_reason = (
+                    "no new hypotheses could be generated"
+                    if asked_for_more
+                    else "no hypotheses left to try"
+                )
+                break
+
+            expand_from = (
+                node.node_id if node is not None and node.node_id != BASELINE_NODE else None
             )
-            asked_for_more = True
-            new_ids = resynthesize_hypotheses(
-                conn, config.provider, config.model, build_resynth_context(loop.log), on_progress
-            )
-            if new_ids:
-                node, pending = choose_next_move(conn, view, config, loop, remaining)
-            else:
-                record_dry_resynthesis(conn, best.node_id, len(list_hypotheses(conn)))
+            if pending:
+                _report(on_progress, f"  {_move_summary(node, pending, loop)}")
 
-        # Nothing left anywhere in the graph is what re-synthesis is for. That
-        # is a fact about the frontier, not about which round this happens to
-        # be: a second invocation starts at round one with the whole graph
-        # already explored.
-        if not pending and not merge_plan_ids and config.resynthesize and not asked_for_more:
-            asked_for_more = True
-            new_ids = resynthesize_hypotheses(
-                conn,
-                config.provider,
-                config.model,
-                build_resynth_context(loop.log),
-                on_progress,
-            )
-            if new_ids:
-                node, pending = choose_next_move(conn, view, config, loop, remaining)
-
-        # Out of new ideas and out of moves on the winning branches. Old ideas
-        # on the branches that never won are all that is left, so take them
-        # rather than stop with the clock still running.
-        if not pending and not merge_plan_ids:
-            node, pending = choose_next_move(conn, view, config, loop, remaining, retreat=True)
-
-        if not pending and not merge_plan_ids:
-            result.stop_reason = (
-                "no new hypotheses could be generated"
-                if asked_for_more
-                else "no hypotheses left to try"
-            )
-            break
-
-        expand_from = node.node_id if node is not None and node.node_id != BASELINE_NODE else None
-        if pending:
-            _report(on_progress, f"  {_move_summary(node, pending, loop)}")
-
-        round_started = time.monotonic()
-        plan_ids = merge_plan_ids + plan_all_hypotheses(
-            conn,
-            pending,
-            config.provider,
-            config.model,
-            expand_from,
-            on_progress,
-            moves=planning_moves(conn, loop.baseline_value, loop.direction, expand_from, pending),
-        )
-        if not plan_ids:
-            result.global_stall_count += 1
-            _report(on_progress, "  No plan survived validation this round.")
-            state = _persist(state, result, elapsed_seconds())
-            continue
+            round_started = time.monotonic()
+            try:
+                plan_ids = merge_plan_ids + plan_all_hypotheses(
+                    conn,
+                    pending,
+                    config.provider,
+                    config.model,
+                    expand_from,
+                    on_progress,
+                    moves=planning_moves(
+                        conn, loop.baseline_value, loop.direction, expand_from, pending
+                    ),
+                )
+            except DriverUnreachable as exc:
+                if machine_failure(
+                    str(exc), "the AI that plans could not be reached", "AI unreachable"
+                ):
+                    break
+                continue
+            if not plan_ids:
+                result.global_stall_count += 1
+                _report(on_progress, "  No plan survived validation this round.")
+                state = _persist(state, result, elapsed_seconds())
+                continue
 
         promising: list[Experiment] = []
         rejected: list[Experiment] = []
@@ -1704,6 +1869,7 @@ def _run_autorun(
         first_plan_gate = (
             gate if config.ask_every_plan or (round_num == 1 and not config.yes) else None
         )
+        machine_down = ""
 
         for index, plan_id in enumerate(plan_ids):
             if budget_exhausted():
@@ -1713,14 +1879,27 @@ def _run_autorun(
                 )
                 break
             try:
-                plan_promising, plan_rejected, plan_failed = run_single_plan(
-                    conn,
-                    plan_id,
-                    config.stall,
-                    on_progress,
-                    gate=first_plan_gate if index == 0 or config.ask_every_plan else None,
-                    metric_gate=not config.no_metric_gate,
-                )
+                if plan_id == retry_plan:
+                    plan_promising, plan_rejected, plan_failed = rerun_stranded_plan(
+                        conn,
+                        plan_id,
+                        config.stall,
+                        on_progress,
+                        metric_gate=not config.no_metric_gate,
+                    )
+                else:
+                    plan_promising, plan_rejected, plan_failed = run_single_plan(
+                        conn,
+                        plan_id,
+                        config.stall,
+                        on_progress,
+                        gate=first_plan_gate if index == 0 or config.ask_every_plan else None,
+                        metric_gate=not config.no_metric_gate,
+                    )
+            except ComputeUnavailable as exc:
+                # The rest of this round's plans would hit the same machine.
+                machine_down = exc.reason
+                break
             except AutorunDeclined:
                 result.stop_reason = "plan not approved"
                 _persist(state, result, elapsed_seconds())
@@ -1734,6 +1913,15 @@ def _run_autorun(
                 _record_kaggle_evidence(
                     conn, plan_promising + plan_rejected + plan_failed, loop, config, on_progress
                 )
+
+        if machine_down and not (promising or rejected or failed):
+            if machine_failure(
+                machine_down, "the unchanged code failed on the machine", "machine down"
+            ):
+                break
+            continue
+        if promising or rejected or failed:
+            result.compute_failures = 0
 
         previous_best = best_value
         best_experiment, best_value = get_current_best(conn, loop.baseline_value, loop.direction)

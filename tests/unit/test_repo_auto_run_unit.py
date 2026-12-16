@@ -249,3 +249,102 @@ def test_a_project_left_without_papers_is_told_once_and_retried_hourly(
     status, detail = ua._papers(root, cfg, state)
     assert status == "ok" and "no_papers_told" not in state
     assert ua._papers(root, cfg, state)[1] == f"not due — every {cfg.papers_hours:g}h"
+
+
+def test_a_machine_that_cannot_run_the_unchanged_code_pauses_the_loop_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Roadmap 1.8: Spooky attempts 2 and 3 kept launching for hours at a dead VM."""
+    from researchforge.kaggle import control
+
+    root = tmp_path / "repo"
+    d = ua.rf_dir(root)
+    d.mkdir(parents=True)
+    pushes: list[tuple[str, str, dict[str, Any]]] = []
+    monkeypatch.setattr(
+        control, "notify", lambda d, cat, msg, **kw: pushes.append((cat, msg, kw)) or True
+    )
+    why = "Screening baseline failed (failed_execution: Evaluation command exited 255)"
+
+    ua._finish(
+        root,
+        {"status": "finished", "rounds_run": 0, "compute_failures": 3, "compute_unavailable": why},
+    )
+
+    ctl = control.LoopControl.load(d)
+    assert ctl.paused
+    assert ctl.pause_reason.startswith("compute unavailable")
+    assert "exited 255" in ctl.pause_reason
+    assert len(pushes) == 1
+    category, message, kwargs = pushes[0]
+    assert category == "alert" and kwargs.get("priority") == "high"
+    assert "researchforge auto-run resume" in message
+    (d / "researchforge.db").touch()  # the gates look at a project only
+    gate = [r for r in ua.gates(root, ua.RepoAutoRunConfig.load(root)) if "paused" in r]
+    assert gate and "compute unavailable" in gate[0]
+
+
+def test_the_compute_failure_streak_is_kept_between_launches(tmp_path: Path) -> None:
+    from researchforge.kaggle import auto_run as kaggle_auto_run
+
+    root = tmp_path / "repo"
+    d = ua.rf_dir(root)
+    d.mkdir(parents=True)
+
+    ua._finish(root, {"status": "finished", "rounds_run": 0, "compute_failures": 2})
+    assert kaggle_auto_run.load_state(d)["compute_failures"] == 2
+
+    ua._finish(root, {"status": "finished", "rounds_run": 3, "compute_failures": 0})
+    assert kaggle_auto_run.load_state(d)["compute_failures"] == 0
+    from researchforge.kaggle import control
+
+    assert not control.LoopControl.load(d).paused
+
+
+def test_a_launch_names_how_long_the_computer_slept(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The monotonic clock stops while the computer sleeps; the wall clock does not."""
+    clocks = {"wall": 1_000_000.0, "mono": 500.0}
+    monkeypatch.setattr(ua.time, "time", lambda: clocks["wall"])
+    monkeypatch.setattr(ua.time, "monotonic", lambda: clocks["mono"])
+    clocks["wall"] += 120 * 60 + 30  # 2 h passed on the wall
+    clocks["mono"] += 10 * 60 + 30  # but only 10 min of it awake
+    assert ua.slept_minutes(1_000_000.0, 500.0) == 110
+    clocks["mono"] = 500.0 + 118 * 60 + 30  # 2 min asleep: not worth a word
+    assert ua.slept_minutes(1_000_000.0, 500.0) == 0
+    monkeypatch.setattr(ua.sys, "platform", "darwin")
+    assert ua.sleep_note(110) == "This Mac slept 110 min during the launch."
+
+
+def test_the_briefing_and_the_pause_say_the_computer_slept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from researchforge.kaggle import control
+
+    root = tmp_path / "repo"
+    ua.rf_dir(root).mkdir(parents=True)
+    pushes: list[str] = []
+    monkeypatch.setattr(control, "notify", lambda d, cat, msg, **kw: pushes.append(msg) or True)
+    monkeypatch.setattr(ua.sys, "platform", "darwin")
+
+    ua._finish(root, {"status": "finished", "rounds_run": 2, "slept_minutes": 110, "best": "b"})
+    ua._finish(
+        root,
+        {
+            "status": "finished",
+            "rounds_run": 0,
+            "slept_minutes": 95,
+            "compute_failures": 3,
+            "compute_unavailable": "API Error: Can't reach the API server (ENOTFOUND)",
+            "stop_reason": "compute unavailable (AI unreachable): the AI that plans could not "
+            "be reached 3 rounds in a row",
+        },
+    )
+
+    assert "This Mac slept 110 min during the launch." in pushes[0]
+    assert "the AI that plans could not be reached 3 rounds in a row" in pushes[1]
+    assert "This Mac slept 95 min during the launch." in pushes[1]
+    assert "researchforge auto-run resume" in pushes[1]
+    assert (
+        "the AI that plans could not be reached"
+        in control.LoopControl.load(ua.rf_dir(root)).pause_reason
+    )
