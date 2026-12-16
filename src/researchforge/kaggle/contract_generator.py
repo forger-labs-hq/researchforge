@@ -26,9 +26,20 @@ if TYPE_CHECKING:
     from researchforge.kaggle.competition_reader import CompetitionMetadata
 
 
+def target_from_baseline(
+    baseline: float | None, direction: MetricDirection, improvement_pct: float = 0.03
+) -> float | None:
+    """The target a measured baseline sets; None until there is one to improve on."""
+    if baseline is None:
+        return None
+    if direction == MetricDirection.MAXIMIZE:
+        return baseline * (1.0 + improvement_pct)
+    return baseline * (1.0 - improvement_pct)
+
+
 def generate_contract_for_kaggle(
     metadata: CompetitionMetadata,
-    baseline_cv_score: float,
+    baseline_cv_score: float | None,
     artifacts_dir: Path,
     target_improvement_pct: float = 0.03,
 ) -> ContractSpec:
@@ -36,7 +47,7 @@ def generate_contract_for_kaggle(
 
     Args:
         metadata: Fully populated CompetitionMetadata (from competition_reader).
-        baseline_cv_score: Measured baseline score.
+        baseline_cv_score: Measured baseline score, or None when the first round measures it.
         artifacts_dir: Where to store contract artefacts.
         target_improvement_pct: Desired relative improvement, e.g. 0.03 = 3%.
             Applied in the correct direction (higher or lower) automatically.
@@ -50,10 +61,7 @@ def generate_contract_for_kaggle(
         else MetricDirection.MINIMIZE
     )
 
-    if direction == MetricDirection.MAXIMIZE:
-        target_value = baseline_cv_score * (1.0 + target_improvement_pct)
-    else:
-        target_value = baseline_cv_score * (1.0 - target_improvement_pct)
+    target_value = target_from_baseline(baseline_cv_score, direction, target_improvement_pct)
 
     primary_metric = PrimaryMetric(
         name=metadata.metric_name,

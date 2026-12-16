@@ -550,9 +550,14 @@ class OvernightOrchestrator:
             artifacts_dir=self.artifacts_dir,
         )
         if baseline_result.cv_score is None:
-            print(f"⚠️  Baseline measurement incomplete: {baseline_result.status}")
+            claim = (baseline_result.baseline_metrics or {}).get("title_claims_lb")
+            print(
+                "✅ Baseline not measured yet: the first round runs this notebook unchanged "
+                "and its score becomes the baseline"
+                + (f" (its title claims LB {claim}; that is not used)" if claim is not None else "")
+            )
         else:
-            print(f"✅ Baseline CV score: {baseline_result.cv_score:.4f}")
+            print(f"✅ Baseline score: {baseline_result.cv_score:.4f} (measured by running it)")
 
         # ── 8. Idea sources ───────────────────────────────────────────────────
         print("\n9️⃣  Gathering ideas (arXiv + kernels)...")
@@ -564,7 +569,7 @@ class OvernightOrchestrator:
         print("\n🔟  Generating experiment contract...")
         contract = generate_contract_for_kaggle(
             metadata=meta,
-            baseline_cv_score=baseline_result.cv_score or 0.0,
+            baseline_cv_score=baseline_result.cv_score,
             artifacts_dir=self.artifacts_dir,
             target_improvement_pct=target_improvement_pct,
         )
@@ -572,13 +577,11 @@ class OvernightOrchestrator:
             f"✅ Contract: {contract.objective.primary_metric.name} "
             f"({contract.objective.primary_metric.direction})"
         )
-        baseline_display = (
-            f"{baseline_result.cv_score:.4f}" if baseline_result.cv_score is not None else "N/A"
-        )
-        print(
-            f"   Baseline: {baseline_display}  Target: "
-            f"{contract.objective.primary_metric.target_value:.4f}"
-        )
+        target = contract.objective.primary_metric.target_value
+        if baseline_result.cv_score is not None and target is not None:
+            print(f"   Baseline: {baseline_result.cv_score:.4f}  Target: {target:.4f}")
+        else:
+            print("   Baseline and target: set by the first round")
 
         # ── 10. Approval screen ───────────────────────────────────────────────
         print("\n" + "─" * 60)
@@ -587,20 +590,12 @@ class OvernightOrchestrator:
         print(f"  GPU         : {selected_gpu.value.replace('_', ' ').title()}")
         print(f"  Baseline    : {kernel.title}")
         if baseline_result.cv_score is not None:
-            score_label = (
-                "LB score (from title)"
-                if baseline_result.status == "success_lb_score"
-                else "CV score"
-            )
-            print(f"  {score_label:<12}: {baseline_result.cv_score:.4f}")
+            print(f"  {'Score':<12}: {baseline_result.cv_score:.4f} (measured)")
         else:
-            print("  Baseline    : score not available — will be set after first experiment run")
+            print("  Score       : not measured yet — the first round runs it unchanged")
         print(f"  Metric      : {contract.objective.primary_metric.name}")
-        if baseline_result.cv_score is not None:
-            print(
-                f"  Target      : {contract.objective.primary_metric.target_value:.4f} "
-                f"(+{target_improvement_pct * 100:.0f}%)"
-            )
+        if target is not None:
+            print(f"  Target      : {target:.4f} (+{target_improvement_pct * 100:.0f}%)")
         print(f"  Budget      : {time_budget_hours}h / {max_experiments} experiments")
         print(f"  Ideas ready : {n_ideas}")
         print("─" * 60)

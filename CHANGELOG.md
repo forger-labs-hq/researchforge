@@ -25,6 +25,14 @@
   remote machine drops and nothing on it runs, so the log just went quiet. A launch now
   measures how long the computer slept and says so in its log, its summary and any alert
   ("This Mac slept 110 min during the launch.").
+- **A Kaggle-compute project's baseline is measured, not read off a notebook's title.** With
+  Kaggle compute, setup never ran the starting notebook: it took the number in a public
+  notebook's title and showed it as the "Baseline CV score", which every round then had to
+  beat. On playground-series-s6e12 that was 0.83906, from a title, where the notebook the
+  project started from measured 0.836606. Now setup says the baseline isn't measured yet,
+  shows a title's number only as what the title claims, and sets no target. The next round is
+  asked to run the starting notebook unchanged, and its score becomes the baseline and sets
+  the target, whether the round finishes at once or is collected later.
 
 ## 0.4.15 — Lost Kaggle outputs recovered, ended competitions stop, no guessed GPU quota (2026-12-14)
 

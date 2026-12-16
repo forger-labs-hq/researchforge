@@ -2610,7 +2610,7 @@ def prepare_round(
 
     next_batch = get_next_batch_status(artifacts_dir / "intelligence")
 
-    ctx_data = {
+    ctx_data: dict[str, Any] = {
         "round_num": round_num,
         "competition_slug": setup.competition_slug,
         "experiments_remaining": setup.max_experiments - (round_num - 1),
@@ -2777,6 +2777,16 @@ def prepare_round(
     }
 
     # Write context file for Claude to reference
+    from researchforge.kaggle.notebook_baseline import baseline_round_request
+
+    request = baseline_round_request(setup.baseline_result)
+    if request is not None:  # no round can be judged until the baseline is measured
+        ctx_data["baseline_round"] = request
+        if not up_next:  # what the person queued still comes first
+            ctx_data["recommended_next"] = request["recommended_next"]
+        ctx_data["proposal_schema"]["baseline_round"] = (
+            "<true only for the round that runs the starting notebook unchanged>"
+        )
     atomic_write_json(artifacts_dir / "pending_round_context.json", ctx_data)
     typer.echo(json.dumps(ctx_data, indent=2))
 
@@ -3565,6 +3575,11 @@ def execute_round(
 
     # Archive the used proposal
     proposal_path.rename(artifacts_dir / f"proposal_round_{round_num}.json")
+    from researchforge.kaggle.notebook_baseline import adopt_baseline_round
+
+    baseline_set = rnd.passed_full_benchmark and adopt_baseline_round(
+        artifacts_dir, round_num, rnd.full_result.metric_value if rnd.full_result else None
+    )
 
     result_data = {
         "round_num": round_num,
@@ -3578,6 +3593,8 @@ def execute_round(
         "error": (rnd.full_result.error_message if rnd.full_result else None)
         or (rnd.screening_result.error_message if rnd.screening_result else None),
     }
+    if baseline_set:
+        result_data["baseline_measured"] = result_data["full_metric"]
     result_data["tested_hypothesis"] = _mark_hypothesis_tested(
         artifacts_dir,
         proposal_data,
@@ -3836,6 +3853,12 @@ def run_parallel(
         # Archive proposal
         with contextlib.suppress(OSError):
             proposal_path.rename(artifacts_dir / f"proposal_round_{round_num}.json")
+        if rnd.passed_full_benchmark:
+            from researchforge.kaggle.notebook_baseline import adopt_baseline_round
+
+            measured = rnd.full_result.metric_value if rnd.full_result else None
+            if adopt_baseline_round(artifacts_dir, round_num, measured):
+                result["baseline_measured"] = result["full_metric"]
 
         return result
 

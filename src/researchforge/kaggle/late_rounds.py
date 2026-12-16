@@ -133,6 +133,10 @@ def _finish(artifacts_dir: Path, round_num: int, ref: str, version: object, stat
         result.metric_improved, None if result.passed else (result.error_message or "failed")
     )
     set_round_outcome(artifacts_dir, round_num, outcome)
+    if result.passed:
+        from researchforge.kaggle.notebook_baseline import adopt_baseline_round
+
+        adopt_baseline_round(artifacts_dir, round_num, result.metric_value)
     title = _round_title(artifacts_dir, round_num)
     if not result.passed:
         line = f"R{round_num} finished on Kaggle without a score: {result.error_message}"
