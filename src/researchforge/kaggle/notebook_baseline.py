@@ -34,7 +34,7 @@ class BaselineResult:
     kernel_title: str
     cv_score: float | None  # None = could not measure
     baseline_metrics: dict[str, Any]
-    status: str  # "success", "success_lb_score", "failed"
+    status: str  # "success", "pending_first_round", "success_measured_round"
 
 
 def find_best_public_kernel(
@@ -58,14 +58,15 @@ def run_baseline_on_kernel(
 ) -> BaselineResult:
     """Establish the baseline from the best public kernel.
 
-    For Kaggle/Competition GPU:
-      Pulls the kernel source code to use as the starting point for patches.
-      Records the public LB score extracted from the kernel title as the
-      baseline metric. This is honest: we label it "lb_score" not "cv_score".
+    For CPU: pulls the kernel source and runs it locally to measure a real score.
 
-    For CPU:
-      Pulls the kernel source and runs it locally to measure a real CV score.
-      Falls back to LB score extraction if local run fails.
+    Otherwise (Kaggle compute, or a local run that failed) the baseline is not
+    measured here: it is ``pending_first_round``, and the first round runs the
+    notebook unchanged on that compute; its score becomes the baseline
+    (`record_measured_baseline`). A score in the notebook's title is kept only as
+    what the title claims. It used to become the baseline itself, shown as
+    "Baseline CV score", from a notebook nobody had run: playground-s6e12 got
+    0.83906 that way, where the notebook it started from measured 0.836606.
     """
     if artifacts_dir is None:
         artifacts_dir = Path.cwd() / f".overnight_{competition_slug}"
@@ -109,26 +110,58 @@ def run_baseline_on_kernel(
                 status="success",
             )
 
-    # --- Step 4: Fall back to LB score (Kaggle GPU mode or local run failed)
-    if lb_score is not None:
-        _save_baseline_meta(baseline_dir, kernel_ref, kernel_title, lb_score, "lb_score")
-        return BaselineResult(
-            kernel_ref=kernel_ref,
-            kernel_title=kernel_title,
-            cv_score=lb_score,
-            baseline_metrics={"source": "kernel_title", "method": "lb_score_extraction"},
-            status="success_lb_score",
-        )
-
-    # --- Step 5: No score available — return None so caller shows warning
+    # --- Step 4: Not measured yet: the first round measures it ------------
     _save_baseline_meta(baseline_dir, kernel_ref, kernel_title, None, "not_measured")
     return BaselineResult(
         kernel_ref=kernel_ref,
         kernel_title=kernel_title,
         cv_score=None,
-        baseline_metrics={"source": "none", "reason": "no score in title, local run skipped"},
-        status="no_baseline",
+        baseline_metrics={
+            "source": "not measured yet",
+            "measured_by": "the first round, which runs this notebook unchanged",
+            "title_claims_lb": lb_score,
+        },
+        status=PENDING_FIRST_ROUND,
     )
+
+
+PENDING_FIRST_ROUND = "pending_first_round"
+MEASURED_BY_ROUND = "success_measured_round"
+
+
+def baseline_pending(result: BaselineResult | None) -> bool:
+    """Whether the baseline still waits for its first round to measure it."""
+    return result is None or result.cv_score is None
+
+
+def record_measured_baseline(
+    artifacts_dir: Path, result: BaselineResult | None, score: float, round_num: int
+) -> BaselineResult:
+    """The baseline, measured by a round that ran the starting notebook unchanged."""
+    from researchforge.kaggle.run_config import record_change
+
+    kernel_ref = result.kernel_ref if result else ""
+    measured = BaselineResult(
+        kernel_ref=kernel_ref,
+        kernel_title=result.kernel_title if result else "",
+        cv_score=score,
+        baseline_metrics={
+            "source": f"round R{round_num}",
+            "method": "measured_on_its_compute",
+            "title_claims_lb": (result.baseline_metrics or {}).get("title_claims_lb")
+            if result
+            else None,
+        },
+        status=MEASURED_BY_ROUND,
+    )
+    record_change(
+        artifacts_dir,
+        "baseline",
+        result.cv_score if result else None,
+        score,
+        via=f"measured by R{round_num} ({kernel_ref or 'the starting notebook'}, run unchanged)",
+    )
+    return measured
 
 
 # ---------------------------------------------------------------------------
@@ -262,3 +295,61 @@ def _save_baseline_meta(
             fh,
             indent=2,
         )
+
+
+def baseline_round_request(result: BaselineResult | None) -> dict[str, Any] | None:
+    """What prepare-round asks of the next round while the baseline is unmeasured, or None.
+
+    Nothing has measured where the project starts, so no round can be judged better or
+    worse yet. A number in a notebook's title is its author's claim, not a measurement.
+    """
+    if not baseline_pending(result):
+        return None
+    start_ref = result.kernel_ref if result else ""
+    notebook = f"`{start_ref}`" if start_ref else "the public notebook you will build on"
+    return {
+        "required": True,
+        "kernel_ref": start_ref,
+        "recommended_next": f"Measure the baseline: run {notebook} unchanged",
+        "instruction": (
+            f"The baseline is not measured yet, so this round measures it: run {notebook} "
+            "unchanged. Pull it (kaggle kernels pull <ref> -m), put its code in code_changes "
+            "as it is, attach the same inputs its kernel-metadata.json lists (dataset_sources, "
+            "kernel_sources, model_sources), set source_credit to the notebook and "
+            '"baseline_round": true. execute-round records its score as the baseline and '
+            "sets the target from it."
+        ),
+    }
+
+
+def adopt_baseline_round(artifacts_dir: Path, round_num: int, score: float | None) -> bool:
+    """Make round `round_num`'s score the baseline when it was the baseline round.
+
+    A round is the baseline round when its proposal said ``"baseline_round": true``
+    (prepare-round asks for one while the baseline is unmeasured). Called when a
+    round's score is known, right away or when the monitor collects it later.
+    Returns whether the baseline was set.
+    """
+    from researchforge.domain.contract import MetricDirection
+    from researchforge.kaggle.contract_generator import target_from_baseline
+    from researchforge.kaggle.orchestrator import OvernightSetup
+    from researchforge.kaggle.workspace import read_json
+
+    if score is None:
+        return False
+    proposal = read_json(artifacts_dir / f"proposal_round_{round_num}.json", {}) or {}
+    if not (isinstance(proposal, dict) and proposal.get("baseline_round") is True):
+        return False
+    setup_path = artifacts_dir / "overnight_setup.json"
+    setup = OvernightSetup.load(setup_path)
+    if not baseline_pending(setup.baseline_result):
+        return False  # measured already: a later re-run does not move it
+    setup.baseline_result = record_measured_baseline(
+        artifacts_dir, setup.baseline_result, score, round_num
+    )
+    if setup.contract is not None:
+        primary = setup.contract.objective.primary_metric
+        if primary.target_value is None:
+            primary.target_value = target_from_baseline(score, MetricDirection(primary.direction))
+    setup.save(setup_path)
+    return True

@@ -193,7 +193,10 @@ class PatchProposer:
         # Baseline
         primary = setup.contract.objective.primary_metric
         baseline_section = (
-            f"Baseline CV score: {self.baseline_score}\nTarget: {primary.target_value:.4f}\n"
+            f"Baseline score: {self.baseline_score}\nTarget: {primary.target_value:.4f}\n"
+            if self.baseline_score is not None and primary.target_value is not None
+            else "Baseline score: not measured yet (the first round runs the starting notebook "
+            "unchanged to measure it)\n"
         )
 
         # Ideas
