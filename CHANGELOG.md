@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+- **Repository auto-run stops paying for ideas a broken machine cannot run.** Each round
+  first re-runs your unchanged code (the screening baseline). When the remote machine had gone
+  away, that run failed, nothing ran, and the loop logged "No improvement", left the plan
+  "running" and its experiments "approved" for good, and paid the AI to plan the next idea. In
+  two 12-hour benchmark runs this happened in 89 of 101 runs and 43 of 52; the run whose
+  machine stayed up had none. Now:
+  - the round says so: "did not run: Screening baseline failed (…)", and "this is the machine,
+    not the idea", without counting it against the idea;
+  - the plan stays approved and the next round runs that same plan again instead of paying for
+    a new one, so its idea runs once the machine is back;
+  - after 3 rounds in a row like that, across launches too, auto-run pauses and sends one
+    high-priority alert. Nothing more launches until you check the machine and press Resume on
+    the dashboard (or run `researchforge auto-run resume`).
+  Replayed on those two runs' records, it pauses at run 15 of 101 and run 11 of 52, before the
+  86 and 41 runs that followed; the healthy run never pauses. A round whose AI can't be reached
+  at all ("Can't reach the API server … ENOTFOUND") counts the same way, not as a failed idea.
+  A plan that never ran and can no longer run (planned against an older baseline) is dropped,
+  and its idea can be planned again.
+- **An auto-run launch says when the computer slept.** In the same benchmark, runs that seemed
+  to hang for hours were a laptop with its lid closed: while it sleeps, its connection to a
+  remote machine drops and nothing on it runs, so the log just went quiet. A launch now
+  measures how long the computer slept and says so in its log, its summary and any alert
+  ("This Mac slept 110 min during the launch.").
+
 ## 0.4.15 — Lost Kaggle outputs recovered, ended competitions stop, no guessed GPU quota (2026-12-14)
 
 - **`ship branch` without a git name and email says how to set them, before doing any work.**
