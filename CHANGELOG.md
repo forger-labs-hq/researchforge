@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **Kaggle monitors no longer crash with "Too many open files".** Each read of a
+  project's experiment log left its database file open: the code used
+  `with sqlite3.connect(...)`, which saves changes but doesn't close the connection. On
+  Python 3.14 an unclosed connection stays open until the garbage collector happens to run,
+  which a mostly idle monitor rarely triggers. The open files built up to the 256 that
+  launchd allows a background job, and the monitor crashed and was restarted, cutting that
+  cycle's checks short. One monitor held its log open 96 times; the oldest crashed more than
+  50 times since early December. Every database connection is now closed when its read or
+  write ends, at all 33 places that opened one this way, plus the dashboard's two read-only
+  reads. A new test reads a real experiment log 60 cycles in a row with the garbage
+  collector off: before the fix it ended with 180 more files open, now with none.
 - **Repository auto-run stops paying for ideas a broken machine cannot run.** Each round
   first re-runs your unchanged code (the screening baseline). When the remote machine had gone
   away, that run failed, nothing ran, and the loop logged "No improvement", left the plan

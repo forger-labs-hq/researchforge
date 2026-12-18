@@ -31,6 +31,7 @@ import re
 import sqlite3
 import subprocess
 import time
+from contextlib import closing
 from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
@@ -46,6 +47,7 @@ from researchforge.kaggle.workspace import (
     read_json,
     slug_of,
 )
+from researchforge.storage.db import db_connection
 
 SCHEMA_VERSION = 1
 ACTIVE_WINDOW_HOURS = 24
@@ -254,7 +256,7 @@ def _read_overnight_experiments(
     if not db.exists():
         return [], {}
     try:
-        with _ro_connect(db) as conn:
+        with closing(_ro_connect(db)) as conn:
             present = {r["name"] for r in conn.execute("PRAGMA table_info(experiments)")}
             if not present:
                 _issue(issues, "warn", f"{db.name} has no experiments table yet")
@@ -1308,7 +1310,7 @@ def _read_repo(root: Path, repo_dir: Path) -> dict[str, Any]:
 
     imported_at: dict[str, str] = {}
     try:  # the domain model drops imported_at; read it directly (read-only)
-        with _ro_connect(repo_dir / "researchforge.db") as conn:
+        with closing(_ro_connect(repo_dir / "researchforge.db")) as conn:
             imported_at = {
                 r["hypothesis_id"]: r["imported_at"]
                 for r in conn.execute("SELECT hypothesis_id, imported_at FROM hypotheses")
@@ -1742,7 +1744,7 @@ def _plans_awaiting_approval(repo_dir: Path) -> set[str]:
     if not db.is_file():
         return set()
     try:
-        with sqlite3.connect(f"file:{db}?mode=ro", uri=True) as conn:
+        with db_connection(f"file:{db}?mode=ro", uri=True) as conn:
             rows = conn.execute(
                 "SELECT plan_id, status, created_at FROM experiment_plans"
             ).fetchall()
@@ -1754,7 +1756,7 @@ def _plans_awaiting_approval(repo_dir: Path) -> set[str]:
 
 def _plan_summary(repo_dir: Path, plan_id: str) -> str:
     try:
-        with sqlite3.connect(f"file:{repo_dir / 'researchforge.db'}?mode=ro", uri=True) as conn:
+        with db_connection(f"file:{repo_dir / 'researchforge.db'}?mode=ro", uri=True) as conn:
             row = conn.execute(
                 "SELECT record FROM experiment_plans WHERE plan_id = ?", (plan_id,)
             ).fetchone()

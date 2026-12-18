@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from researchforge.kaggle.workspace import atomic_write_json, read_json
+from researchforge.storage.db import db_connection
 
 BOARD_FILE = "kernel_board.json"
 MAX_ROWS = 200
@@ -53,7 +54,7 @@ def _tried(artifacts_dir: Path, refs: set[str]) -> dict[str, list[dict[str, Any]
     if not db.exists() or not refs:
         return {}
     try:
-        with sqlite3.connect(f"file:{db}?mode=ro", uri=True) as conn:
+        with db_connection(f"file:{db}?mode=ro", uri=True) as conn:
             rows = conn.execute(
                 "SELECT round_num, source_credit, patch_code, full_passed, full_metric, "
                 "rejected_reason FROM experiments ORDER BY round_num"

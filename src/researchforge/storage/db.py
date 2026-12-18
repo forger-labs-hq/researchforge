@@ -17,7 +17,10 @@ older databases.
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
 
 from researchforge.config.paths import db_path
 
@@ -308,6 +311,24 @@ _MIGRATIONS: dict[int, list[str]] = {
     8: _V8_TABLES,
     9: _V9_TABLES,
 }
+
+
+@contextmanager
+def db_connection(database: str | Path, **kwargs: Any) -> Iterator[sqlite3.Connection]:
+    """``sqlite3.connect`` as a ``with`` block that also closes the connection.
+
+    ``with sqlite3.connect(db) as conn:`` only commits (or rolls back) on exit; it
+    leaves the connection open until the garbage collector reaches it. A Kaggle
+    monitor runs for days and allocates little, so on Python 3.14 those handles
+    piled up to launchd's 256-file limit and the monitor crashed with "Too many
+    open files" (Errno 24). This keeps the commit-or-rollback and closes too.
+    """
+    conn = sqlite3.connect(database, **kwargs)
+    try:
+        with conn:
+            yield conn
+    finally:
+        conn.close()
 
 
 def get_connection(path: Path) -> sqlite3.Connection:

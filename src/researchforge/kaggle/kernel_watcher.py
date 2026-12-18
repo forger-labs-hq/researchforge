@@ -23,6 +23,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from researchforge.storage.db import db_connection
+
 if TYPE_CHECKING:
     from researchforge.ai.providers import AiProvider
 
@@ -522,7 +524,7 @@ def idea_relevance(artifacts_dir: Path, idea: str) -> dict[str, Any]:
     failed: list[set[str]] = []
     if db.exists() and words:
         try:
-            with sqlite3.connect(f"file:{db}?mode=ro", uri=True) as conn:
+            with db_connection(f"file:{db}?mode=ro", uri=True) as conn:
                 from researchforge.kaggle.experiment_loop import archived_rounds
 
                 hidden = archived_rounds(db.parent)

@@ -59,6 +59,7 @@ from pathlib import Path
 from typing import Any
 
 from researchforge.kaggle.workspace import atomic_write_json, read_json
+from researchforge.storage.db import db_connection
 
 SENSOR = "auto_run_sensor"
 CONFIG_FILE = "auto_run.json"
@@ -627,7 +628,7 @@ def rounds_today(artifacts_dir: Path) -> int:
         return 0
     today = datetime.now().date().isoformat()
     try:
-        with sqlite3.connect(f"file:{db}?mode=ro", uri=True) as conn:
+        with db_connection(f"file:{db}?mode=ro", uri=True) as conn:
             row = conn.execute(
                 "SELECT COUNT(*) FROM experiments WHERE started_at LIKE ?", (today + "%",)
             ).fetchone()
@@ -789,7 +790,7 @@ def budget_left(artifacts_dir: Path) -> tuple[int, int] | None:
     last_round = 0
     if db.is_file():
         try:
-            with sqlite3.connect(f"file:{db}?mode=ro", uri=True) as conn:
+            with db_connection(f"file:{db}?mode=ro", uri=True) as conn:
                 row = conn.execute("SELECT MAX(round_num) FROM experiments").fetchone()
             last_round = int(row[0] or 0)
         except sqlite3.Error:
