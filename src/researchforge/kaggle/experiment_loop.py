@@ -19,6 +19,7 @@ from researchforge.domain.contract import MetricDirection
 from researchforge.kaggle.benchmark_runner import BenchmarkRunner
 from researchforge.kaggle.orchestrator import OvernightSetup
 from researchforge.kaggle.patch_proposer import PatchProposer
+from researchforge.storage.db import db_connection
 
 # ---------------------------------------------------------------------------
 # Round-level data models
@@ -124,7 +125,7 @@ def recover_interrupted_round(artifacts_dir: Path) -> int | None:
     now = datetime.now().isoformat()
     if isinstance(round_num, int):
         db = artifacts_dir / "experiment_log.db"
-        with sqlite3.connect(db) as conn:
+        with db_connection(db) as conn:
             known = conn.execute(
                 "SELECT 1 FROM experiments WHERE round_num = ?", (round_num,)
             ).fetchone()
@@ -194,7 +195,7 @@ def delete_round(artifacts_dir: Path, round_num: int) -> bool:
     db = artifacts_dir / "experiment_log.db"
     if not db.exists():
         return False
-    with sqlite3.connect(db) as conn:
+    with db_connection(db) as conn:
         gone = conn.execute("DELETE FROM experiments WHERE round_num = ?", (round_num,)).rowcount
     for name in (ARCHIVE_FILE, "round_drivers.json"):
         data = read_json(artifacts_dir / name, {}) or {}
@@ -212,7 +213,7 @@ def load_rounds(db_path: Path, *, include_archived: bool = False) -> list[Experi
     """
     if not db_path.exists():
         return []
-    with sqlite3.connect(db_path) as conn:
+    with db_connection(db_path) as conn:
         try:
             rows = conn.execute(
                 "SELECT round_num, patch_description, patch_code, parent_round_num, branch_tag, "
@@ -329,7 +330,7 @@ class OvernightExperimentLoop:
     # ------------------------------------------------------------------
 
     def _init_database(self) -> None:
-        with sqlite3.connect(self.db_path) as conn:
+        with db_connection(self.db_path) as conn:
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS experiments (
                     round_num        INTEGER PRIMARY KEY,
@@ -404,7 +405,7 @@ class OvernightExperimentLoop:
         )
 
     def _next_round_num(self) -> int:
-        with sqlite3.connect(self.db_path) as conn:
+        with db_connection(self.db_path) as conn:
             row = conn.execute("SELECT MAX(round_num) FROM experiments").fetchone()
         return int(row[0] or 0) + 1
 
@@ -495,7 +496,7 @@ class OvernightExperimentLoop:
     # ------------------------------------------------------------------
 
     def _persist_round(self, r: ExperimentRound) -> None:
-        with sqlite3.connect(self.db_path) as conn:
+        with db_connection(self.db_path) as conn:
             conn.execute(
                 """
                 INSERT INTO experiments (

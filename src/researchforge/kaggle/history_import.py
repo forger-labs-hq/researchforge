@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from researchforge.kaggle.workspace import atomic_write_json, read_json
+from researchforge.storage.db import db_connection
 
 TABLE = "imported_experiments"
 MERGE_FILE = "history_merge.json"
@@ -39,7 +40,7 @@ def repo_dir_for(artifacts_dir: Path) -> Path | None:
 def _repo_metric(repo_dir: Path) -> tuple[str, str]:
     """(metric name, direction) from the repo project's newest contract."""
     try:
-        with sqlite3.connect(f"file:{repo_dir / 'researchforge.db'}?mode=ro", uri=True) as conn:
+        with db_connection(f"file:{repo_dir / 'researchforge.db'}?mode=ro", uri=True) as conn:
             row = conn.execute(
                 "SELECT record FROM contracts ORDER BY rowid DESC LIMIT 1"
             ).fetchone()
@@ -101,7 +102,7 @@ def import_repo_history(artifacts_dir: Path, *, force: bool = False) -> dict[str
     baseline = (repo.get("baselines") or [{}])[0].get("metric") if repo.get("baselines") else None
     now = datetime.now().isoformat(timespec="seconds")
     ran = [e for e in repo.get("experiments", []) if e.get("raw_status") not in _NOT_RUN]
-    with sqlite3.connect(artifacts_dir / "experiment_log.db") as conn:
+    with db_connection(artifacts_dir / "experiment_log.db") as conn:
         _ensure_table(conn)
         for e in ran:
             conn.execute(
@@ -182,7 +183,7 @@ def imported_experiments(artifacts_dir: Path) -> list[dict[str, Any]]:
     if not db.is_file():
         return []
     try:
-        with sqlite3.connect(f"file:{db}?mode=ro", uri=True) as conn:
+        with db_connection(f"file:{db}?mode=ro", uri=True) as conn:
             conn.row_factory = sqlite3.Row
             rows = [dict(r) for r in conn.execute(f"SELECT * FROM {TABLE} ORDER BY num")]
     except sqlite3.Error:  # no table: nothing imported yet
