@@ -21,6 +21,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from researchforge.kaggle.workspace import atomic_write_json, read_json
+from researchforge.storage.db import db_connection
 
 OUTPUTS_FILE = "round_outputs.json"
 LOG_FILE = "submissions_made.jsonl"
@@ -118,14 +119,12 @@ def _collected_without_file(artifacts_dir: Path, round_num: int) -> bool:
     ``NO_SUBMISSION_REASON`` when the second is missing, so the record is enough when
     Kaggle will not list the output again (it rate-limits notebooks with large ones).
     """
-    import sqlite3
-
     from researchforge.kaggle.benchmark_runner import NO_SUBMISSION_REASON
 
     db = artifacts_dir / "experiment_log.db"
     if not db.exists():
         return False
-    with sqlite3.connect(db) as conn:
+    with db_connection(db) as conn:
         row = conn.execute(
             "SELECT rejected_reason FROM experiments WHERE round_num = ?", (round_num,)
         ).fetchone()
@@ -229,13 +228,11 @@ LEADERBOARD_NOTE = (
 
 def leaderboard_table(artifacts_dir: Path, limit: int = 15) -> list[dict[str, Any]]:
     """Submitted rounds, newest first: round, title, local metric, LB score and status."""
-    import sqlite3
-
     lb = leaderboard_by_round(artifacts_dir)
     db = artifacts_dir / "experiment_log.db"
     local: dict[int, tuple[str, float | None]] = {}
     if lb and db.exists():
-        with sqlite3.connect(db) as conn:
+        with db_connection(db) as conn:
             for num, title, passed, metric in conn.execute(
                 "SELECT round_num, patch_description, full_passed, full_metric FROM experiments"
             ):
@@ -281,14 +278,12 @@ def _asked_or_submitted(artifacts_dir: Path) -> set[int]:
 
 def best_round(artifacts_dir: Path) -> tuple[int, str, float] | None:
     """(round, title, metric) of the best scored round in this competition's log."""
-    import sqlite3
-
     db = artifacts_dir / "experiment_log.db"
     if not db.exists():
         return None
     meta = read_json(artifacts_dir / "competition_metadata.json", {}) or {}
     minimize = str(meta.get("metric_direction", "")).lower() == "minimize"
-    with sqlite3.connect(db) as conn:
+    with db_connection(db) as conn:
         rows = conn.execute(
             "SELECT round_num, patch_description, full_metric, full_improved FROM experiments "
             "WHERE full_passed = 1 AND full_metric IS NOT NULL ORDER BY round_num"
@@ -307,15 +302,13 @@ def unscored_rounds(artifacts_dir: Path) -> list[tuple[int, str]]:
     A public notebook for a hidden-test competition prints no local score; Kaggle's
     leaderboard is the only measure of it, so it is offered for submission unscored.
     """
-    import sqlite3
-
     from researchforge.kaggle.benchmark_runner import UNSCORED_PATTERN
     from researchforge.kaggle.experiment_loop import archived_rounds
 
     db = artifacts_dir / "experiment_log.db"
     if not db.exists():
         return []
-    with sqlite3.connect(db) as conn:
+    with db_connection(db) as conn:
         rows = conn.execute(
             "SELECT round_num, patch_description, rejected_reason FROM experiments "
             "WHERE full_passed = 0 ORDER BY round_num"
@@ -373,8 +366,6 @@ def steered_candidates(
     Offered whether or not they beat the best: the person asked for that work, so they
     judge it. The note says what the round followed and, when it fell short, by how much.
     """
-    import sqlite3
-
     from researchforge.kaggle.benchmark_runner import UNSCORED_PATTERN
     from researchforge.kaggle.experiment_loop import archived_rounds
     from researchforge.kaggle.steering import steered_rounds
@@ -390,7 +381,7 @@ def steered_candidates(
     meta = read_json(artifacts_dir / "competition_metadata.json", {}) or {}
     minimize = str(meta.get("metric_direction", "")).lower() == "minimize"
     marks = ",".join("?" * len(followed))
-    with sqlite3.connect(db) as conn:
+    with db_connection(db) as conn:
         rows = conn.execute(
             "SELECT round_num, patch_description, full_passed, full_metric, rejected_reason "
             f"FROM experiments WHERE round_num IN ({marks}) ORDER BY round_num",
@@ -440,12 +431,10 @@ def round_title(artifacts_dir: Path, round_num: int) -> str:
     Read from the log, not the offer's text: an offer quotes the title and adds notes
     of its own, so the text cannot say where the title ends.
     """
-    import sqlite3
-
     db = artifacts_dir / "experiment_log.db"
     if not db.exists():
         return ""
-    with sqlite3.connect(db) as conn:
+    with db_connection(db) as conn:
         row = conn.execute(
             "SELECT patch_description FROM experiments WHERE round_num = ?", (round_num,)
         ).fetchone()

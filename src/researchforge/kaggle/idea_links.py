@@ -22,6 +22,7 @@ from typing import Any
 
 from researchforge.execution.log_signals import INFRASTRUCTURE_PATTERNS
 from researchforge.kaggle.workspace import read_json
+from researchforge.storage.db import db_connection
 
 IMPROVED, NO_IMPROVEMENT, FAILED = "improved", "no_improvement", "failed"
 INFRASTRUCTURE, PENDING = "infrastructure", "pending"
@@ -120,15 +121,13 @@ def relink_report(artifacts_dir: Path) -> dict[str, Any]:
     public notebook with no pool entry for it is counted under ``notebook_runs``;
     ``no_proposal`` rounds have no archived proposal to read.
     """
-    import sqlite3
-
     pool = read_json(artifacts_dir / "pending_hypotheses.json", [])
     pool = [h for h in pool if isinstance(h, dict)] if isinstance(pool, list) else []
     linked_now = {h.get("tested_in_round") for h in pool if h.get("tested_in_round")}
     rounds: dict[int, tuple[bool, str | None]] = {}
     db = artifacts_dir / "experiment_log.db"
     if db.is_file():
-        with sqlite3.connect(f"file:{db}?mode=ro", uri=True) as conn:
+        with db_connection(f"file:{db}?mode=ro", uri=True) as conn:
             for num, improved, reason in conn.execute(
                 "SELECT round_num, full_improved, rejected_reason FROM experiments"
             ):

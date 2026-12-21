@@ -9,10 +9,10 @@ replace the pending record, and an improved round is offered for submission.
 
 from __future__ import annotations
 
-import sqlite3
 from pathlib import Path
 
 from researchforge.kaggle.workspace import read_json
+from researchforge.storage.db import db_connection
 
 _STILL_RUNNING = ("running", "queued", "unknown")
 # Kaggle says 404 for a notebook it no longer has, and briefly for one just pushed; a
@@ -57,7 +57,7 @@ def collect(artifacts_dir: Path) -> list[str]:
 def _hours_since_start(artifacts_dir: Path, round_num: int) -> float:
     from datetime import datetime
 
-    with sqlite3.connect(artifacts_dir / "experiment_log.db") as conn:
+    with db_connection(artifacts_dir / "experiment_log.db") as conn:
         row = conn.execute(
             "SELECT started_at FROM experiments WHERE round_num=?", (round_num,)
         ).fetchone()
@@ -115,7 +115,7 @@ def _finish(artifacts_dir: Path, round_num: int, ref: str, version: object, stat
             ),
         )
     record_round_outputs(artifacts_dir, round_num, outputs)
-    with sqlite3.connect(artifacts_dir / "experiment_log.db") as conn:
+    with db_connection(artifacts_dir / "experiment_log.db") as conn:
         conn.execute(
             "UPDATE experiments SET full_passed=?, full_metric=?, full_improved=?, "
             "rejected_reason=? WHERE round_num=?",
@@ -153,7 +153,7 @@ def _finish(artifacts_dir: Path, round_num: int, ref: str, version: object, stat
 
 
 def _round_title(artifacts_dir: Path, round_num: int) -> str:
-    with sqlite3.connect(artifacts_dir / "experiment_log.db") as conn:
+    with db_connection(artifacts_dir / "experiment_log.db") as conn:
         row = conn.execute(
             "SELECT patch_description FROM experiments WHERE round_num=?", (round_num,)
         ).fetchone()

@@ -27,10 +27,11 @@ yes sends it.
 from __future__ import annotations
 
 import re
-import sqlite3
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
+
+from researchforge.storage.db import db_connection
 
 MAX_ATTEMPTS = 2
 # Failures older than this are history, not work: the loop has long moved on from them.
@@ -85,7 +86,7 @@ def _finished(artifacts_dir: Path, round_num: int) -> bool:
     db = artifacts_dir / "experiment_log.db"
     if not db.exists():
         return False
-    with sqlite3.connect(db) as conn:
+    with db_connection(db) as conn:
         row = conn.execute(
             "SELECT completed_at FROM experiments WHERE round_num = ?", (round_num,)
         ).fetchone()
@@ -138,7 +139,7 @@ def _rounds_after(artifacts_dir: Path, after: int) -> list[int]:
     }
     db = artifacts_dir / "experiment_log.db"
     if db.exists():
-        with sqlite3.connect(db) as conn:
+        with db_connection(db) as conn:
             nums |= {int(r[0]) for r in conn.execute("SELECT round_num FROM experiments")}
     return sorted(n for n in nums if n > after)
 

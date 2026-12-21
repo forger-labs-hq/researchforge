@@ -21,6 +21,7 @@ from researchforge.kaggle.orchestrator import OvernightError, OvernightOrchestra
 from researchforge.kaggle.run_config import round_time_limit_seconds
 from researchforge.kaggle.token_log import metered
 from researchforge.kaggle.workspace import atomic_write_json, read_json, resolve_artifacts_dir
+from researchforge.storage.db import db_connection
 
 kaggle_app = typer.Typer(
     name="kaggle",
@@ -2477,7 +2478,6 @@ def prepare_round(
       - Whether resynthesize is due (every 5 rounds)
     """
     import json
-    import sqlite3
 
     from researchforge.kaggle.compute_policy import ComputePolicy
     from researchforge.kaggle.orchestrator import OvernightSetup
@@ -2529,7 +2529,7 @@ def prepare_round(
     db_path = artifacts_dir / "experiment_log.db"
     round_num = 1
     if db_path.exists():
-        with sqlite3.connect(db_path) as conn:
+        with db_connection(db_path) as conn:
             conn.execute(
                 "CREATE TABLE IF NOT EXISTS experiments (round_num INTEGER PRIMARY KEY, "
                 "parent_round_num INTEGER, branch_tag TEXT, source_credit TEXT, "
@@ -3085,7 +3085,6 @@ def resynthesize(
     Claude reads the output before proposing the next round.
     """
     import json
-    import sqlite3
 
     from researchforge.kaggle.orchestrator import OvernightSetup
 
@@ -3104,7 +3103,7 @@ def resynthesize(
     # Build results summary from DB
     results_summary = []
     if db_path.exists():
-        with sqlite3.connect(db_path) as conn:
+        with db_connection(db_path) as conn:
             rows = conn.execute(
                 "SELECT round_num, patch_description, branch_tag, source_credit, "
                 "full_passed, full_metric, full_improved, rejected_reason "
@@ -3338,7 +3337,6 @@ def execute_round(
 ) -> None:
     """Execute the proposal at .overnight_<slug>/proposal.json. Prints result JSON."""
     import json
-    import sqlite3
     from datetime import datetime
 
     from researchforge.kaggle.benchmark_runner import BenchmarkRunner
@@ -3501,7 +3499,7 @@ def execute_round(
     loop.benchmark_runner = BenchmarkRunner(setup)
     loop._init_database()
 
-    with sqlite3.connect(db_path) as conn:
+    with db_connection(db_path) as conn:
         row = conn.execute("SELECT MAX(round_num) FROM experiments").fetchone()
         if row and row[0] is not None:
             round_num = row[0] + 1
@@ -3659,7 +3657,6 @@ def run_parallel(
         researchforge kaggle run-parallel titanic --max-workers 2
     """
     import json
-    import sqlite3
     import threading
     from concurrent.futures import ThreadPoolExecutor, as_completed
     from datetime import datetime
@@ -3759,7 +3756,7 @@ def run_parallel(
 
     # Get base round_num (we'll assign sequential ones under a lock)
     _round_counter: list[int] = [1]
-    with sqlite3.connect(db_path) as conn:
+    with db_connection(db_path) as conn:
         row = conn.execute("SELECT MAX(round_num) FROM experiments").fetchone()
         if row and row[0] is not None:
             _round_counter[0] = row[0] + 1
@@ -3940,7 +3937,6 @@ def finish(
 ) -> None:
     """Generate the morning report and send push notification. Call when all rounds are done."""
     import json
-    import sqlite3
     from datetime import datetime
 
     from researchforge.kaggle.experiment_loop import (
@@ -3965,7 +3961,7 @@ def finish(
     rounds = []
     start_time = datetime.now()
     if db_path.exists():
-        with sqlite3.connect(db_path) as conn:
+        with db_connection(db_path) as conn:
             rows = conn.execute(
                 "SELECT round_num, patch_description, patch_code, parent_round_num, branch_tag, "
                 "source_credit, screening_passed, screening_metric, screening_duration, "

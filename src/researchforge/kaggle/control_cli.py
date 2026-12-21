@@ -32,6 +32,7 @@ from researchforge.kaggle.workspace import (
     read_json,
     resolve_artifacts_dir,
 )
+from researchforge.storage.db import db_connection
 from researchforge.utils.output import JsonOption
 
 _LOCAL_TARGETS = {"cpu"}
@@ -61,7 +62,7 @@ def _repo_project(d: Path) -> dict[str, Any] | None:
     if not db.is_file():
         return None
     try:
-        with sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=2.0) as conn:
+        with db_connection(f"file:{db}?mode=ro", uri=True, timeout=2.0) as conn:
             (count,) = conn.execute("SELECT COUNT(*) FROM experiments").fetchone()
     except sqlite3.Error:
         count = 0
