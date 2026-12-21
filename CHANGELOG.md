@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.16 — Auto-run stops paying for a broken machine, measured Kaggle baselines, monitors stop crashing (2026-12-21)
+
 - **Kaggle monitors no longer crash with "Too many open files".** Each read of a
   project's experiment log left its database file open: the code used
   `with sqlite3.connect(...)`, which saves changes but doesn't close the connection. On
