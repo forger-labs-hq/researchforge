@@ -6,7 +6,6 @@ import os
 from pathlib import Path
 from typing import Annotated
 
-import click
 import typer
 
 from researchforge.score_audit.models import AuditReport, FindingStatus, Verdict
@@ -66,13 +65,20 @@ def _run_old_trail_command(ctx: typer.Context, name: str, json_output: bool) -> 
             os.chdir(root)
     args = [name, *ctx.args, *(["--json"] if json_output else [])]
     command = typer.main.get_command(trail_app)
+    # Typer 0.29 bundles its own click (typer._click) and a plain install has no
+    # `click` to import, so the forwarded command's exit is read off the exception.
     try:
-        command.main(args=args, prog_name="researchforge trail", standalone_mode=False)
-    except click.exceptions.Exit as exc:
-        raise typer.Exit(exc.exit_code) from None
-    except click.ClickException as exc:
-        exc.show()
-        raise typer.Exit(exc.exit_code) from None
+        code = command.main(args=args, prog_name="researchforge trail", standalone_mode=False)
+    except Exception as exc:  # noqa: BLE001 - click's Exit / usage errors, either copy
+        exit_code = getattr(exc, "exit_code", None)
+        if not isinstance(exit_code, int):
+            raise
+        show = getattr(exc, "show", None)
+        if callable(show):
+            show()
+        raise typer.Exit(exit_code) from None
+    if isinstance(code, int) and code:
+        raise typer.Exit(code)
 
 
 def audit_command(
