@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.20 — The leak scan checks the split on its rows, from a split manifest (2026-12-23)
+
 - **`researchforge audit` checks the split on its rows, from a split manifest.** Reading
   the code finds the pattern; the manifest counts it. A benchmark that writes
   `artifacts/split_manifest.json` (held-out and training ids, any group columns, and
