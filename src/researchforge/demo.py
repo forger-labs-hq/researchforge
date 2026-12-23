@@ -248,8 +248,30 @@ def run_demo(target: Path) -> dict[str, Any]:
         _cli("experiment", "approve", "plan-001", "--yes")
         _cli("experiment", "run", "plan-001", "--no-monitor")
         report: dict[str, Any] = json.loads(_cli("results", "show", "run-001", "--json"))
+    _mark_as_demo(target)
     report["baseline"] = baseline
     return report
+
+
+def _mark_as_demo(target: Path) -> None:
+    """Leave a marker inside the demo's own project folder.
+
+    A demo in a temporary folder is never added to the machine-wide registry, and the
+    demo writes nothing outside its folder, so the dashboard, opened from anywhere
+    else, finds it by this marker instead of showing an empty page.
+    """
+    from datetime import UTC, datetime
+
+    from researchforge import __version__
+    from researchforge.config.registry import DEMO_MARKER
+
+    marker = {
+        "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "version": __version__,
+    }
+    (target / ".researchforge" / DEMO_MARKER).write_text(
+        json.dumps(marker, indent=2) + "\n", encoding="utf-8"
+    )
 
 
 def _reason(row: dict[str, Any]) -> str:

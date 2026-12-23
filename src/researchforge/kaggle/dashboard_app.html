@@ -983,6 +983,7 @@ function vHome() {
   ];
   let h = `<div class="grid g4 mb">${tiles.map(([l, v, c, s]) => `<div class="card stat"><div class="v" style="color:${c}">${v}</div><div class="l">${l}</div><div class="dim" style="font-size:11px">${esc(s)}</div></div>`).join("")}</div>`;
   h += starCard(live);
+  if (!live.length && !S.route.q) h += emptyHomeCard();
   const qs = questionsOf(ps).filter(x => match(x.p.name, x.q.question));
   const needs = qs.filter(x => !isOffer(x)), offers = qs.filter(isOffer);
   if (needs.length) {
@@ -1010,7 +1011,7 @@ function vHome() {
     '<div class="empty">No recorded events yet.</div>'}</div></div></div>`;
 
   const cards = ps.filter(p => match(p.name, p.root, p.kinds, p.state, CATEGORY[p.category]));
-  if (!cards.length) h += `<div class="sec">Projects</div><div class="empty">No project matches “${esc(S.route.q)}”.</div>`;
+  if (!cards.length && S.route.q) h += `<div class="sec">Projects</div><div class="empty">No project matches “${esc(S.route.q)}”.</div>`;
   for (const [c, list] of byCategory(cards, p => p.category)) {
     h += `<div class="sec">${CATEGORY[c]} <span class="sub">${list.length}</span></div><div class="grid g2">${list.map(projectCard).join("")}</div>`;
   }
@@ -1037,13 +1038,24 @@ function projectCard(p) {
     <div class="flex mt sub">Scheduler: ${sched}<span class="right">active ${when(p.last_activity_at)}</span></div>
     ${p.overnight && p.overnight.sensors && p.overnight.sensors.next_cycle_at ? `<div class="sub">Next sensor cycle: ${when(p.overnight.sensors.next_cycle_at)}${p.overnight.sensors.monitor_alive ? "" : ' <span class="dim">(monitor not running)</span>'}</div>` : ""}
     ${dl ? `<div class="sub">⏳ Deadline: <b>${esc(countdown(dl))}</b> <span class="dim">(${esc(dl.slice(0, 10))})</span></div>` : ""}
+    ${p.temp_demo ? `<div class="sub mt">🧪 The demo, in a temporary folder: open its runs here, or <code>cd ${shortPath(p.root)}</code> for <code>researchforge validate run-001</code>. The system deletes the folder sooner or later.</div>` : ""}
     ${issues(p.issues, ["error", "warn"])}</div></div>`;
+}
+// K-1: an empty dashboard says where it looked and why a project may be missing,
+// instead of a page of zeros (most often: the demo ran in a temporary folder).
+function emptyHomeCard() {
+  const d = S.data.discovery;
+  return `<div class="card mb"><div class="hd title">No ResearchForge project found</div><div class="bd">
+    <div>The dashboard looked in ${d.scan_roots.length ? d.scan_roots.map(r => `<code>${shortPath(r)}</code>`).join(", ") : "no folder (it started outside any project)"}, the project registry and the temporary folders.</div>
+    <div class="mt">Projects in a temporary folder are never registered. A demo run with this version is found there anyway (two folder levels down at most). For an older demo, or a project anywhere else, add its folder to <code>~/.config/researchforge/dashboard.json</code> → <code>{"scan_roots": ["/path/to/folder"]}</code>; this page picks it up on its next refresh.</div>
+    <div class="mt">To try it: <code>researchforge demo ~/researchforge-demo</code>. On your own repository: <code>researchforge init</code> inside it, or <code>/researchforge-start</code> in Claude Code.</div></div></div>`;
 }
 function discoveryPanel() {
   const d = S.data.discovery;
   return `<details class="card mt" ${det("discovery", false)}><summary><span class="title">Workspace discovery</span><span class="sub">${plural(d.locations_found, "location")} from ${plural(d.scan_roots.length, "root")} · depth ${d.scan_depth}</span></summary><div class="bd">
     <div class="kv"><div>Started in</div><div class="mono">${shortPath(d.cwd)}</div><div>Scan roots</div><div class="mono">${d.scan_roots.map(shortPath).join("<br>")}</div>
     <div>Registry</div><div class="mono">${shortPath(d.registry_path)}</div>
+    <div>Temporary demos</div><div class="mono">${(d.temp_demos || []).length ? d.temp_demos.map(shortPath).join("<br>") : "none"}</div>
     <div>Missing paths</div><div class="mono">${d.missing_registered_paths.length ? d.missing_registered_paths.map(shortPath).join("<br>") : "none"}</div>
     <div>Scan errors</div><div class="mono">${d.errors.length ? d.errors.map(esc).join("<br>") : "none"}</div>
     <div>Hidden</div><div class="mono">${(d.hidden_roots || []).length ? d.hidden_roots.map(shortPath).join("<br>") : "none"}</div></div>

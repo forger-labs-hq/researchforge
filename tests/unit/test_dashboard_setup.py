@@ -426,7 +426,7 @@ class TestUpNext:
             control.ask_submission(d, n, f"Submit R{n} to Kaggle?", require_output=False)
         # The agent offering a round the engine already offered gets the same question back.
         again = control.ask_submission(d, 5, "Submit R5 (agent)?", require_output=False)
-        assert again.question == "Submit R5 to Kaggle?"
+        assert again.question.startswith("Submit R5 to Kaggle? Public leaderboard share:")
         steered = steering.steered_rounds(d)
         exps = [{"num": n, "source": "kaggle", "steered": steered.get(n, [])} for n in (3, 4, 5)]
         qs = dashboard_state._questions(d, None, exps, SLUG)

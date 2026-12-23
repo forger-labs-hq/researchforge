@@ -186,8 +186,8 @@ def test_offer_submission_command(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     run = CliRunner().invoke(kaggle_app, ["offer-submission", SLUG, "22", "--note", "claims 0.500"])
     assert run.exit_code == 0, run.output
     (q,) = control.open_interactions(d)
-    assert q.answer_key == "round:22" and q.question == (
-        "Submit R22 'idea 22' (claims 0.500) to Kaggle?"
+    assert q.answer_key == "round:22" and q.question.startswith(
+        "Submit R22 'idea 22' (claims 0.500) to Kaggle? Public leaderboard share:"
     )
 
 

@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+- **The dashboard no longer opens empty after a demo in a temporary folder.** Run
+  `researchforge demo` in a temporary folder (`cd $(mktemp -d) && researchforge demo`),
+  open the dashboard from any other folder, and it listed nothing: temporary folders are
+  never added to the project registry (#67), and the demo writes nothing outside its own
+  folder. The demo now leaves a marker in its own `.researchforge/` folder, and the
+  dashboard looks for it up to two folder levels down in the system's temporary folders
+  (rescanned at most once a minute, about 75 ms on a Mac with 16,800 files there). The
+  demo is listed with its runs and a note saying it is in a temporary folder that the
+  system deletes sooner or later; it disappears with the folder, so nothing goes stale as
+  in #67. `hidden_roots` hides it like any project. An empty dashboard now says where it
+  looked and why a project can be missing, instead of a page of zeros.
+- **A submission question says how much of the test set the public leaderboard scores.**
+  How far a public score predicts the final one depends on how much of the test set it
+  covers (on Enveda, the public order of the 18 best submissions said almost nothing about
+  their private order: Spearman 0.17). Kaggle's API doesn't give participants the share, so "Submit R21 to Kaggle?" now quotes the sentence from the competition's own
+  pages that states it, naming the page, or says "unknown" when no page does. It is never
+  guessed. Of the ten competitions running here on 23 Dec, two state it: Gemma 4
+  Developer Agent ("evenly divided between the public and private splits") and Santa 2026
+  ("There is no public/private leaderboard split"); the other eight say "unknown". The
+  pages are read once per competition and kept for a week.
+
 ## 0.4.17 — Gains inside the noise don't count, Kaggle CPU rounds, a per-run cost ledger, Colab stops after sleep (2026-12-23)
 
 - **A Kaggle gain inside the score's own noise no longer counts as an improvement.** A

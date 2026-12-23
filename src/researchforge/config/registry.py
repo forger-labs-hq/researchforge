@@ -98,12 +98,62 @@ def register_project(root: Path) -> RegistryEntry:
     return entry
 
 
+def temporary_bases() -> list[Path]:
+    """The system's temporary folders (resolved, no duplicates)."""
+    bases: list[Path] = []
+    for base in (Path(tempfile.gettempdir()), Path("/tmp"), Path("/private/tmp")):
+        resolved = base.resolve()
+        if resolved not in bases:
+            bases.append(resolved)
+    return bases
+
+
 def _is_temporary_project(root: Path) -> bool:
     resolved = root.resolve()
-    return any(
-        resolved.is_relative_to(base.resolve())
-        for base in (Path(tempfile.gettempdir()), Path("/tmp"), Path("/private/tmp"))
-    )
+    return any(resolved.is_relative_to(base) for base in temporary_bases())
+
+
+DEMO_MARKER = "demo.json"
+"""`researchforge demo` writes this into its project's own `.researchforge/` folder.
+
+A demo in a temporary folder is never registered (see `touch_project`), and the demo
+writes nothing outside its own folder, so this marker is how the dashboard finds it.
+"""
+
+TEMP_DEMO_DEPTH = 2
+"""How deep under each temporary folder to look for a demo: `researchforge demo /tmp/x`
+is one level down, `cd $(mktemp -d) && researchforge demo` two."""
+
+
+def find_temporary_demos(depth: int = TEMP_DEMO_DEPTH) -> list[Path]:
+    """Demo projects in temporary folders, found by their marker (read-only, shallow)."""
+    found: list[Path] = []
+
+    def walk(folder: Path, left: int) -> None:
+        try:
+            it = os.scandir(folder)
+        except OSError:
+            return
+        with it:
+            for entry in it:
+                # Hidden folders hold no demo; pytest's own temp trees are skipped so
+                # a test suite's demo runs never show up on a real dashboard.
+                if entry.name.startswith((".", "pytest-of-")):
+                    continue
+                try:
+                    if not entry.is_dir(follow_symlinks=False):
+                        continue
+                except OSError:
+                    continue
+                path = Path(entry.path)
+                if (path / ".researchforge" / DEMO_MARKER).is_file():
+                    found.append(path.resolve())
+                elif left > 1:
+                    walk(path, left - 1)
+
+    for base in temporary_bases():
+        walk(base, depth)
+    return sorted(set(found))
 
 
 def touch_project(root: Path) -> RegistryEntry | None:

@@ -852,6 +852,23 @@ def submission_round(question: str, options: list[str] | None = None) -> int | N
     return int(m.group(1))
 
 
+def _with_public_share(artifacts_dir: Path, question: str) -> str:
+    """The question, ending with how much of the test set the public leaderboard scores.
+
+    Quoted from the competition's own pages, or "unknown"; never guessed (K-2).
+    """
+    from researchforge.kaggle.public_share import public_share, share_line
+
+    if "Public leaderboard" in question:
+        return question
+    slug = artifacts_dir.name.removeprefix(".overnight_")
+    try:
+        line = share_line(public_share(artifacts_dir, slug))
+    except Exception:  # a convenience line must never stop the question being asked
+        line = share_line({"status": "unreadable"})
+    return f"{question} {line}"
+
+
 def ask_submission(
     artifacts_dir: Path,
     round_num: int,
@@ -884,6 +901,7 @@ def ask_submission(
     for open_item in open_interactions(artifacts_dir):
         if open_item.kind == "submission_approval" and open_item.answer_key == key:
             return open_item
+    question = _with_public_share(artifacts_dir, question)
     item = request_interaction(
         artifacts_dir,
         question,
