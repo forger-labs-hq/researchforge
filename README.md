@@ -12,6 +12,8 @@
 
 <p>⭐ If ResearchForge saves you a night of babysitting experiments, <a href="https://github.com/forger-labs-hq/researchforge">a star</a> helps other researchers find it.</p>
 
+<p>Results we publish, including the losses: <a href="https://www.researchforgehq.com/benchmarks">MLE-bench, where plain Claude Code still leads</a> · <a href="https://www.researchforgehq.com/blog/kaggle-standings-december-2026">our Kaggle standings, December 2026</a></p>
+
 <p>Give it a Kaggle competition or your repository before bed. On Kaggle it keeps your score current: every hour it finds the public notebooks scoring above you and turns them into rounds, then auto-run keeps experimenting on top of them. On your repository, an AI proposes experiments and ResearchForge measures each one against a frozen baseline, keeping only real wins. Nothing is submitted or shipped without your yes. Inspired by https://github.com/karpathy/autoresearch . </p>
 
 <p>

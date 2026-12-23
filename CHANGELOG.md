@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.17 — Gains inside the noise don't count, Kaggle CPU rounds, a per-run cost ledger, Colab stops after sleep (2026-12-23)
+
 - **A Kaggle gain inside the score's own noise no longer counts as an improvement.** A
   round was kept, and offered for submission, if it beat the reference by any amount. The
   quantum-circuit project scored every round under one fixed verifier salt, while Kaggle
