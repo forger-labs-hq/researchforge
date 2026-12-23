@@ -95,11 +95,19 @@ def audit_command(
             help="Kaggle competition slug, when the folder holds more than one project.",
         ),
     ] = None,
+    manifest: Annotated[
+        Path | None,
+        typer.Option(
+            "--manifest",
+            help="Split manifest to check (default: artifacts/split_manifest.json).",
+        ),
+    ] = None,
     json_output: JsonOption = False,
 ) -> None:
     """Can this folder's local score be trusted? Read-only; needs no project.
 
-    Reads the split code for held-out answers left on the training side, compares
+    Reads the split code (and, from a split manifest, the split's rows) for held-out
+    answers left on the training side, compares
     local with leaderboard scores, reports what is known about noise, and checks
     whether an experiment could edit what decides its score. Ends with a verdict:
     trusted, not trusted, or unknown.
@@ -115,7 +123,7 @@ def audit_command(
     if not root.is_dir():
         typer.secho(f"❌ Not a folder: {root}", fg=typer.colors.RED, err=True)
         raise typer.Exit(1)
-    report = run_audit(root, competition)
+    report = run_audit(root, competition, manifest)
     if json_output:
         echo_model(report)
         return

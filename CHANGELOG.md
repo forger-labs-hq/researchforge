@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- **`researchforge audit` checks the split on its rows, from a split manifest.** Reading
+  the code finds the pattern; the manifest counts it. A benchmark that writes
+  `artifacts/split_manifest.json` (held-out and training ids, any group columns, and
+  optionally the table they come from; `researchforge.split_manifest` writes it, or
+  write the same JSON by hand) gets a "split data" check:
+  - **group overlap:** the share of held-out groups that also have training rows.
+    Enveda's split code, run on the competition's synthetic training file: 100 of 100
+    held-out structures still in the library; with whole structures held out, 0.
+  - **the same row on both sides.**
+  - with the table (CSV; Parquet when pandas is installed): **near-duplicates**, compared
+    with how often training rows repeat each other; **a target copied into a feature**;
+    and **a feature that tells the two sides apart** (AUC 0.75 or more is a warning).
+  - nomad2018's training file repeats lattice features with different targets: 62.1%
+    of held-out rows repeat a training row, as do 61.5% of training rows among
+    themselves, so it passes. Spooky passes with nothing in common across its split.
+
+  The baseline skill now asks a benchmark that holds data out to hold out whole groups
+  and to write the manifest. `--manifest PATH` points the audit at another file.
+
 ## 0.4.19 — researchforge audit: can the local score be trusted? The event trail is now researchforge trail (2026-12-23)
 
 - **`researchforge audit`: can this folder's local score be trusted?** Point it at a
