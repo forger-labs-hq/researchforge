@@ -10,8 +10,10 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from researchforge import demo
+from researchforge import __version__, demo
 from researchforge.cli import app
+from researchforge.config import registry
+from researchforge.config.registry import find_temporary_demos
 from researchforge.execution.experiments import RunSummary
 from researchforge.experiments import cli as experiments_cli
 from researchforge.utils import star_prompt
@@ -63,6 +65,37 @@ def test_the_demo_leaves_a_real_project_to_keep_exploring(
     assert "exp-001: validated" in validate.output
     report = json.loads(cli_runner.invoke(app, ["results", "show", "run-001", "--json"]).output)
     assert [r["experiment_id"] for r in report["candidates"]] == ["exp-001"]
+
+
+def test_the_dashboard_finds_a_demo_left_in_a_temporary_folder(
+    cli_runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # K-1: `cd $(mktemp -d) && researchforge demo`, then the dashboard opened from any
+    # other folder was empty. Temporary folders are never registered, and the demo
+    # writes nothing outside its own folder, so the demo leaves a marker inside it.
+    from researchforge.kaggle import dashboard_state
+
+    temp = tmp_path / "T"  # stands in for the system's temporary folder
+    target = temp / "tmp.k1" / "researchforge-demo"
+    assert cli_runner.invoke(app, ["demo", str(target)]).exit_code == 0
+    marker = json.loads((target / ".researchforge" / registry.DEMO_MARKER).read_text())
+    assert marker["version"] == __version__
+    assert registry.load_registry() == []  # still nothing written outside the folder
+
+    monkeypatch.setattr(registry, "temporary_bases", lambda: [temp.resolve()])
+    monkeypatch.setattr(registry, "find_temporary_demos", find_temporary_demos)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    state = dashboard_state.build_state(elsewhere)
+
+    [project] = state["projects"]
+    assert project["location"] == str(target.resolve())
+    assert project["temp_demo"] is True
+    assert len(project["experiments"]) == 3
+    [note] = [i for i in project["issues"] if "temporary folder" in i["message"]]
+    assert str(target.resolve()) in note["message"]
+    assert note["hint"] == "For a demo that stays: researchforge demo ~/researchforge-demo"
+    assert state["discovery"]["temp_demos"] == [str(target.resolve())]
 
 
 def test_an_existing_folder_is_never_overwritten(cli_runner: CliRunner, tmp_path: Path) -> None:

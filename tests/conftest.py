@@ -63,10 +63,20 @@ def _isolated_researchforge_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 
     registry = tmp_path / "rf-config" / "overnight_registry.json"
     monkeypatch.setattr(workspace, "registry_path", lambda: registry)
+    # Nor may a `researchforge demo` left in the machine's real temporary folder
+    # appear in a test's discovery; tests that need one pass their own folders.
+    from researchforge.config import registry as core_registry
+
+    monkeypatch.setattr(core_registry, "find_temporary_demos", lambda depth=2: [])
+    monkeypatch.setattr(workspace, "_temp_demo_cache", None)
     # Never ask Kaggle's API about a competition from a test.
     from researchforge.kaggle import kernel_watcher
 
     monkeypatch.setattr(kernel_watcher, "_max_daily", lambda artifacts_dir: None)
+    # Nor read its pages for the public-leaderboard share a submission question names.
+    from researchforge.kaggle import public_share
+
+    monkeypatch.setattr(public_share, "_read_pages", lambda slug: None)
     # Plugins installed in the dev environment must not change what tests see.
     from researchforge import plugins
 

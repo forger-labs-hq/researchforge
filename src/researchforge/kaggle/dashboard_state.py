@@ -1892,6 +1892,15 @@ def _build_project(
     experiments = (o["experiments"] if o else []) + (r["experiments"] if r else [])
     hypotheses = (o["hypotheses"] if o else []) + (r["hypotheses"] if r else [])
     issues = (o["issues"] if o else []) + (r["issues"] if r else [])
+    if "temp-demo" in loc.found_by:
+        _issue(
+            issues,
+            "info",
+            f"The `researchforge demo` project, in a temporary folder: {root}. "
+            "Temporary folders are never registered, so the dashboard found it by the "
+            "marker the demo left there. The system deletes that folder sooner or later.",
+            "For a demo that stays: researchforge demo ~/researchforge-demo",
+        )
     if o is not None and od is not None and attach_repo:
         from researchforge.kaggle.history_import import merge_status
 
@@ -2052,6 +2061,7 @@ def _build_project(
         "role": role,
         "state": state,
         "found_by": sorted(loc.found_by),
+        "temp_demo": "temp-demo" in loc.found_by,
         "last_activity_at": _iso(last_ts),
         "merge_candidates": ([o["merge_candidate"]] if o and o.get("merge_candidate") else [])
         + (r["merge_candidates"] if r else []),

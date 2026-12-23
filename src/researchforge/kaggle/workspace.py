@@ -242,6 +242,31 @@ def _core_registry_entries() -> list[dict[str, Any]]:
         return []
 
 
+_TEMP_DEMO_TTL = 60.0
+_temp_demo_cache: tuple[float, list[Path]] | None = None
+
+
+def temporary_demos() -> list[Path]:
+    """`researchforge demo` projects in temporary folders, rescanned at most once a minute.
+
+    Temporary folders are never registered, so without this a demo run in one leaves
+    the dashboard empty when it is opened from anywhere else (K-1).
+    """
+    import time
+
+    global _temp_demo_cache
+    now = time.monotonic()
+    if _temp_demo_cache is None or now - _temp_demo_cache[0] > _TEMP_DEMO_TTL:
+        try:
+            from researchforge.config.registry import find_temporary_demos
+
+            found = find_temporary_demos()
+        except Exception:  # discovery is best-effort; a scan error must not blank the page
+            found = []
+        _temp_demo_cache = (now, found)
+    return [d for d in _temp_demo_cache[1] if (d / REPO_DIR_NAME).is_dir()]
+
+
 def _configured_scan_roots() -> list[Path]:
     roots: list[Path] = []
     cfg = read_json(dashboard_config_path(), {})
@@ -415,6 +440,11 @@ def discover_locations(
             loc.registry_name = e.get("name") or ""
         else:
             missing_registered.append(str(root))
+    temp_demos = temporary_demos()
+    for root in temp_demos:
+        loc = loc_for(root)
+        loc.found_by.add("temp-demo")
+        loc.repo_dir = root / REPO_DIR_NAME
 
     hidden = _hidden_roots()
 
@@ -438,6 +468,7 @@ def discover_locations(
         "hidden_roots": sorted(str(loc.root) for loc in hidden_locs),
         "locations_found": len(locations),
         "missing_registered_paths": missing_registered,
+        "temp_demos": [str(d) for d in temp_demos if not is_hidden(d)],
         "errors": errors[:20],
     }
     return locations, report
