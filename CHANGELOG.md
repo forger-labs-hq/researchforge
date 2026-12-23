@@ -2,6 +2,55 @@
 
 ## Unreleased
 
+- **A Kaggle gain inside the score's own noise no longer counts as an improvement.** A
+  round was kept, and offered for submission, if it beat the reference by any amount. The
+  quantum-circuit project scored every round under one fixed verifier salt, while Kaggle
+  scores under secret salts: R8 looked better than R7 locally and was worse on Kaggle
+  (33.64306 against 33.64340). A round whose score moves between evaluations now scores
+  itself several times and prints `SCORE_SPREAD: <standard deviation>` under the score. It
+  then counts as an improvement, and as the new best to offer, only by more than that
+  spread; a gain inside it is reported as "within noise". Rounds that print no spread are
+  judged as before. A notebook's own "± 0.002" is not read as the spread: that is usually its
+  fold-to-fold spread, much wider than the noise in the mean, and would hide real small gains.
+- **Kaggle CPU: Kaggle rounds that need no GPU no longer take a GPU session.** Kaggle runs
+  only two GPU notebooks per account at a time, and every Kaggle round asked for a GPU, so
+  Santa's optimizer and the quantum verifier held sessions they never used, and Playground
+  R19 and quantum R3 were refused. `--gpu kaggle_cpu` (or `kaggle compute <slug>
+  kaggle_cpu`, or the dashboard) runs rounds as Kaggle notebooks without a GPU, with the
+  data still on Kaggle. They never count against the Kaggle GPU daily cap, the weekly quota
+  pause or the wait for a free GPU session. A round that ports a public notebook naming a GPU
+  machine keeps its GPU. Code competitions accept it, since a CPU notebook can submit too.
+- **What an unattended run cost, in one place.** The launch history kept only the last 20
+  launches, and a Kaggle launch stopped before it replied recorded no usage at all, so a
+  benchmark run's total Claude spend could not be added up anywhere. Every auto-run launch,
+  Kaggle or repository, now appends a line to `launch_ledger.jsonl`: start and end (UTC too),
+  status, rounds, compute failures, minutes the computer slept, the ResearchForge and Claude
+  Code versions, the model, and `RESEARCHFORGE_RUN_ID` when a harness sets it. The dollars
+  are stored under what they are: `max_quota_estimate_usd` on a Claude plan (what the launch
+  would cost at API prices, counted against the plan's quota, not money charged) or
+  `billed_usd` with an API key; never a bare cost, and `null` with a reason when unknown. A
+  launch with a call that recorded no cost is marked a lower bound.
+  `researchforge kaggle cost <slug>` and `researchforge auto-run cost` list the launches with
+  totals (`--since`, `--until`, `--run-id`, `--json`) and, for a time window, every metered AI
+  call, including those of a launch killed before it wrote its line. A Kaggle launch cut off
+  at its time limit is metered from Claude Code's own record of the session. Checked against
+  the Spooky benchmark's 0.4.14 runs: ResearchForge's own metering sums each run to within the
+  benchmark harness's one setup call (attempts 2 to 6 and seed3: $75.14 against the
+  harness's $76.78).
+- **A Colab VM no longer runs on for hours because the Mac fell asleep.** Two changes:
+  - **Stop on waking.** The round's time limit was measured on a clock that stops while
+    the Mac sleeps, so after waking the round had its whole remaining budget again, on paid
+    Colab units. It is now also kept in wall-clock time: the first check after waking stops
+    the round and says the VM ran on past the limit while nothing was checking.
+  - **The VM releases itself.** A sleeping Mac can't stop anything, so each Colab VM now
+    sets its own release timer when the round starts. 30 minutes after the round's time
+    limit, measured on the VM's own clock, it asks Colab's runtime service on the VM to
+    release it, as `google.colab.runtime.unassign()` does. The 30 minutes leave an awake Mac
+    time to fetch the output first. A round ended this way has no output, says why, and is
+    not run again, since that would spend the units the release saved. Tested on a free CPU
+    VM: the session was gone within a minute, with nothing sent from the Mac. The call is
+    the same for GPU VMs, but releasing a paid L4 this way hasn't been checked yet.
+
 ## 0.4.16 — Auto-run stops paying for a broken machine, measured Kaggle baselines, monitors stop crashing (2026-12-21)
 
 - **Kaggle monitors no longer crash with "Too many open files".** Each read of a

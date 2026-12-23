@@ -13,6 +13,7 @@ from typer.testing import CliRunner
 
 from researchforge.kaggle import auto_run as ar
 from researchforge.kaggle import control, dashboard_state, sensors
+from researchforge.kaggle import launch_ledger as ll
 
 SLUG = "comp"
 
@@ -629,3 +630,146 @@ def test_launches_run_back_to_back_and_questions_never_stop_them(tmp_path: Path)
     assert any("on hold" in g for g in ar.gates(d, cfg))
     assert set_field(d, "auto_run_back_to_back", "false") == (True, False)
     assert ar.AutoRunConfig.load(d).back_to_back is False
+
+
+class TestLaunchLedger:
+    """Every launch lands in launch_ledger.jsonl with what it cost, even one cut off.
+
+    Spooky attempt 4's auto-run launches after 04:50 were summed nowhere, so a run's
+    total Claude spend could not be told, let alone held under its $40 cap. A launch
+    stopped at its time limit never replies with JSON, but Claude Code's transcript
+    of the session still has every turn it paid for.
+    """
+
+    # The shape Claude Code 2.1 writes: an assistant message split over two lines
+    # (same message id, counted once) and the session's cost-state at the end.
+    _TURN = {
+        "type": "assistant",
+        "version": "2.1.336",
+        "message": {
+            "id": "msg_1",
+            "model": "claude-opus-5-5",
+            "usage": {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": 6502,
+                "cache_read_input_tokens": 17992,
+                "output_tokens": 183,
+            },
+        },
+    }
+    _COST_STATE = {
+        "type": "cost-state",
+        "totalCostUSD": 0.9053696,
+        "modelUsage": {
+            "claude-opus-5-5": {
+                "inputTokens": 20,
+                "outputTokens": 14313,
+                "cacheReadInputTokens": 562068,
+                "cacheCreationInputTokens": 63327,
+                "costUSD": 0.9053696,
+            }
+        },
+    }
+
+    def _agent_writing_a_transcript(self, tmp_path: Path, lines: list[dict]) -> str:
+        """A fake claude that writes its session transcript, then never replies."""
+        body = (
+            "import json, os, sys, time\n"
+            "sid = sys.argv[sys.argv.index('--session-id') + 1]\n"
+            "folder = os.path.join(os.environ['CLAUDE_CONFIG_DIR'], 'projects', '-x-comp')\n"
+            "os.makedirs(folder, exist_ok=True)\n"
+            "with open(os.path.join(folder, sid + '.jsonl'), 'w') as fh:\n"
+            f"    for row in {lines!r}:\n"
+            "        fh.write(json.dumps(row) + '\\n')\n"
+            "time.sleep(60)\n"
+        )
+        return _fake_cli(tmp_path, body)
+
+    def _run_cut_off(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lines: list[dict]
+    ) -> Path:
+        d = _project(tmp_path)
+        monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude-config"))
+        monkeypatch.setenv(ll.RUN_ID_ENV, "spooky/seed3")
+        agent = self._agent_writing_a_transcript(tmp_path, lines)
+        cfg = ar.AutoRunConfig(driver="claude", cli_path=agent)
+        cfg.max_minutes = 0.03  # type: ignore[assignment]  # 1.8 s
+        monkeypatch.setattr(ar.AutoRunConfig, "load", classmethod(lambda cls, art: cfg))
+        monkeypatch.setattr(control, "notify", lambda *a, **k: True)
+        assert ar.run_child(d, SLUG) == 1
+        return d
+
+    def test_a_cut_off_launch_is_charged_from_its_transcript(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        d = self._run_cut_off(tmp_path, monkeypatch, [self._TURN, self._TURN, self._COST_STATE])
+        (row,) = ll.read(d)
+        assert row["status"] == "timed_out"
+        assert row["max_quota_estimate_usd"] == pytest.approx(0.9054)  # never a bare cost
+        assert "cost_usd" not in row and "billed_usd" not in row
+        assert row["cost_basis"] == ll.MAX_QUOTA_ESTIMATE  # no API key: the plan's quota
+        assert row["metered_from"] == "transcript"
+        assert row["claude_code_version"] == "2.1.336"  # read from the transcript
+        assert row["run_id"] == "spooky/seed3" and row["ended_utc"].endswith("+00:00")
+        usage = [json.loads(ln) for ln in (d / "token_usage.jsonl").read_text().splitlines()]
+        assert [u["purpose"] for u in usage] == ["auto_run"]
+        assert usage[0]["cost_usd"] == pytest.approx(0.9053696)
+
+    def test_without_a_cost_record_its_tokens_are_still_counted_once(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        d = self._run_cut_off(tmp_path, monkeypatch, [self._TURN, self._TURN])
+        (row,) = ll.read(d)
+        assert "max_quota_estimate_usd" not in row and row["tokens"] == 2 + 6502 + 17992 + 183
+        assert row["cost_unknown"]  # null and a reason, never 0
+        (usage,) = [json.loads(ln) for ln in (d / "token_usage.jsonl").read_text().splitlines()]
+        assert usage["cache_read_tokens"] == 17992 and "cost_usd" not in usage
+
+    def test_the_session_id_is_passed_to_claude(self, tmp_path: Path) -> None:
+        d = _project(tmp_path)
+        cmd = ar.build_command(d, SLUG, ar.AutoRunConfig(driver="claude"), "abc-123")
+        assert cmd[cmd.index("--session-id") + 1] == "abc-123"
+        assert "--session-id" not in ar.build_command(d, SLUG, ar.AutoRunConfig(driver="claude"))
+
+    def test_an_api_key_means_money_billed(self) -> None:
+        assert ll.cost_basis({"ANTHROPIC_API_KEY": "x"}) == ll.API_BILLED
+        assert ll.cost_basis({"CLAUDE_CODE_OAUTH_TOKEN": "x"}) == ll.MAX_QUOTA_ESTIMATE
+        assert ll.cost_basis({}, "byok") == ll.API_BILLED
+        assert ll.cost_basis({}, "cursor") == ""
+
+    def test_the_cost_command_sums_a_run_and_labels_the_estimate(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from researchforge.cli import app
+
+        d = _project(tmp_path)
+        launches = [
+            ("2026-12-13T18:00:00", "finished", 2, 6.9),
+            ("2026-12-14T05:39:00", "finished", 3, 1.25),
+            ("2026-12-14T09:00:00", "timed_out", 0, None),
+            ("2026-12-15T10:00:00", "finished", 1, 4.0),
+        ]
+        for started, status, rounds, cost in launches:
+            rec = {"started_at": started, "status": status, "rounds_run": rounds}
+            if cost is not None:
+                rec |= {"cost_usd": cost, "cost_basis": ll.MAX_QUOTA_ESTIMATE}
+            else:
+                rec |= {"tokens": 12345, "cost_basis": ll.MAX_QUOTA_ESTIMATE}
+            ll.append(d, rec)
+        monkeypatch.chdir(tmp_path)
+        out = CliRunner().invoke(
+            app, ["kaggle", "cost", SLUG, "--since", "2026-12-13", "--until", "2026-12-15"]
+        )
+        assert out.exit_code == 0, out.output
+        assert (
+            "Total: $8.15 Max-quota estimate over 3 launch(es), 5 round(s). A lower bound: "
+            "1 launch(es) with no reported cost"
+        ) in out.output
+        assert "12,345 tokens, cost unknown" in out.output
+        assert "Not money charged" in out.output
+        assert "$" not in out.output.replace("$8.15", "").replace("$6.90", "").replace(
+            "$1.25", ""
+        )  # no other dollar figure, so none reads as spend
+        js = json.loads(CliRunner().invoke(app, ["kaggle", "cost", SLUG, "--json"]).output)
+        assert js["launches"] == 4 and js["max_quota_estimate_usd"] == pytest.approx(12.15)
+        assert js["launches_cost_unknown"] == 1 and "cost_usd" not in js

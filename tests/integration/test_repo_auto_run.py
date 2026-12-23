@@ -304,3 +304,47 @@ def test_a_project_without_a_contract_is_not_launched(
     ua.update_settings(isolated_project_dir, {"enabled": True})
     reasons = ua.gates(isolated_project_dir, ua.RepoAutoRunConfig.load(isolated_project_dir))
     assert any(r.startswith("the loop cannot run yet") for r in reasons)
+
+
+class TestLaunchLedger:
+    """Each repository launch's AI calls are summed into launch_ledger.jsonl.
+
+    The Spooky benchmark ran ResearchForge's repository auto-run: its launches' Claude
+    calls were metered one by one, but nothing added them up per launch or per run.
+    """
+
+    def test_a_launch_sums_its_own_calls_and_says_when_that_is_a_lower_bound(
+        self, repo_auto: Path, monkeypatch: pytest.MonkeyPatch, cli_runner: CliRunner
+    ) -> None:
+        import json
+
+        from researchforge.cli import app
+        from researchforge.kaggle import launch_ledger as ll
+        from researchforge.kaggle.token_log import TOKEN_LOG
+
+        log = ua.rf_dir(repo_auto) / TOKEN_LOG
+        old = {"purpose": "repo_auto_run", "input_tokens": 9, "output_tokens": 9, "cost_usd": 7.0}
+        log.write_text(json.dumps(old) + "\n")  # an earlier launch's call: not this one's
+
+        def launch(root: Path) -> dict[str, Any]:
+            calls = [
+                {"purpose": "plan", "input_tokens": 900, "output_tokens": 80, "cost_usd": 0.5},
+                {"purpose": "plan", "input_tokens": 0, "output_tokens": 0},  # timed out
+            ]
+            with log.open("a") as fh:
+                fh.writelines(json.dumps(c) + "\n" for c in calls)
+            return {"rounds_run": 1}
+
+        monkeypatch.setattr(ua, "run_launch", launch)
+        monkeypatch.setenv(ll.RUN_ID_ENV, "spooky/seed3")
+        assert ua.run_child(repo_auto) == 0
+        (row,) = ll.read(ua.rf_dir(repo_auto))
+        assert row["billed_usd"] == 0.5  # driver byok: an API key, so money billed
+        assert row["lower_bound"] is True and row["unpriced_calls"] == 1 and row["calls"] == 2
+        assert row["run_id"] == "spooky/seed3" and row["researchforge_version"]
+
+        out = cli_runner.invoke(
+            app, ["auto-run", "cost", "--path", str(repo_auto), "--run-id", "spooky/seed3"]
+        )
+        assert out.exit_code == 0, out.output
+        assert "$0.50 or more" in out.output and "billed to the API key" in out.output

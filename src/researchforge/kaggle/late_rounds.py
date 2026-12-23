@@ -143,7 +143,11 @@ def _finish(artifacts_dir: Path, round_num: int, ref: str, version: object, stat
         control.notify(artifacts_dir, "alert", f"⚠️ {line}")
         return line
     line = f"R{round_num} '{title}' finished on Kaggle: {result.metric_value:.4f}" + (
-        " — improved" if result.metric_improved else " — no improvement"
+        " — improved"
+        if result.metric_improved
+        else " — within noise"
+        if (result.outputs or {}).get("within_noise")
+        else " — no improvement"
     )
     control.notify(artifacts_dir, "improvement" if result.metric_improved else "kernel", line)
     if result.metric_improved:

@@ -406,14 +406,39 @@ SLEEP_GAP_SECONDS = 300.0
 # within minutes: ask again this many times, this far apart, before the round fails.
 ALLOC_TRIES = 3
 ALLOC_WAIT_SECONDS = 600.0
+# The VM releases itself this long after the round's time limit, on its own clock, in
+# case this machine is asleep and can't stop it: a sleeping Mac checks nothing, while
+# the VM keeps using Colab units. The margin leaves an awake machine time to stop the
+# round and fetch its output first (at most about 26 minutes of downloads).
+SELF_RELEASE_GRACE_SECONDS = 1800.0
 
-_START = f"""\
+# Runs on the VM beside the round: at the release time it asks Colab's runtime service
+# on the VM to unassign it, which is what google.colab.runtime.unassign() does. It needs
+# no connection from this machine. Tested on a free CPU VM (22 Dec): the session was
+# gone from `colab sessions` within a minute, with nothing from the host.
+_RELEASE = """\
+import os, pathlib, sys, time, urllib.request
+R, at = pathlib.Path(sys.argv[1]), float(sys.argv[2])
+while time.time() < at:
+    time.sleep(min(60.0, max(1.0, at - time.time())))
+(R / "released").write_text(str(time.time()))
+addr = os.environ["TBE_RUNTIME_ADDR"]
+urllib.request.urlopen(
+    urllib.request.Request("http://" + addr + "/unassign", method="POST"), timeout=60
+)
+"""
+
+
+def _start_code(release_after: float) -> str:
+    """The snippet that starts the round detached, and the VM's own release timer."""
+    return f"""\
 import json, os, pathlib, subprocess, sys, time
 R = pathlib.Path({REMOTE_DIR!r})
 R.mkdir(parents=True, exist_ok=True)
-for f in ("rc", "out.log", "pid"):
+for f in ("rc", "out.log", "pid", "released"):
     (R / f).unlink(missing_ok=True)
-(R / "started").write_text(str(time.time()))
+now = time.time()
+(R / "started").write_text(str(now))
 env = dict(os.environ)
 creds = pathlib.Path({REMOTE_ENV!r})
 if creds.exists():
@@ -425,8 +450,20 @@ p = subprocess.Popen(["bash", "-c", cmd], start_new_session=True, env=env,
                      cwd="/content", stdin=subprocess.DEVNULL,
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 (R / "pid").write_text(str(p.pid))
-print("RF_STARTED", p.pid, flush=True)
+armed = 0
+if env.get("TBE_RUNTIME_ADDR"):
+    (R / "release.py").write_text({_RELEASE!r})
+    subprocess.Popen([sys.executable, str(R / "release.py"), str(R),
+                      str(now + {release_after!r})],
+                     start_new_session=True, env=env, cwd="/content",
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL)
+    armed = 1
+print("RF_STARTED", p.pid, "release=" + str(armed), flush=True)
 """
+
+
+_START = _start_code(3600.0 + SELF_RELEASE_GRACE_SECONDS)
 
 _POLL = f"""\
 import json, os, pathlib
@@ -625,6 +662,10 @@ def run_round(
     This machine is kept awake meanwhile (:func:`keep_awake`). A VM Colab has shut
     down ends the round at the next check, saying so, and naming the time this machine
     slept when that is why nothing was checking on it.
+
+    If this machine sleeps through the time limit anyway, the VM releases itself
+    :data:`SELF_RELEASE_GRACE_SECONDS` after it, on its own clock, so the units stop;
+    the round then ends without its output and is not run again.
     """
     poll_seconds = POLL_SECONDS if poll_seconds is None else poll_seconds
     workdir.mkdir(parents=True, exist_ok=True)
@@ -705,6 +746,7 @@ def _run_detached(
     log_text = ""
     submission = ""
     gone = False
+    released_itself = False
     creds = workdir / "rf_round_env.json"
     try:
         rc, out, err = _cli(["upload", "-s", session, str(wrapper), REMOTE_SCRIPT], 300)
@@ -718,22 +760,42 @@ def _run_detached(
             creds.unlink(missing_ok=True)
         if rc != 0:
             return {**fail, "stderr_text": f"upload to the VM failed: {reason(err or out)}"}
-        rc, out, err = _exec(session, _START, workdir, 120)
+        start = _start_code(timeout_seconds + SELF_RELEASE_GRACE_SECONDS)
+        rc, out, err = _exec(session, start, workdir, 120)
         if rc != 0 or "RF_STARTED" not in out:
             return {**fail, "stderr_text": f"the round did not start: {reason(err or out)}"}
+        self_release = "release=1" in out
         deadline = time.monotonic() + timeout_seconds
+        # The monotonic clock stops while this machine sleeps; the VM, and the Colab
+        # units it uses, do not. The limit is also kept in wall-clock time, so the first
+        # check after waking stops a round that ran past it while nobody was checking.
+        wall_deadline: float | None = None
+        last_check: float | None = None
         failed = 0
         slept: list[tuple[float, float]] = []
         while True:
             left = deadline - time.monotonic()
-            if left <= 0:
+            past_wall = (
+                wall_deadline is not None and last_check is not None and last_check >= wall_deadline
+            )
+            if left <= 0 or past_wall:
                 _exec(session, _STOP, workdir, 60)
                 notes.append(f"stopped at the round time limit ({int(timeout_seconds // 60)} min)")
+                if past_wall and slept:
+                    notes.append(
+                        _slept_note(slept).replace(
+                            "nothing checked on the VM",
+                            "the VM ran on past the limit with nothing checking on it",
+                        )
+                    )
                 break
             before = clock()
+            if wall_deadline is None:
+                wall_deadline = before + timeout_seconds
             sleep(min(poll_seconds, left))
             rc, out, err = _exec(session, _POLL, workdir, 90)
             after = clock()
+            last_check = after
             # A check takes at most poll + 150 s (the exec's own timeout and margin).
             if after - before > min(poll_seconds, left) + 150 + SLEEP_GAP_SECONDS:
                 slept.append((before, after))
@@ -741,7 +803,26 @@ def _run_detached(
             if not isinstance(info, dict):
                 if _GONE.search(err or out):
                     gone = True
-                    notes.append(_lost_vm(slept))
+                    # The VM started its release timer just before the first check, so
+                    # it fires by wall_deadline + grace; a minute's slack covers the gap.
+                    released = (
+                        self_release
+                        and wall_deadline is not None
+                        and after >= wall_deadline + SELF_RELEASE_GRACE_SECONDS - 60
+                    )
+                    if released:
+                        released_itself = True
+                        spans = ", ".join(f"{_when(a)}–{_when(b)}" for a, b in slept)
+                        notes.append(
+                            f"the VM released itself {int(SELF_RELEASE_GRACE_SECONDS // 60)} "
+                            f"min after the round time limit ({int(timeout_seconds // 60)} min)"
+                            + (f", while this machine was asleep ({spans})" if slept else "")
+                            + ", so it stopped using Colab units; the round's output went "
+                            "with it. Keep this machine plugged in with the lid open while a "
+                            "Colab round runs"
+                        )
+                    else:
+                        notes.append(_lost_vm(slept))
                     break
                 failed += 1
                 if failed >= MAX_FAILED_POLLS:
@@ -787,7 +868,10 @@ def _run_detached(
         "stdout_text": log_text,
         "stderr_text": "; ".join(notes) or (log_text.strip()[-400:] if exit_code else ""),
         "submission_file": submission,
-        "vm_lost": gone,
+        # A VM that released itself on its own timer was not lost by Colab: running the
+        # round again would spend the units the release saved.
+        "vm_lost": gone and not released_itself,
+        "vm_released_itself": released_itself,
     }
 
 

@@ -635,6 +635,9 @@ def _finish(root: Path, outcome: dict[str, Any]) -> None:
     if "compute_failures" in record:
         state["compute_failures"] = record["compute_failures"]
     _kaggle._save_state(d, state)
+    from researchforge.kaggle import launch_ledger
+
+    launch_ledger.append(d, record)
     status = record.get("status")
     slept = record.get("slept_minutes")
     note = f" {sleep_note(int(slept))}" if slept else ""
@@ -708,6 +711,11 @@ def run_child(root: Path) -> int:
     )
     signal.signal(signal.SIGTERM, _kaggle._on_sigterm)
     wall0, mono0 = time.time(), time.monotonic()
+    from researchforge.kaggle import launch_ledger
+    from researchforge.kaggle.token_log import TOKEN_LOG
+
+    token_log = rf_dir(root) / TOKEN_LOG
+    log_start = token_log.stat().st_size if token_log.exists() else 0
     outcome: dict[str, Any]
     try:
         outcome = {"status": "finished", **run_launch(root)}
@@ -735,6 +743,18 @@ def run_child(root: Path) -> int:
         outcome["slept_minutes"] = slept
         print(f"  {sleep_note(slept)} Remote runs lose their connection while it sleeps.")
     outcome["finished_at"] = datetime.now().isoformat(timespec="seconds")
+    # Every AI call the launch made is metered in the token log: its cost is theirs.
+    outcome.update(launch_ledger.calls_spend(token_log, log_start))
+    env = child_env(root, cfg)
+    ready = readiness(cfg, check_login=False) if cfg.driver == "claude" else None
+    outcome.update(
+        _kaggle.launch_facts(
+            cfg.driver,
+            cfg.model,
+            env,
+            _kaggle.claude_code_version(ready.binary, env) if ready and ready.binary else "",
+        )
+    )
     _finish(root, outcome)
     print(f"[{outcome['finished_at']}] repo auto-run {outcome['status']}", flush=True)
     return 0 if outcome["status"] == "finished" else 1

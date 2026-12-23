@@ -15,6 +15,7 @@ Two execution paths — selected automatically based on setup.selected_gpu:
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import sys
@@ -32,6 +33,9 @@ if TYPE_CHECKING:
 
 
 # A printed metric: sign, integer or decimal, optional exponent.
+# Targets whose rounds run as a Kaggle notebook, with the data on Kaggle.
+_KAGGLE_NOTEBOOK = (GPUBackend.KAGGLE_GPU, GPUBackend.KAGGLE_CPU, GPUBackend.COMPETITION_GPU)
+
 _NUMBER = r"(-?[0-9]+(?:\.[0-9]+)?(?:[eE][-+]?[0-9]+)?)"
 
 
@@ -97,6 +101,20 @@ def datetime_stamp() -> str:
     return datetime.now().strftime("%Y%m%d-%H%M%S-%f")
 
 
+def _wants_gpu(target: GPUBackend, inputs: dict[str, Any] | None) -> bool:
+    """Whether a Kaggle round's notebook asks Kaggle for a GPU session.
+
+    Kaggle GPU always does. Kaggle CPU never does, unless the round ports a public
+    notebook that names a GPU machine itself: that notebook needs its GPU.
+    """
+    if target == GPUBackend.KAGGLE_GPU:
+        return True
+    if target != GPUBackend.KAGGLE_CPU:
+        return False
+    shape = str((inputs or {}).get("machine_shape") or "").lower()
+    return "gpu" in shape or "nvidia" in shape
+
+
 def _signed_match(pattern: str, text: str) -> float | None:
     """Group 1 of the first match as a float, keeping a minus sign written just before it."""
     try:
@@ -114,6 +132,59 @@ def _signed_match(pattern: str, text: str) -> float | None:
     return value
 
 
+_SPREAD_LINE = re.compile(rf"(?im)^[ \t]*SCORE_SPREAD:[ \t]*{_NUMBER}[ \t]*$")
+
+
+def metric_spread(text: str, metric: float | None) -> float | None:
+    """How far a run's own score moves between evaluations, when the run declared it.
+
+    A scorer whose score moves with a random seed, a verifier's salt or sampling
+    scores several times, prints the mean as its score and declares the spread on a
+    line of its own: ``SCORE_SPREAD: 0.0004``. Quantum's R8 "beat" R7 by less than
+    the dqi verifier's salt-to-salt noise and lost on Kaggle (33.64306 against
+    33.64340): a gain inside the spread is not a gain.
+
+    Only this declared line counts. A notebook's own "± 0.002" is usually its
+    fold-to-fold spread, which is much wider than the noise in the mean; reading it
+    would stop small, real gains from counting. None when nothing was declared.
+    """
+    if metric is None or not text:
+        return None
+    found = _SPREAD_LINE.findall(text)
+    if not found:
+        return None
+    try:
+        spread = abs(float(found[-1]))
+    except ValueError:
+        return None
+    return spread if math.isfinite(spread) and spread > 0 else None
+
+
+def beats(current: float, reference: float, *, maximize: bool, spread: float | None) -> bool:
+    """Whether ``current`` is better than ``reference`` by more than its own spread."""
+    margin = spread or 0.0
+    return current > reference + margin if maximize else current < reference - margin
+
+
+def _with_spread(
+    outputs: dict[str, object] | None,
+    spread: float | None,
+    current: float,
+    reference: float,
+    *,
+    maximize: bool,
+) -> dict[str, object] | None:
+    """Record the spread a run printed, and whether its gain was inside it."""
+    if not spread:
+        return outputs
+    out: dict[str, object] = {**(outputs or {}), "metric_spread": spread}
+    if beats(current, reference, maximize=maximize, spread=None) and not beats(
+        current, reference, maximize=maximize, spread=spread
+    ):
+        out["within_noise"] = True
+    return out
+
+
 class BenchmarkRunner:
     """Executes experiment patches and returns metric results."""
 
@@ -123,7 +194,7 @@ class BenchmarkRunner:
 
         # Bug 14 fix: Kaggle GPU experiments must never access local data.
         # The data lives on Kaggle's servers, attached to the kernel automatically.
-        if self.gpu in (GPUBackend.KAGGLE_GPU, GPUBackend.COMPETITION_GPU):
+        if self.gpu in _KAGGLE_NOTEBOOK:
             # Guard: if someone passes a local data path into Kaggle GPU code, fail loudly.
             self._local_data_forbidden = True
         else:
@@ -138,7 +209,7 @@ class BenchmarkRunner:
             self.baseline_script = None
 
         # For CPU/SSH: local working directory (Kaggle GPU ignores this)
-        if self.gpu in (GPUBackend.KAGGLE_GPU, GPUBackend.COMPETITION_GPU):
+        if self.gpu in _KAGGLE_NOTEBOOK:
             self.working_dir = setup.artifacts_dir  # unused for remote targets
         elif setup.competition_dir and setup.competition_dir.exists():
             self.working_dir = setup.competition_dir
@@ -162,6 +233,7 @@ class BenchmarkRunner:
 
         if self.gpu in (
             GPUBackend.KAGGLE_GPU,
+            GPUBackend.KAGGLE_CPU,
             GPUBackend.COMPETITION_GPU,
             GPUBackend.SSH_SERVER,
             GPUBackend.CLOUD_GPU,
@@ -179,7 +251,7 @@ class BenchmarkRunner:
     def run_full_benchmark(self, patch_code: str, time_budget: float) -> BenchmarkResult:
         """Run the full benchmark with the patch applied."""
 
-        if self.gpu in (GPUBackend.KAGGLE_GPU, GPUBackend.COMPETITION_GPU):
+        if self.gpu in _KAGGLE_NOTEBOOK:
             return self._run_kaggle_gpu(patch_code, time_budget)
 
         if self.gpu == GPUBackend.SSH_SERVER:
@@ -252,12 +324,18 @@ class BenchmarkRunner:
         baseline = (
             self.setup.baseline_result.cv_score if self.setup.baseline_result else None
         ) or 0.0
+        improved, outputs = self._judge(
+            metric,
+            baseline,
+            f"{result.get('stdout_text') or ''}\n{result.get('stderr_text') or ''}",
+            {"submission_file": kept} if kept else None,
+        )
         return BenchmarkResult(
             passed=True,
             metric_value=metric,
-            metric_improved=self._metric_improved(metric, baseline),
+            metric_improved=improved,
             duration_seconds=duration,
-            outputs={"submission_file": kept} if kept else None,
+            outputs=outputs,
         )
 
     def _keep_file(self, path: str) -> str:
@@ -330,16 +408,21 @@ class BenchmarkRunner:
                         str(result.get("stdout_text") or ""),
                     ),
                 )
-            improved = self._metric_improved(metric, baseline_score)
+            improved, outputs = self._judge(
+                metric,
+                baseline_score,
+                f"{result.get('stdout_text') or ''}\n{result.get('stderr_text') or ''}",
+                _with_fix_check(
+                    {"submission_file": kept} if kept else None,
+                    str(result.get("stdout_text") or ""),
+                ),
+            )
             return BenchmarkResult(
                 passed=True,
                 metric_value=metric,
                 metric_improved=improved,
                 duration_seconds=duration,
-                outputs=_with_fix_check(
-                    {"submission_file": kept} if kept else None,
-                    str(result.get("stdout_text") or ""),
-                ),
+                outputs=outputs,
             )
         return BenchmarkResult(
             passed=False,
@@ -377,12 +460,15 @@ class BenchmarkRunner:
         ) or 0.0
         if result["passed"] and result["metric_value"] is not None:
             metric = result["metric_value"]
-            improved = self._metric_improved(metric, baseline_score)
+            improved, outputs = self._judge(
+                metric, baseline_score, str(result.get("output_text") or ""), None
+            )
             return BenchmarkResult(
                 passed=True,
                 metric_value=metric,
                 metric_improved=improved,
                 duration_seconds=result["duration_seconds"],
+                outputs=outputs,
             )
         return BenchmarkResult(
             passed=False,
@@ -419,12 +505,15 @@ class BenchmarkRunner:
         ) or 0.0
         if result["passed"] and result["metric_value"] is not None:
             metric = result["metric_value"]
-            improved = self._metric_improved(metric, baseline_score)
+            improved, outputs = self._judge(
+                metric, baseline_score, str(result.get("output_text") or ""), None
+            )
             return BenchmarkResult(
                 passed=True,
                 metric_value=metric,
                 metric_improved=improved,
                 duration_seconds=result["duration_seconds"],
+                outputs=outputs,
             )
         return BenchmarkResult(
             passed=False,
@@ -552,7 +641,7 @@ class BenchmarkRunner:
                 kernel_slug=slug,
                 script_filename=script_name,
                 competition_slug=self.setup.competition_slug,
-                enable_gpu=(self.gpu == GPUBackend.KAGGLE_GPU),
+                enable_gpu=_wants_gpu(self.gpu, inputs),
                 enable_internet=False,
                 title=slug,
                 dataset_sources=dataset_sources,
@@ -649,11 +738,12 @@ class BenchmarkRunner:
                 },
             )
         # The score is what the run printed: its log, never a data file it wrote.
-        metric, declared, check = None, "", None
+        metric, declared, check, scored_text = None, "", None, ""
         for output_file in (p for p in output_files if p.suffix == ".log"):
             text = kernel_log_text(output_file)
             if metric is None:
                 metric = self._parse_metric({"stdout_text": text, "stderr_text": ""})
+                scored_text = text if metric is not None else ""
             declared = declared or declared_submission_file(text)
             check = check or declared_fix_check(text)
         if declared and not (output_dir / Path(declared).name).is_file():
@@ -686,12 +776,13 @@ class BenchmarkRunner:
                 outputs=outputs,
             )
 
+        improved, judged = self._judge(metric, baseline_score, scored_text, outputs)
         return BenchmarkResult(
             passed=True,
             metric_value=metric,
-            metric_improved=self._metric_improved(metric, baseline_score),
+            metric_improved=improved,
             duration_seconds=duration,
-            outputs=outputs,
+            outputs=judged,
         )
 
     # ------------------------------------------------------------------
@@ -764,24 +855,50 @@ class BenchmarkRunner:
         bare = re.findall(r"(?m)^[ \t]*(-?[0-9]+\.[0-9]+)[ \t]*$", stdout_text)
         return float(bare[-1]) if bare else None
 
-    def _metric_improved(self, current: float, baseline: float) -> bool:
+    def _maximize(self) -> bool:
         from researchforge.domain.contract import MetricDirection
 
-        maximize = (
+        return (
             not self.setup.contract
             or self.setup.contract.objective.primary_metric.direction == MetricDirection.MAXIMIZE
         )
+
+    def _reference(self, baseline: float) -> float | None:
+        """What a round must beat: the baseline, or without one the best earlier round."""
         bl = self.setup.baseline_result
         if bl is None or bl.cv_score is None:
             # Callers pass 0.0 when setup measured no baseline; comparing with it
             # made every score "improved" (and offered for submission). Without a
             # baseline, a round must beat the best earlier scored round, and the
             # first scored round only sets that reference.
-            best = self._best_scored_so_far(maximize)
-            if best is None:
-                return False
-            baseline = best
-        return current > baseline if maximize else current < baseline
+            return self._best_scored_so_far(self._maximize())
+        return baseline
+
+    def _metric_improved(
+        self, current: float, baseline: float, spread: float | None = None
+    ) -> bool:
+        reference = self._reference(baseline)
+        if reference is None:
+            return False
+        return beats(current, reference, maximize=self._maximize(), spread=spread)
+
+    def _judge(
+        self,
+        metric: float,
+        baseline: float,
+        text: str,
+        outputs: dict[str, object] | None,
+    ) -> tuple[bool, dict[str, object] | None]:
+        """(improved, outputs): improved only by more than the spread the run printed."""
+        spread = metric_spread(text, metric)
+        reference = self._reference(baseline)
+        if reference is None:
+            return False, outputs
+        maximize = self._maximize()
+        return (
+            beats(metric, reference, maximize=maximize, spread=spread),
+            _with_spread(outputs, spread, metric, reference, maximize=maximize),
+        )
 
     def _best_scored_so_far(self, maximize: bool) -> float | None:
         from researchforge.kaggle.experiment_loop import load_rounds

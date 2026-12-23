@@ -40,8 +40,11 @@ class FakeColab:
         log: str = "",
         sub: str = "",
         sessions: str = "",
+        release: bool = False,
     ) -> None:
         self.polls, self.log, self.sub, self.sessions = list(polls), log, sub, sessions
+        self.release = release  # the VM has Colab's runtime service, so it can release itself
+        self.start_code = ""
         self.calls: list[list[str]] = []
         self.env: list[str] = []
         self.uploaded: dict[str, str] = {}
@@ -64,7 +67,8 @@ class FakeColab:
         code = Path(args[args.index("-f") + 1]).read_text()
         if "RF_STARTED" in code:
             self.env = [args[i + 1] for i, a in enumerate(args) if a == "--env"]
-            return 0, "RF_STARTED 42\n", ""
+            self.start_code = code
+            return 0, f"RF_STARTED 42 release={int(self.release)}\n", ""
         if "RF_POLL" in code:
             answer = self.polls.pop(0) if len(self.polls) > 1 else self.polls[0]
             if answer is None:  # the connection dropped on this check
@@ -239,6 +243,102 @@ class TestColabRound:
         )
         assert "asleep" in out["stderr_text"] and "lid open" in out["stderr_text"]
 
+    def test_a_round_that_ran_past_its_limit_while_this_machine_slept_stops_on_waking(
+        self, tmp_path, fake
+    ):
+        # The monotonic clock stands still while a Mac sleeps, so the time limit alone
+        # let a round run its whole budget again after waking, on paid Colab units.
+        f = fake([{"done": False, "rc": None}])  # still running at every check
+        times = [0.0, 61.0, 61.0, 61.0 + 5 * 3600]  # asleep for 5 hours on the 2nd check
+        ticks = iter(times + [times[-1]] * 50)
+        out = colab.run_round(
+            "print('hi')",
+            SLUG,
+            colab.ColabConfig(gpu="L4"),
+            tmp_path / "w",
+            3600.0,
+            sleep=lambda _s: None,
+            clock=lambda: next(ticks),
+        )
+        assert f.stopped_round() and f.did("stop")
+        polls = [c for c in f.calls if c[0] == "exec" and "--timeout" in c and "90" in c]
+        assert len(polls) == 2  # stopped at the first check after waking, no third
+        assert "stopped at the round time limit (60 min)" in out["stderr_text"]
+        assert "ran on past the limit" in out["stderr_text"]
+
+    def test_the_vm_sets_its_own_release_for_the_limit_plus_the_grace(self, tmp_path, fake):
+        f = fake([{"done": True, "rc": 0}], log="CV Score: 1\n", release=True)
+        _run(tmp_path, timeout=3600.0)
+        assert repr(3600.0 + colab.SELF_RELEASE_GRACE_SECONDS) in f.start_code
+        assert "TBE_RUNTIME_ADDR" in f.start_code and "release.py" in f.start_code
+
+    def test_a_vm_that_released_itself_while_this_machine_slept_is_not_run_again(
+        self, tmp_path, fake
+    ):
+        # Asleep for 5 hours: the VM's own timer released it 30 min after the 60-min
+        # limit. Running the round again on a new VM would spend what that saved.
+        f = fake([{"done": False, "rc": None}, "gone"], release=True)
+        times = [0.0, 61.0, 61.0, 61.0 + 5 * 3600]
+        ticks = iter(times + [times[-1]] * 50)
+        out = colab.run_round(
+            "print('hi')",
+            SLUG,
+            colab.ColabConfig(gpu="L4"),
+            tmp_path / "w",
+            3600.0,
+            sleep=lambda _s: None,
+            clock=lambda: next(ticks),
+        )
+        assert not out["ok"] and out["vm_released_itself"] and not out["vm_lost"]
+        assert [c[0] for c in f.calls].count("new") == 1
+        assert not f.did("download")
+        assert "released itself 30 min after the round time limit (60 min)" in out["stderr_text"]
+        assert "asleep" in out["stderr_text"] and "lid open" in out["stderr_text"]
+        assert "ran it again" not in out["stderr_text"]
+
+    def test_a_vm_gone_before_its_release_time_is_still_colab_shutting_it_down(
+        self, tmp_path, fake
+    ):
+        f = fake(
+            [{"done": False, "rc": None}, "gone", {"done": True, "rc": 0}],
+            log="CV Score: 1\n",
+            release=True,
+        )
+        out = _run(tmp_path)
+        assert out["ok"] and "Colab shut the VM down" in out["stderr_text"]
+        assert [c[0] for c in f.calls].count("new") == 2
+
+    def test_the_release_script_asks_colabs_runtime_service_to_unassign(self, tmp_path):
+        import subprocess
+        import sys
+        import threading
+        import time
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+
+        asked: list[str] = []
+
+        class Runtime(BaseHTTPRequestHandler):
+            def do_POST(self) -> None:
+                asked.append(self.path)
+                self.send_response(200)
+                self.end_headers()
+
+            def log_message(self, *a: Any) -> None:
+                pass
+
+        server = HTTPServer(("127.0.0.1", 0), Runtime)
+        threading.Thread(target=server.handle_request, daemon=True).start()
+        script = tmp_path / "release.py"
+        script.write_text(colab._RELEASE)
+        env = {**os.environ, "TBE_RUNTIME_ADDR": f"127.0.0.1:{server.server_port}"}
+        at = time.time() + 1.0
+        subprocess.run(
+            [sys.executable, str(script), str(tmp_path), str(at)], env=env, check=True, timeout=30
+        )
+        server.server_close()
+        assert asked == ["/unassign"]
+        assert float((tmp_path / "released").read_text()) >= at
+
     def test_colab_reasons_read_as_causes_not_cut_off_frames(self):
         wrapped = (
             "│ x │\n╰──────╯\nColabRequestError: Failed to issue request POST \n"
@@ -266,7 +366,13 @@ class TestColabRound:
         assert _readable_reason("Kernel failed") == "Kernel failed"
 
     def test_the_vm_snippets_are_valid_python(self):
-        for code in (colab._START, colab._POLL, colab._STOP, colab._FIND_SUBMISSION):
+        for code in (
+            colab._start_code(5400.0),
+            colab._RELEASE,
+            colab._POLL,
+            colab._STOP,
+            colab._FIND_SUBMISSION,
+        ):
             compile(code, "snippet", "exec")
 
 

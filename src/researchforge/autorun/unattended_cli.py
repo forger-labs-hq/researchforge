@@ -171,6 +171,30 @@ def approval_cmd(
     typer.echo("Standing approval given." if cfg.standing else "Each plan now waits for you.")
 
 
+@auto_run_app.command("cost")
+def cost_cmd(
+    path: PathOption = None,
+    since: Annotated[
+        str, typer.Option("--since", help="Only launches started at or after (YYYY-MM-DD[THH:MM])")
+    ] = "",
+    until: Annotated[
+        str, typer.Option("--until", help="Only launches started before (YYYY-MM-DD[THH:MM])")
+    ] = "",
+    run_id: Annotated[
+        str, typer.Option("--run-id", help="Only one run's launches (RESEARCHFORGE_RUN_ID)")
+    ] = "",
+    json_output: JsonOption = False,
+) -> None:
+    """What each launch cost, with the total for a run.
+
+    On a Claude plan the dollars are a Max-quota estimate (the plan's quota used up,
+    not money charged); with an API key they are billed.
+    """
+    from researchforge.kaggle.control_cli import print_ledger
+
+    print_ledger(ua.rf_dir(_root(path)), since, until, run_id, json_output)
+
+
 @auto_run_app.command("start")
 def start_cmd(path: PathOption = None) -> None:
     """Start one launch now, through the same gates as the monitor."""

@@ -944,8 +944,14 @@ def agent_prompt(slug: str, rounds: int) -> str:
     )
 
 
-def build_command(artifacts_dir: Path, slug: str, cfg: AutoRunConfig) -> list[str]:
-    """The argv for one launch (also shown by ``auto-run --dry-run``)."""
+def build_command(
+    artifacts_dir: Path, slug: str, cfg: AutoRunConfig, session_id: str = ""
+) -> list[str]:
+    """The argv for one launch (also shown by ``auto-run --dry-run``).
+
+    ``session_id`` names the Claude Code session, so a launch stopped before it
+    replied can still be metered from its transcript (see ``session_usage``).
+    """
     from researchforge.kaggle.control import person_notes
 
     prompt = agent_prompt(slug, cfg.rounds_per_launch)
@@ -975,6 +981,8 @@ def build_command(artifacts_dir: Path, slug: str, cfg: AutoRunConfig) -> list[st
             "--output-format",
             "json",  # run_child writes the reply's text to the log and meters its tokens
         ]
+        if session_id:
+            cmd += ["--session-id", session_id]
         return cmd + (["--model", cfg.model] if cfg.model else [])
     if cfg.driver == "cursor":
         cmd = [
@@ -1133,6 +1141,9 @@ def _finish(artifacts_dir: Path, slug: str, outcome: dict[str, Any]) -> None:
             record["situation"] = situation(artifacts_dir)
     history = [h for h in state.get("history", []) if isinstance(h, dict)][-19:]
     state["history"] = [*history, record]
+    from researchforge.kaggle import launch_ledger
+
+    launch_ledger.append(artifacts_dir, record)
     state["current"] = None
     state["last"] = record
     _save_state(artifacts_dir, state)
@@ -1356,13 +1367,156 @@ def _record_launch_reply(
         outcome["cost_usd"] = round(cost, 4)
 
 
+def launch_facts(
+    driver: str, model: str, env: dict[str, str], claude_version: str = ""
+) -> dict[str, Any]:
+    """What a ledger line needs to be read later: versions, the run, the cost's basis."""
+    from researchforge import __version__
+    from researchforge.kaggle import launch_ledger
+
+    facts: dict[str, Any] = {
+        "run_id": launch_ledger.run_id(),
+        "model": model,
+        "researchforge_version": __version__,
+        "cost_basis": launch_ledger.cost_basis(env, driver),
+    }
+    if claude_version:
+        facts["claude_code_version"] = claude_version
+    return facts
+
+
+def claude_code_version(binary: str, env: dict[str, str]) -> str:
+    """``claude --version``'s number, or "" when it cannot be read."""
+    try:
+        out = subprocess.run(
+            [binary, "--version"], capture_output=True, text=True, timeout=10, env=env, check=False
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    m = re.search(r"\d+\.\d+\.\d+", out or "")
+    return m.group(0) if m else ""
+
+
+def _transcript(session_id: str) -> Path | None:
+    """Claude Code's transcript of one session, wherever its project folder is."""
+    root = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
+    found = sorted(root.glob(f"*/{session_id}.jsonl")) if root.is_dir() else []
+    return found[0] if found else None
+
+
+def session_version(session_id: str) -> str:
+    """The Claude Code version a session's transcript was written by, or ""."""
+    path = _transcript(session_id)
+    if path is None:
+        return ""
+    with contextlib.suppress(OSError), path.open(encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            m = re.search(r'"version":\s*"(\d+\.\d+\.\d+)"', line)
+            if m:
+                return m.group(1)
+    return ""
+
+
+def session_usage(session_id: str) -> tuple[list[tuple[str, Any]], str]:
+    """(model, Usage) rows a Claude Code session spent, read from its transcript.
+
+    Claude Code writes a ``cost-state`` line with the session's per-model usage and
+    cost, the same shape as a JSON reply's ``modelUsage``; the last one counts. A
+    session stopped before writing one still has its assistant messages, each with
+    its token usage (one message can span several lines: counted once); those rows
+    carry no cost, and the dashboard prices them from list prices.
+    Returns ([], "") when there is no transcript.
+    """
+    from researchforge.ai.usage import Usage
+
+    path = _transcript(session_id)
+    if path is None:
+        return [], ""
+    cost_state: dict[str, Any] | None = None
+    messages: dict[str, tuple[str, dict[str, Any]]] = {}
+    try:
+        with path.open(encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(row, dict):
+                    continue
+                if row.get("type") == "cost-state" and isinstance(row.get("modelUsage"), dict):
+                    cost_state = row
+                elif row.get("type") == "assistant" and isinstance(row.get("message"), dict):
+                    msg = row["message"]
+                    usage = msg.get("usage")
+                    if isinstance(usage, dict):
+                        key = str(msg.get("id") or row.get("requestId") or len(messages))
+                        messages[key] = (str(msg.get("model") or ""), usage)
+    except OSError:
+        return [], ""
+    if cost_state is not None:
+        return claude_usage({"modelUsage": cost_state["modelUsage"]}), "cost-state"
+
+    def n(v: Any) -> int:
+        return int(v) if isinstance(v, (int, float)) and v > 0 else 0
+
+    totals: dict[str, list[int]] = {}
+    for model, u in messages.values():
+        t = totals.setdefault(model, [0, 0, 0, 0])
+        t[0] += n(u.get("input_tokens"))
+        t[1] += n(u.get("output_tokens"))
+        t[2] += n(u.get("cache_read_input_tokens"))
+        t[3] += n(u.get("cache_creation_input_tokens"))
+    rows = [
+        (
+            model,
+            Usage(
+                input_tokens=i + read + write,
+                output_tokens=o,
+                cache_read_tokens=read,
+                cache_write_tokens=write,
+            ),
+        )
+        for model, (i, o, read, write) in totals.items()
+    ]
+    return rows, "messages" if rows else ""
+
+
+def _record_session_usage(
+    artifacts_dir: Path, session_id: str, outcome: dict[str, Any], seconds: float
+) -> None:
+    """Meter a launch that never replied, from its session transcript."""
+    from researchforge.kaggle.token_log import log_usage
+
+    rows, source = session_usage(session_id)
+    for i, (model, usage) in enumerate(rows):
+        log_usage(
+            artifacts_dir,
+            purpose="auto_run",
+            provider="claude-cli",
+            model=model or "default",
+            usage=usage,
+            duration_seconds=seconds if i == 0 else 0.0,
+            rounds=outcome.get("rounds_run", 0),
+        )
+    if rows:
+        outcome["metered_from"] = "transcript"
+    cost = _sum_usage([u for _, u in rows]).cost_usd if source == "cost-state" else None
+    if cost is not None:
+        outcome["cost_usd"] = round(cost, 4)
+    elif rows:
+        outcome["tokens"] = sum(u.input_tokens + u.output_tokens for _, u in rows)
+
+
 def run_child(artifacts_dir: Path, slug: str) -> int:
     """Run one launch in the foreground with its time limit. Entry point of the child."""
     cfg = AutoRunConfig.load(artifacts_dir)
     before = rounds_total(artifacts_dir)
     log_path = artifacts_dir / LOG_FILE
     log_start = log_path.stat().st_size if log_path.exists() else 0
-    cmd = build_command(artifacts_dir, slug, cfg)
+    import uuid
+
+    session_id = str(uuid.uuid4()) if cfg.driver == "claude" else ""
+    cmd = build_command(artifacts_dir, slug, cfg, session_id)
     print(
         f"[{datetime.now().isoformat(timespec='seconds')}] auto-run {cfg.driver}: "
         f"{cmd[0]} … ({cfg.rounds_per_launch} round(s), limit {cfg.max_minutes} min)",
@@ -1405,6 +1559,18 @@ def run_child(artifacts_dir: Path, slug: str) -> int:
     outcome["finished_at"] = datetime.now().isoformat(timespec="seconds")
     if reply:
         _record_launch_reply(artifacts_dir, reply, outcome, time.monotonic() - started)
+    elif session_id:
+        # Stopped at its time limit, on request, or crashed: no JSON reply, but every
+        # turn it took is in its transcript, and those tokens were spent all the same.
+        _record_session_usage(artifacts_dir, session_id, outcome, time.monotonic() - started)
+    outcome.update(
+        launch_facts(
+            cfg.driver,
+            cfg.model,
+            child_env(artifacts_dir, cfg.driver),
+            session_version(session_id) if session_id else "",
+        )
+    )
     # A usage limit is not a crash: say so, and wait for the reset instead of retrying.
     try:
         with log_path.open("rb") as fh:
