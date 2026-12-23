@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.18 — Temp-folder demos on the dashboard, the public-leaderboard share in submission questions (2026-12-23)
+
 - **The dashboard no longer opens empty after a demo in a temporary folder.** Run
   `researchforge demo` in a temporary folder (`cd $(mktemp -d) && researchforge demo`),
   open the dashboard from any other folder, and it listed nothing: temporary folders are
