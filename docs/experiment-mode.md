@@ -205,16 +205,19 @@ leaves a trace a human can read later.
 ## Every decision is recoverable after the fact
 
 ```bash
-researchforge audit log --last 20        # oldest first; --kind filters
-researchforge audit export trail.json
+researchforge trail log --last 20        # oldest first; --kind filters
+researchforge trail export trail.json
 ```
 
 The trail is **derived**, not a second log file: the events are read back out
 of the records the workflow already wrote — contract approvals, baseline
 measurements, plan approvals, benchmark executions, experiment decisions,
 hypothesis reviews, searches, deliverables. There is nothing to keep in sync
-and nothing to tamper with separately. `audit log` also reports plans that ran
+and nothing to tamper with separately. `trail log` also reports plans that ran
 without a recorded approval, which is the part an auditor asks about.
+(Until 0.4.19 these were `audit log` and `audit export`; the old names still
+work for one release. `researchforge audit` now checks whether the local score
+can be trusted.)
 
 **Monitor live:** `researchforge serve --background` (after
 `pip install "researchforge[serve]"`) starts a local, **read-only** web

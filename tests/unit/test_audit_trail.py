@@ -440,36 +440,36 @@ class TestBuildTrailFromARealProject:
         assert first.model_dump_json() == second.model_dump_json()
 
 
-class TestAuditLogCommand:
+class TestTrailLogCommand:
     def test_it_prints_the_history(self, cli_runner: CliRunner, initialized_project: Path) -> None:
-        result = cli_runner.invoke(app, ["audit", "log"])
+        result = cli_runner.invoke(app, ["trail", "log"])
         assert result.exit_code == 0, result.output
         assert "project_created" in result.output
 
     def test_last_limits_to_the_most_recent_entries(
         self, cli_runner: CliRunner, baselined_project: Path
     ) -> None:
-        full = cli_runner.invoke(app, ["audit", "log", "--json"])
+        full = cli_runner.invoke(app, ["trail", "log", "--json"])
         assert full.exit_code == 0, full.output
         total = len(json.loads(full.output)["events"])
         assert total > 1
 
-        limited = cli_runner.invoke(app, ["audit", "log", "--last", "1", "--json"])
+        limited = cli_runner.invoke(app, ["trail", "log", "--last", "1", "--json"])
         assert limited.exit_code == 0, limited.output
         assert len(json.loads(limited.output)["events"]) == 1
 
     def test_last_keeps_the_newest_not_the_oldest(
         self, cli_runner: CliRunner, baselined_project: Path
     ) -> None:
-        full = cli_runner.invoke(app, ["audit", "log", "--json"])
+        full = cli_runner.invoke(app, ["trail", "log", "--json"])
         events = json.loads(full.output)["events"]
-        limited = cli_runner.invoke(app, ["audit", "log", "--last", "1", "--json"])
+        limited = cli_runner.invoke(app, ["trail", "log", "--last", "1", "--json"])
         assert json.loads(limited.output)["events"][0] == events[-1]
 
     def test_kind_filters_to_one_sort_of_entry(
         self, cli_runner: CliRunner, baselined_project: Path
     ) -> None:
-        result = cli_runner.invoke(app, ["audit", "log", "--kind", "contract_approved", "--json"])
+        result = cli_runner.invoke(app, ["trail", "log", "--kind", "contract_approved", "--json"])
         assert result.exit_code == 0, result.output
         events = json.loads(result.output)["events"]
         assert events
@@ -478,23 +478,23 @@ class TestAuditLogCommand:
     def test_an_unknown_kind_is_rejected(
         self, cli_runner: CliRunner, initialized_project: Path
     ) -> None:
-        result = cli_runner.invoke(app, ["audit", "log", "--kind", "nonsense"])
+        result = cli_runner.invoke(app, ["trail", "log", "--kind", "nonsense"])
         assert result.exit_code != 0
 
     def test_it_says_how_many_of_the_total_it_showed(
         self, cli_runner: CliRunner, baselined_project: Path
     ) -> None:
-        result = cli_runner.invoke(app, ["audit", "log", "--last", "1"])
+        result = cli_runner.invoke(app, ["trail", "log", "--last", "1"])
         assert result.exit_code == 0, result.output
         assert "Showing 1 of" in result.output
 
 
-class TestAuditExportCommand:
+class TestTrailExportCommand:
     def test_it_writes_a_json_file(
         self, cli_runner: CliRunner, initialized_project: Path, tmp_path: Path
     ) -> None:
         destination = tmp_path / "audit.json"
-        result = cli_runner.invoke(app, ["audit", "export", str(destination)])
+        result = cli_runner.invoke(app, ["trail", "export", str(destination)])
         assert result.exit_code == 0, result.output
         payload = json.loads(destination.read_text(encoding="utf-8"))
         assert payload["events"]
@@ -504,17 +504,17 @@ class TestAuditExportCommand:
         self, cli_runner: CliRunner, baselined_project: Path, tmp_path: Path
     ) -> None:
         destination = tmp_path / "audit.json"
-        assert cli_runner.invoke(app, ["audit", "export", str(destination)]).exit_code == 0
+        assert cli_runner.invoke(app, ["trail", "export", str(destination)]).exit_code == 0
         exported = json.loads(destination.read_text(encoding="utf-8"))["events"]
 
-        logged = cli_runner.invoke(app, ["audit", "log", "--json"])
+        logged = cli_runner.invoke(app, ["trail", "log", "--json"])
         assert len(exported) == len(json.loads(logged.output)["events"])
 
     def test_it_creates_missing_parent_directories(
         self, cli_runner: CliRunner, initialized_project: Path, tmp_path: Path
     ) -> None:
         destination = tmp_path / "reports" / "nested" / "audit.json"
-        result = cli_runner.invoke(app, ["audit", "export", str(destination)])
+        result = cli_runner.invoke(app, ["trail", "export", str(destination)])
         assert result.exit_code == 0, result.output
         assert destination.is_file()
 
@@ -522,8 +522,36 @@ class TestAuditExportCommand:
         self, cli_runner: CliRunner, initialized_project: Path, tmp_path: Path
     ) -> None:
         destination = tmp_path / "audit.json"
-        result = cli_runner.invoke(app, ["audit", "export", str(destination), "--json"])
+        result = cli_runner.invoke(app, ["trail", "export", str(destination), "--json"])
         assert result.exit_code == 0, result.output
         payload = json.loads(result.output)
         assert payload["path"] == str(destination)
         assert payload["event_count"] >= 1
+
+
+class TestTheOldAuditSpelling:
+    """`audit log` / `audit export` were the trail until 0.4.19; they still work, with a note."""
+
+    def test_audit_log_still_prints_the_history_and_says_where_it_moved(
+        self, cli_runner: CliRunner, baselined_project: Path
+    ) -> None:
+        old = cli_runner.invoke(app, ["audit", "log", "--last", "1", "--json"])
+        new = cli_runner.invoke(app, ["trail", "log", "--last", "1", "--json"])
+        assert old.exit_code == 0, old.output
+        assert json.loads(old.stdout) == json.loads(new.stdout)
+        assert "is now `researchforge trail log`" in old.stderr
+
+    def test_audit_export_still_writes_the_file(
+        self, cli_runner: CliRunner, initialized_project: Path, tmp_path: Path
+    ) -> None:
+        destination = tmp_path / "trail.json"
+        result = cli_runner.invoke(app, ["audit", "export", str(destination)])
+        assert result.exit_code == 0, result.output
+        assert json.loads(destination.read_text(encoding="utf-8"))["events"]
+        assert "researchforge trail export" in result.stderr
+
+    def test_a_bad_option_on_the_old_spelling_still_fails(
+        self, cli_runner: CliRunner, initialized_project: Path
+    ) -> None:
+        result = cli_runner.invoke(app, ["audit", "log", "--kind", "nonsense"])
+        assert result.exit_code != 0

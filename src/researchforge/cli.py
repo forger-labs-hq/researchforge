@@ -15,7 +15,7 @@ import typer
 
 from researchforge.analytics.cli import analytics_app
 from researchforge.analytics.service import record_event
-from researchforge.audit.cli import audit_app
+from researchforge.audit.cli import trail_app
 from researchforge.autorun.cli import autorun_command
 from researchforge.autorun.unattended_cli import auto_run_app
 from researchforge.claude.cli import claude_app
@@ -40,6 +40,7 @@ from researchforge.reporting.dashboard_cli import dashboard_command
 from researchforge.reporting.paper_cli import paper_app
 from researchforge.repository.cli import repo_app
 from researchforge.research.cli import papers_app, research_app
+from researchforge.score_audit.cli import audit_command
 from researchforge.server.cli import hub_command, serve_command
 from researchforge.shipping.cli import ship_app
 from researchforge.storage.db import open_project_db
@@ -100,8 +101,9 @@ def _root(
 
     # Git-style walk-up: run from any subfolder of a project (e.g. inside the
     # cloned repo being improved) and the command still finds the project root.
-    # `init` is exempt — it creates projects and must honor the exact cwd.
-    if ctx.invoked_subcommand != "init" and not is_initialized():
+    # `init` is exempt — it creates projects and must honor the exact cwd — and so is
+    # `audit`, which reads the folder it is given, project or not.
+    if ctx.invoked_subcommand not in ("init", "audit") and not is_initialized():
         from researchforge.config.paths import find_project_root
 
         root = find_project_root()
@@ -241,7 +243,12 @@ app.command("hub", rich_help_panel=HUB)(hub_command)
 app.command("paths", rich_help_panel=SETUP)(paths_command)
 app.add_typer(ship_app, name="ship", rich_help_panel=RESULTS)
 app.add_typer(paper_app, name="paper", rich_help_panel=RESULTS)
-app.add_typer(audit_app, name="audit", rich_help_panel=RESULTS)
+app.add_typer(trail_app, name="trail", rich_help_panel=RESULTS)
+app.command(
+    "audit",
+    rich_help_panel=RESULTS,
+    context_settings={"allow_extra_args": True, "ignore_unknown_options": True},
+)(audit_command)
 app.add_typer(compliance_app, name="compliance", rich_help_panel=RESULTS)
 app.add_typer(claude_app, name="claude", rich_help_panel=INTEGRATIONS)
 app.add_typer(cursor_app, name="cursor", rich_help_panel=INTEGRATIONS)

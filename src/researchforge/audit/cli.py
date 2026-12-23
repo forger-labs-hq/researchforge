@@ -1,4 +1,4 @@
-"""`researchforge audit` sub-app."""
+"""`researchforge trail`: the project's event trail (was `researchforge audit` until 0.4.19)."""
 
 from __future__ import annotations
 
@@ -13,8 +13,8 @@ from researchforge.audit.trail import AuditEvent, AuditEventKind
 from researchforge.storage.db import open_project_db
 from researchforge.utils.output import JsonOption, echo_json, echo_model
 
-audit_app = typer.Typer(
-    name="audit",
+trail_app = typer.Typer(
+    name="trail",
     no_args_is_help=True,
     help="What this project did, and when — read back from its own records.",
 )
@@ -25,7 +25,7 @@ def format_event(event: AuditEvent) -> str:
     return f"{when}  {event.kind.value:<21}  {event.summary}"
 
 
-@audit_app.command("log")
+@trail_app.command("log")
 def log_command(
     last: Annotated[
         int | None,
@@ -65,9 +65,9 @@ def log_command(
         typer.echo(f"\n! {finding}", err=True)
 
 
-@audit_app.command("export")
+@trail_app.command("export")
 def export_command(
-    output: Annotated[Path, typer.Argument(help="Destination, e.g. audit.json")],
+    output: Annotated[Path, typer.Argument(help="Destination, e.g. trail.json")],
     json_output: JsonOption = False,
 ) -> None:
     """Write the full history to a JSON file."""

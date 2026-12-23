@@ -363,9 +363,9 @@ researchforge paths                   # every location this project uses on disk
 ## What happened, after the fact
 
 ```bash
-researchforge audit log               # every step, oldest first
-researchforge audit log --kind contract_approved
-researchforge audit export trail.json
+researchforge trail log               # every step, oldest first
+researchforge trail log --kind contract_approved
+researchforge trail export trail.json
 ```
 
 The trail is read back out of the project's own records rather than kept as a
