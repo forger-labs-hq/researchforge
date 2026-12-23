@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.19 — researchforge audit: can the local score be trusted? The event trail is now researchforge trail (2026-12-23)
+
 - **`researchforge audit`: can this folder's local score be trusted?** Point it at a
   folder (`researchforge audit path/to/folder`, or run it inside one). It needs no
   project, reads a project's records read-only if there is one, and changes nothing.
