@@ -2324,6 +2324,14 @@ def _mark_hypothesis_tested_locked(
     return mark_tested(artifacts_dir, proposal_data, round_num, outcome)
 
 
+def _noise_fields(rnd: Any) -> dict[str, Any]:
+    """The spread a round printed with its score, and whether its gain was inside it."""
+    out = (rnd.full_result.outputs if rnd.full_result else None) or {}
+    if not out.get("metric_spread"):
+        return {}
+    return {"metric_spread": out["metric_spread"], "within_noise": bool(out.get("within_noise"))}
+
+
 def _star_prompt() -> None:
     """Ask for a GitHub star once per machine, on stderr so JSON output stays clean."""
     from researchforge.utils.star_prompt import echo_star_prompt
@@ -3588,6 +3596,7 @@ def execute_round(
         "full_passed": rnd.passed_full_benchmark,
         "full_metric": rnd.full_result.metric_value if rnd.full_result else None,
         "improved": rnd.improved_over_baseline,
+        **_noise_fields(rnd),
         "error": (rnd.full_result.error_message if rnd.full_result else None)
         or (rnd.screening_result.error_message if rnd.screening_result else None),
     }
@@ -3836,6 +3845,7 @@ def run_parallel(
             "full_passed": rnd.passed_full_benchmark,
             "full_metric": rnd.full_result.metric_value if rnd.full_result else None,
             "improved": rnd.improved_over_baseline,
+            **_noise_fields(rnd),
             "error": (rnd.full_result.error_message if rnd.full_result else None)
             or (rnd.screening_result.error_message if rnd.screening_result else None)
             or rnd.rejected_reason,

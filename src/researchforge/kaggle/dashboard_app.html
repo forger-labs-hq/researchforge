@@ -542,14 +542,15 @@ function draftCard(p) {
   return h + wizardForm(art, d) + "</div></div>";
 }
 function computeRows(art, f) {
-  const code = f.is_code_competition, rec = { kaggle_gpu: "kaggle", cpu: "local", colab_gpu: "colab" }[f.recommended_compute] || f.recommended_compute;
+  const code = f.is_code_competition, rec = { kaggle_gpu: "kaggle", kaggle_cpu: "kaggle_cpu", cpu: "local", colab_gpu: "colab" }[f.recommended_compute] || f.recommended_compute;
   const why = {
     local: f.local && (f.local.gpu_name || (f.local.gpu_type === "none" ? "CPU only" : f.local.gpu_type)) + (f.local ? ` · ${f.local.free_disk_gb} GB free, data ${gb(f.data_size_gb)}` : ""),
     kaggle: f.kaggle_gpu && (f.kaggle_gpu.quota_hours_remaining == null ? "GPU quota per account (see kaggle.com/me/account) · data stays on Kaggle" : `${f.kaggle_gpu.quota_hours_remaining} h of GPU quota left this week · data stays on Kaggle`),
+    kaggle_cpu: f.kaggle_gpu && "no GPU: for code that needs none · takes none of the GPU sessions or weekly hours · data stays on Kaggle",
     colab: f.colab && f.colab.reason, ssh: f.ssh && f.ssh.reason, cloud: f.cloud_gpu && f.cloud_gpu.reason,
   };
   const pick = wget(S.wiz[art], "compute");
-  return `<div>${(S.data.new_project.computes || []).map(c => `<label class="row" style="padding:5px 0;border:0"><input type="radio" name="cmp-${esc(art)}" data-wiz="compute" data-art="${esc(art)}" value="${c}" ${pick === c ? "checked" : ""} ${code && c !== "kaggle" ? "disabled" : ""}>
+  return `<div>${(S.data.new_project.computes || []).map(c => `<label class="row" style="padding:5px 0;border:0"><input type="radio" name="cmp-${esc(art)}" data-wiz="compute" data-art="${esc(art)}" value="${c}" ${pick === c ? "checked" : ""} ${code && c !== "kaggle" && c !== "kaggle_cpu" ? "disabled" : ""}>
     <b style="white-space:nowrap">${esc(COMPUTE_LABEL[c] || c)}</b>${c === rec ? ' <span class="badge b-green">recommended</span>' : ""}<span class="sub">${esc(why[c] || "")}</span></label>`).join("")}
     ${rec && f.recommended_reason ? `<div class="dim" style="font-size:11px">Why the recommendation: ${esc(f.recommended_reason)}</div>` : ""}
     ${code ? '<div class="sub" style="color:var(--amber)">Code competition: only Kaggle notebooks can submit, so Kaggle GPU is the only choice.</div>' : ""}</div>`;
@@ -735,8 +736,8 @@ document.addEventListener("drop", e => {
 // ── Run configs ─────────────────────────────────────────────────────────────
 // Everything setup asked and everything decided since, per project, editable in place.
 // Each field goes through the same setter as the CLI and lands in the change log.
-const GPU_CHOICE = { cpu: "local", kaggle_gpu: "kaggle", colab_gpu: "colab", ssh_server: "ssh", cloud_gpu: "cloud", competition_gpu: "competition" };
-const COMPUTE_LABEL = { local: "This machine (its GPU if any)", kaggle: "Kaggle GPU (free quota)", colab: "Google Colab", ssh: "Your SSH server", cloud: "Paid cloud GPU", competition: "Competition GPU" };
+const GPU_CHOICE = { cpu: "local", kaggle_gpu: "kaggle", kaggle_cpu: "kaggle_cpu", colab_gpu: "colab", ssh_server: "ssh", cloud_gpu: "cloud", competition_gpu: "competition" };
+const COMPUTE_LABEL = { local: "This machine (its GPU if any)", kaggle: "Kaggle GPU (free quota)", kaggle_cpu: "Kaggle CPU (no GPU session)", colab: "Google Colab", ssh: "Your SSH server", cloud: "Paid cloud GPU", competition: "Competition GPU" };
 function cfgVal(p, field, saved) { const b = S.cfg[p.id] || {}; return field in b ? b[field] : saved; }
 function cfgInput(p, field, saved, attrs = "") {
   const v = cfgVal(p, field, saved ?? "");

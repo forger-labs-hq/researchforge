@@ -313,15 +313,17 @@ def code_competition_compute(gpu_preference: str | None) -> str:
     """Where a code competition's rounds run: a Kaggle notebook, whatever else was asked.
 
     Only Kaggle notebooks can submit to a code competition, so no choice (or auto)
-    means Kaggle GPU, and a target off Kaggle stops setup with the reason.
+    means Kaggle GPU, Kaggle CPU is allowed, and a target off Kaggle stops setup with
+    the reason.
     """
     if not gpu_preference or gpu_preference.strip().lower() in ("", "auto"):
         return "kaggle"
     backend = resolve_compute_target(gpu_preference)
-    if backend not in (GPUBackend.KAGGLE_GPU, GPUBackend.COMPETITION_GPU):
+    if backend not in (GPUBackend.KAGGLE_GPU, GPUBackend.KAGGLE_CPU, GPUBackend.COMPETITION_GPU):
         raise OvernightError(
             f"This is a code competition: only Kaggle notebooks can submit, so rounds run on "
-            f"Kaggle GPU. Use --gpu kaggle (or leave --gpu out), not '{gpu_preference}'."
+            f"Kaggle. Use --gpu kaggle or kaggle_cpu (or leave --gpu out), not "
+            f"'{gpu_preference}'."
         )
     return gpu_preference
 

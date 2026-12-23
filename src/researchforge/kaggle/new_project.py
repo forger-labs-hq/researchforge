@@ -18,7 +18,7 @@ from typing import Any
 from researchforge.kaggle.workspace import OVERNIGHT_PREFIX, atomic_write_json, read_json
 
 DRAFT_FILE = "setup_draft.json"
-COMPUTES = ("local", "kaggle", "colab", "ssh", "cloud")
+COMPUTES = ("local", "kaggle", "kaggle_cpu", "colab", "ssh", "cloud")
 CLOUD_PROVIDERS = ("runpod", "lambda", "vast")  # AWS needs more than a form: use a chat
 _FACT_COMPUTE = {"kaggle_gpu": "kaggle", "cpu": "local", "colab_gpu": "colab"}
 
@@ -129,8 +129,10 @@ def setup_commands(slug: str, form: dict[str, Any], facts: dict[str, Any]) -> li
     compute = str(form.get("compute") or "")
     if compute not in COMPUTES:
         raise ValueError(f"compute must be one of {', '.join(COMPUTES)}")
-    if facts.get("is_code_competition") and compute != "kaggle":
-        raise ValueError("a code competition only accepts Kaggle notebooks: pick Kaggle GPU")
+    if facts.get("is_code_competition") and compute not in ("kaggle", "kaggle_cpu"):
+        raise ValueError(
+            "a code competition only accepts Kaggle notebooks: pick Kaggle GPU or Kaggle CPU"
+        )
     cmds: list[list[str]] = []
     if compute == "colab":
         c = form.get("colab") or {}

@@ -113,12 +113,13 @@ and let the user pick. Say up front where each one sends the data and what it co
 |---|---|---|
 | This machine | `local` | `local.gpu_name` (CUDA / Apple MPS) or "CPU only", `local.free_disk_gb` vs `data_size_gb` |
 | Kaggle free GPU | `kaggle` | `kaggle_gpu.reason` (quota varies per account, plus any recorded weekly limit) — no invented hours; data stays on Kaggle |
+| Kaggle CPU notebook | `kaggle_cpu` | same account as Kaggle GPU, but no GPU: for code that needs none (an optimizer, a verifier). It takes none of the account's few GPU sessions or weekly hours; data stays on Kaggle |
 | Google Colab | `colab` | `colab.reason` — unattended through Google's Colab CLI once installed and signed in; otherwise the user runs each notebook |
 | Your own server | `ssh` | `ssh.reason` — configured host, or "needs host + key" |
 | Paid cloud GPU | `cloud` | `cloud_gpu.reason` — RunPod, Lambda, vast.ai or AWS, billed per hour |
 
-- **Code competition:** experiments must run as Kaggle notebooks, so say Kaggle GPU is the
-  only option that can submit, and still ask before using it.
+- **Code competition:** experiments must run as Kaggle notebooks, so say Kaggle GPU and
+  Kaggle CPU are the only options that can submit, and still ask before using one.
 - **Kaggle GPU:** the accelerator is Kaggle's default for the notebook (T4 or P100); it can't
   be picked per round. Mention the weekly quota and `kaggle settings --kaggle-gpu-daily-cap`.
 - **`ssh` picked and `ssh.viable` is not true:** ask for the host (`user@server`) and key path,

@@ -290,7 +290,16 @@ def best_round(artifacts_dir: Path) -> tuple[int, str, float] | None:
         ).fetchall()
     if not rows:
         return None
-    best = min(rows, key=lambda r: r[2]) if minimize else max(rows, key=lambda r: r[2])
+    from researchforge.kaggle.benchmark_runner import beats
+
+    # A later round takes over only by more than the spread it printed (see
+    # benchmark_runner.metric_spread): a gain inside a noisy score's spread is noise.
+    best = rows[0]
+    for row in rows[1:]:
+        spread = round_outputs(artifacts_dir, int(row[0])).get("metric_spread")
+        spread = float(spread) if isinstance(spread, int | float) else None
+        if beats(float(row[2]), float(best[2]), maximize=not minimize, spread=spread):
+            best = row
     if not best[3]:  # the best score never counted as an improvement (e.g. the first one)
         return None
     return int(best[0]), str(best[1] or f"Round {best[0]}"), float(best[2])

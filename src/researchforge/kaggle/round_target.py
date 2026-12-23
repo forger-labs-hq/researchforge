@@ -31,6 +31,11 @@ def brief(artifacts_dir: Path) -> dict[str, Any]:
     minutes = int(round_time_limit_seconds(artifacts_dir) // 60)
     rules = [
         "Print the metric on its own line (e.g. 'CV Score: 0.8123').",
+        "If the score moves between evaluations of the same submission (a random seed, "
+        "a verifier's salt, sampling), score it several times, print the mean as the "
+        "score and the standard deviation on its own line: 'SCORE_SPREAD: 0.0004'. The "
+        "round then counts as an improvement only by more than that spread. Not a "
+        "fold-to-fold spread: that is much wider than the noise in the mean.",
         "Write the submission as submission.csv or submission.zip in the working folder, "
         "or print 'SUBMISSION_FILE: <path>', so the person can approve submitting it.",
     ]
@@ -54,6 +59,13 @@ def brief(artifacts_dir: Path) -> dict[str, Any]:
         )
     elif target in ("kaggle_gpu", "competition_gpu"):
         runs_on = "a Kaggle notebook on Kaggle's GPU, with the competition data attached."
+    elif target == "kaggle_cpu":
+        runs_on = "a Kaggle notebook without a GPU (CPU only), with the competition data attached."
+        rules.insert(
+            0,
+            "Kaggle CPU: the notebook gets no GPU, so write code that needs none (no CUDA, "
+            "no torch.cuda). It takes none of the account's GPU sessions or weekly hours.",
+        )
     elif target == "ssh_server":
         runs_on = "the person's SSH server, in the folder ssh-setup configured."
     elif target == "cloud_gpu":

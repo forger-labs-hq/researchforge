@@ -511,6 +511,7 @@ def _run_ssh(spec: Any, decision: Any, setup: Any, timeout: Any) -> dict[str, An
         "target": decision.target,
         "passed": exit_ok,
         "metric_value": metric,
+        "output_text": (stdout + stderr)[-20000:],
         "error": (stdout + stderr)[:300] if not exit_ok else None,
         "duration_seconds": time.monotonic() - start,
     }

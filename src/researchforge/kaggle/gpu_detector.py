@@ -20,6 +20,7 @@ class GPUBackend(StrEnum):
 
     COMPETITION_GPU = "competition_gpu"  # Specialized GPU from competition
     KAGGLE_GPU = "kaggle_gpu"  # Kaggle free GPU quota
+    KAGGLE_CPU = "kaggle_cpu"  # Kaggle notebook without a GPU: no GPU session or quota
     COLAB_GPU = "colab_gpu"  # Google Colab GPU
     SSH_SERVER = "ssh_server"  # User-owned remote GPU/CPU server
     CLOUD_GPU = "cloud_gpu"  # Pay-per-hour cloud GPU (RunPod, Lambda)
@@ -34,6 +35,8 @@ COMPUTE_TARGETS: dict[str, GPUBackend] = {
     "cpu": GPUBackend.CPU,
     "kaggle": GPUBackend.KAGGLE_GPU,
     "kaggle_gpu": GPUBackend.KAGGLE_GPU,
+    "kaggle_cpu": GPUBackend.KAGGLE_CPU,
+    "kaggle-cpu": GPUBackend.KAGGLE_CPU,
     "competition": GPUBackend.COMPETITION_GPU,
     "competition_gpu": GPUBackend.COMPETITION_GPU,
     "colab": GPUBackend.COLAB_GPU,
@@ -43,7 +46,7 @@ COMPUTE_TARGETS: dict[str, GPUBackend] = {
     "cloud": GPUBackend.CLOUD_GPU,
     "cloud_gpu": GPUBackend.CLOUD_GPU,
 }
-COMPUTE_CHOICES = "local, kaggle, colab, ssh, cloud, competition"
+COMPUTE_CHOICES = "local, kaggle, kaggle_cpu, colab, ssh, cloud, competition"
 
 
 def resolve_compute_target(name: str) -> GPUBackend | None:
@@ -81,6 +84,11 @@ def detect_gpu_from_competition(slug: str) -> GPUDetection:
     # Kaggle GPU is always available (with quota)
     backends.append(GPUBackend.KAGGLE_GPU)
     explanation_parts.append("Kaggle free GPU available (weekly quota)")
+
+    # A Kaggle notebook without a GPU: for code that needs none (an optimizer, a
+    # verifier), it takes none of the account's few GPU sessions or weekly hours.
+    backends.append(GPUBackend.KAGGLE_CPU)
+    explanation_parts.append("Kaggle CPU notebook for code that needs no GPU")
 
     # Colab is always a fallback option
     backends.append(GPUBackend.COLAB_GPU)
@@ -173,6 +181,8 @@ def ask_user_gpu_preference(detection: GPUDetection) -> GPUBackend:
     notes = {
         GPUBackend.COMPETITION_GPU: "accelerator the competition provides",
         GPUBackend.KAGGLE_GPU: "free, limited weekly quota; data stays on Kaggle",
+        GPUBackend.KAGGLE_CPU: "free Kaggle notebook without a GPU, for code that needs "
+        "none; leaves the account's GPU sessions and quota to rounds that do",
         GPUBackend.COLAB_GPU: "free; you open the notebook and click Run",
         GPUBackend.SSH_SERVER: "your own server; run `kaggle ssh-setup` first",
         GPUBackend.CLOUD_GPU: "pay per hour; run `kaggle cloud-gpu-setup` first",

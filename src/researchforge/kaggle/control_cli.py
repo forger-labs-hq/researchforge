@@ -744,6 +744,73 @@ def _set_metric_direction(d: Path, direction: str) -> None:
         )
 
 
+@kaggle_app.command("cost")
+def cost_cmd(
+    competition: SlugArg,
+    since: Annotated[
+        str, typer.Option("--since", help="Only launches started at or after (YYYY-MM-DD[THH:MM])")
+    ] = "",
+    until: Annotated[
+        str, typer.Option("--until", help="Only launches started before (YYYY-MM-DD[THH:MM])")
+    ] = "",
+    run_id: Annotated[
+        str, typer.Option("--run-id", help="Only one run's launches (RESEARCHFORGE_RUN_ID)")
+    ] = "",
+    as_json: Annotated[bool, typer.Option("--json", help="Print the ledger as JSON")] = False,
+) -> None:
+    """What auto-run's launches cost, one line each, with the total for a run.
+
+    On a Claude plan the dollars are a Max-quota estimate (the plan's quota used up,
+    not money charged); with an API key they are billed. Rounds you drive from your
+    own chat are not in it.
+    """
+    print_ledger(_artifacts(competition), since, until, run_id, as_json)
+
+
+def print_ledger(folder: Path, since: str, until: str, run_id: str, as_json: bool) -> None:
+    """The ledger in ``folder`` for a window and run, as text or JSON (shared with repos)."""
+    from datetime import datetime
+
+    from researchforge.kaggle import launch_ledger as ll
+
+    try:
+        start = datetime.fromisoformat(since) if since else None
+        end = datetime.fromisoformat(until) if until else None
+    except ValueError:
+        typer.secho("❌ --since/--until take a date: YYYY-MM-DD or YYYY-MM-DDTHH:MM", err=True)
+        raise typer.Exit(1) from None
+    from researchforge.kaggle.token_log import TOKEN_LOG
+
+    rows = ll.read(folder, start, end, run_id)
+    # Every metered AI call in the window, launch or not (a killed launch writes no
+    # ledger line; its calls are still in the token log). Not narrowed by --run-id.
+    calls = ll.calls_spend(folder / TOKEN_LOG, 0, start, end) if not run_id else None
+    if as_json:
+        out = {**ll.summary(rows), "rows": rows}
+        if calls is not None:
+            out["metered_calls"] = calls
+        typer.echo(json.dumps(out, indent=2))
+        return
+    if rows:
+        for line in ll.report_lines(rows):
+            typer.echo(line)
+    else:
+        typer.echo(f"No auto-run launches in {folder / ll.LEDGER_FILE} for that selection.")
+    if calls and calls.get("calls"):
+        cost = calls.get("cost_usd")
+        typer.echo(
+            f"Every metered AI call in this window: {calls['calls']} call(s), "
+            + (f"${cost:.2f} as the AI reported it" if cost is not None else "no reported cost")
+            + (
+                f", a lower bound ({calls['unpriced_calls']} recorded no cost)"
+                if calls.get("unpriced_calls") and cost is not None
+                else ""
+            )
+            + ". With Claude Code on a Claude plan that is a Max-quota estimate, not money "
+            "charged."
+        )
+
+
 @kaggle_app.command("auto-run")
 def auto_run_cmd(
     competition: SlugArg,
