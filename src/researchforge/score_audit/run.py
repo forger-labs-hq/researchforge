@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from researchforge.score_audit import leaderboard, repo, split_code
+from researchforge.score_audit import leaderboard, repo, split_code, split_data
 from researchforge.score_audit.models import AuditReport, Finding, FindingStatus, Verdict
 
 _MAX_EVIDENCE = 6
@@ -92,6 +92,93 @@ def _split_finding(root: Path, spec_scripts: list[Path]) -> Finding:
             "intended, this is fine."
         ),
         evidence=evidence,
+    )
+
+
+def _split_data_finding(root: Path, manifest: Path | None) -> Finding:
+    path = manifest or split_data.find_manifest(root)
+    if path is None:
+        return Finding(
+            check="split data",
+            status=FindingStatus.UNKNOWN,
+            title="No split manifest to check the split on the data",
+            detail=(
+                "A benchmark that writes artifacts/split_manifest.json (held-out and "
+                "training ids, and any group columns) lets this check count overlaps on "
+                "the rows themselves. See researchforge.split_manifest."
+            ),
+        )
+    try:
+        scan = split_data.scan_manifest(path, root)
+    except ValueError as exc:
+        return Finding(
+            check="split data",
+            status=FindingStatus.UNKNOWN,
+            title="The split manifest couldn't be read",
+            detail=str(exc),
+        )
+    problems: list[str] = []
+    notes: list[str] = []
+    for g in scan.groups:
+        line = (
+            f"`{g.column}`: {g.shared} of {g.held_out_groups} held-out groups "
+            f"({g.share:.0%}) also have training rows"
+        )
+        if g.examples:
+            line += f", e.g. {', '.join(g.examples)}"
+        (problems if g.share >= 0.01 else notes).append(line)
+    if scan.shared_ids:
+        problems.append(f"{scan.shared_ids} row id(s) are both held out and in training")
+    if scan.target_features:
+        problems.append(
+            "the target is copied in feature(s): "
+            + ", ".join(f"`{c}`" for c in scan.target_features)
+        )
+    if scan.duplicates is not None and scan.eval_ids:
+        across = scan.duplicates / scan.eval_ids
+        within = scan.within_train_repeats or 0.0
+        line = (
+            f"{scan.duplicates} of {scan.eval_ids} held-out rows ({across:.1%}) repeat a "
+            f"training row; training rows repeat each other at {within:.1%}"
+        )
+        if scan.duplicate_examples:
+            line += f" ({'; '.join(scan.duplicate_examples[:2])})"
+        if across > 0.01 and across > 1.5 * within + 0.01:
+            problems.append(line + ": far more across the split than within it")
+        elif across > 0:
+            notes.append(line + ": the data repeats rows, and the split doesn't add to it")
+    warning = None
+    if scan.separating and scan.separating[0][1] >= 0.75:
+        name, auc = scan.separating[0]
+        warning = (
+            f"`{name}` tells held-out rows from training rows (AUC {auc:.2f}; 0.5 = can't): "
+            "the held-out set isn't drawn like the training set"
+        )
+    elif scan.separating:
+        name, auc = scan.separating[0]
+        notes.append(f"no feature tells the sides apart (most: `{name}`, AUC {auc:.2f})")
+    if scan.table_note:
+        notes.append(f"row checks skipped: {scan.table_note}")
+    if problems:
+        return Finding(
+            check="split data",
+            status=FindingStatus.PROBLEM,
+            title=f"The split leaks on the data ({scan.manifest})",
+            detail=problems[0][:1].upper() + problems[0][1:] + ".",
+            evidence=problems[1:] + notes,
+        )
+    if warning:
+        return Finding(
+            check="split data",
+            status=FindingStatus.WARNING,
+            title=warning[:1].upper() + warning[1:],
+            evidence=notes,
+        )
+    return Finding(
+        check="split data",
+        status=FindingStatus.OK,
+        title=f"No overlap between held-out and training rows ({scan.manifest})",
+        evidence=notes,
     )
 
 
@@ -235,7 +322,9 @@ def _grader_finding(spec_files: list[repo.ScoreFile]) -> Finding:
     )
 
 
-def run_audit(root: Path, competition: str | None = None) -> AuditReport:
+def run_audit(
+    root: Path, competition: str | None = None, manifest: Path | None = None
+) -> AuditReport:
     root = root.resolve()
     spec, spec_error = repo.load_contract(root)
     kdirs = kaggle_dirs(root, competition)
@@ -252,6 +341,7 @@ def run_audit(root: Path, competition: str | None = None) -> AuditReport:
                 if s not in spec_scripts:
                     spec_scripts.append(s)
     findings.append(_split_finding(root, spec_scripts))
+    findings.append(_split_data_finding(root, manifest))
 
     for d in kdirs:
         findings.append(_leaderboard_finding(d))

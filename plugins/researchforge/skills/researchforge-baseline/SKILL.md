@@ -25,6 +25,13 @@ metric must match a key in that result, and `permissions.editable_paths` /
 `protected_paths` decide what experiments may touch. Benchmarks and
 evaluation code belong in `protected_paths`.
 
+**If you write the benchmark and it holds data out**, hold out whole groups when
+rows share an identity (all spectra of a molecule, all visits of a patient), and
+have it write `artifacts/split_manifest.json` with the held-out and training ids
+and any group columns (`researchforge.split_manifest.write_split_manifest`, or
+the same JSON by hand). `researchforge audit` then checks the split on the rows
+themselves, not only by reading the code.
+
 ## 1b. A quick screen for a slow benchmark
 
 Every variant runs the screen first, and one that does clearly worse is
