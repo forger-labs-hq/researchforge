@@ -127,7 +127,7 @@ researchforge hypotheses reject  hyp-005  --reason "compute cost too high"
 A rejected hypothesis is skipped by `experiment plan`, refused by `experiment
 import`, and passed over by `autorun` — with a message naming the command that
 would undo it. The reason and timestamp are stored and show up in `hypotheses
-show` and `audit log`.
+show` and `trail log`.
 
 ## Re-synthesis: hypotheses grounded in your own results
 

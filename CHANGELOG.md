@@ -2,6 +2,36 @@
 
 ## Unreleased
 
+- **`researchforge audit`: can this folder's local score be trusted?** Point it at a
+  folder (`researchforge audit path/to/folder`, or run it inside one). It needs no
+  project, reads a project's records read-only if there is one, and changes nothing.
+  Four checks, each saying what it found and how it knows:
+  - **Split code.** It reads the Python split code for a held-out row per group (one
+    spectrum per molecule, one visit per patient) whose group keeps its other rows on
+    the training side. When the score also compares each guess with that group key,
+    the held-out answer can simply be looked up. On our own Enveda project it points at
+    `benchmark.py` line 56 (`groupby("inchikey14").head(1)`), line 58
+    (`pool_mask = ~val_mask`) and line 80 (scored against `inchikey14`). A split by
+    group passes. It reads code, not data, so it can't rule out every leak.
+  - **Local vs leaderboard.** For each round with both a local score and a public
+    one, a gap over 0.15 on a 0–1 score (three times the widest error bar on a public
+    set of 100 rows or more) means the local score measures something Kaggle doesn't.
+    Enveda: all 7 such rounds, from R87's 0.9364 locally against 0.200 publicly.
+    Santa, Quantum and S6E12 agree; Gemma and Name That LLM don't.
+  - **Noise.** The run-to-run spread from baseline repeats and validation re-runs
+    already recorded, or "not measured".
+  - **Grader safety.** Whether the contract lets an experiment change its benchmark
+    script, its result file or its tests.
+
+  It ends with a verdict on the local score: not trusted when any check finds a
+  problem, trusted when the leaderboard agrees on 3 or more rounds (or, for a
+  repository, when the split, the grader and the noise all check out), and unknown
+  otherwise. The repository checks are a preview until they're tried on an outside
+  repository. `--json` gives the same report as data.
+- **The project's history is now `researchforge trail`.** `trail log` and `trail export`
+  are what `audit log` and `audit export` were. The old names still work in this
+  release and print where they moved.
+
 ## 0.4.18 — Temp-folder demos on the dashboard, the public-leaderboard share in submission questions (2026-12-23)
 
 - **The dashboard no longer opens empty after a demo in a temporary folder.** Run
