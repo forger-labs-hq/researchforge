@@ -577,10 +577,18 @@ def _round_followups(artifacts_dir: Path) -> None:
     Runs with the submission checks (every few minutes), so a late result and its
     submission question arrive without waiting for the next full cycle.
     """
-    from researchforge.kaggle import calibration, close_report, fixes, late_rounds, submission
+    from researchforge.kaggle import (
+        blocked_inputs,
+        calibration,
+        close_report,
+        fixes,
+        late_rounds,
+        submission,
+    )
 
     steps = (
         late_rounds.collect,
+        blocked_inputs.withdraw_and_fix,  # offers Kaggle would refuse: datasets it won't take
         calibration.apply,  # local scores that stopped predicting the leaderboard
         close_report.apply,  # ended, private scores out: what the competition taught
         fixes.answered,  # "try another fix" answers: one more fix round

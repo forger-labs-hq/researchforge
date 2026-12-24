@@ -39,6 +39,10 @@ def brief(artifacts_dir: Path) -> dict[str, Any]:
         "Write the submission as submission.csv or submission.zip in the working folder, "
         "or print 'SUBMISSION_FILE: <path>', so the person can approve submitting it.",
     ]
+    from researchforge.kaggle.blocked_inputs import rule_for_rounds
+
+    if blocked_rule := rule_for_rounds(artifacts_dir):
+        rules.insert(0, blocked_rule)
     if target == "colab_gpu":
         from researchforge.kaggle import colab
 
