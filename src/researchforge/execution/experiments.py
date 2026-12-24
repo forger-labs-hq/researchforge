@@ -55,6 +55,7 @@ from researchforge.execution.environment import probe_docker, resolve_environmen
 from researchforge.execution.evaluation import EvaluationOutcome, EvaluationStatus, run_evaluation
 from researchforge.execution.log_signals import LogSignal, hidden_error, infrastructure_failure
 from researchforge.execution.metrics import MetricResult
+from researchforge.execution.noise import NoiseFloor, noise_floor
 from researchforge.execution.path_guard import check_changed_paths
 from researchforge.execution.runner import CommandRunner, SubprocessRunner
 from researchforge.execution.screening import (
@@ -520,6 +521,16 @@ def _better(candidate: float, reference: float, direction: MetricDirection) -> b
     return candidate < reference
 
 
+def _noise_floor(baseline: BaselineRun) -> NoiseFloor | None:
+    """The baseline's noise floor: its repeats' spread or its row-level standard error."""
+    r = baseline.repeats
+    return noise_floor(
+        r.stdev if r is not None else None,
+        len(r.values) if r is not None else 0,
+        baseline.results_path,
+    )
+
+
 def _full_decision(
     metrics: MetricResult | None,
     constraint_results: list[ConstraintResult],
@@ -587,6 +598,20 @@ def _full_decision(
             ExperimentStatus.REJECTED,
         )
     improved = _better(candidate, base_value, direction)
+    floor = _noise_floor(full_baseline)
+    if improved and floor is not None and abs(candidate - base_value) <= floor.margin:
+        reason = (
+            f"within noise: beat the baseline by {abs(candidate - base_value):.4g} "
+            f"({base_value} -> {candidate}), not more than two noise floors "
+            f"({floor.margin:.4g}; floor {floor.sd:.4g} from {floor.source})"
+        )
+        outcome = DecisionOutcome.INVESTIGATE if not metric_gate else DecisionOutcome.REJECT
+        if not metric_gate:
+            reason += "; metric gate off — kept for validation against the real score"
+        return (
+            Decision(outcome=outcome, reason=reason, flag=DecisionFlag.WITHIN_NOISE),
+            ExperimentStatus.REJECTED,
+        )
     if improved and parent is not None and not _better(candidate, parent.value, direction):
         reason = (
             f"beat the baseline ({base_value} -> {candidate}) but not its parent "

@@ -118,6 +118,24 @@ def recorded_noise(root: Path) -> list[Noise]:
             )
             break
 
+    from researchforge.domain.baseline import BaselineStatus
+    from researchforge.execution.noise import row_scores, standard_error
+
+    for b in reversed(baselines):
+        if b.status is BaselineStatus.SUCCEEDED and b.results_path:
+            rows = row_scores(b.results_path)
+            se = standard_error(rows)
+            if se is not None and b.metrics is not None:
+                found.append(
+                    Noise(
+                        source=f"standard error over the baseline's {len(rows):,} eval rows",
+                        stdev=se,
+                        mean=b.metrics.primary_metric.value,
+                        values=[],
+                    )
+                )
+            break
+
     by_experiment: dict[tuple[str, str], list[float]] = defaultdict(list)
     for e in executions:
         if (
