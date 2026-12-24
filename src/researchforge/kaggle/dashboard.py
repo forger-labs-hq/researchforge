@@ -493,6 +493,30 @@ class DashboardService:
             raise RuntimeError(sub["error"])
         return {"count": len(sub.get("submissions", []))}
 
+    def action_queue_cancel(self, project: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
+        """Take a round out of the submission queue before it is sent."""
+        from researchforge.kaggle import submit_queue
+
+        art = Path(project["overnight"]["artifacts_dir"])
+        item = submit_queue.cancel(art, int(body.get("round") or 0))
+        return {"output": f"R{item.round} is no longer queued; nothing was sent"}
+
+    def action_offers_clear(self, project: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
+        """Decline every open submission offer older than N days, in one go."""
+        from researchforge.kaggle import submission
+
+        art = Path(project["overnight"]["artifacts_dir"])
+        days = max(int(body.get("older_than_days") or 7), 1)
+        closed = submission.clear_old_offers(art, days)
+        return {
+            "output": (
+                f"Declined {len(closed)} offer(s) older than {days} days: "
+                + ", ".join(f"R{n}" for n in closed)
+                if closed
+                else f"No offer is older than {days} days"
+            )
+        }
+
     # ── steering and loop control ────────────────────────────────────────
     def action_steer(self, project: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
         """The Up next queue: add, answer, remove or reorder directions; pin and order ideas."""
@@ -1065,6 +1089,10 @@ def make_handler(service: DashboardService, port: int) -> Any:
                     result = service.action_sensor_remove(project, str(body.get("name", "")))
                 elif path == "/api/submissions/refresh":
                     result = service.action_submissions(project)
+                elif path == "/api/submit-queue/cancel":
+                    result = service.action_queue_cancel(project, body)
+                elif path == "/api/offers/clear":
+                    result = service.action_offers_clear(project, body)
                 elif path == "/api/steer":
                     result = service.action_steer(project, body)
                 elif path == "/api/loop":

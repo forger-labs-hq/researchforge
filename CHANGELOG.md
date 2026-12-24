@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+## 0.4.25 — Approve a submission any time and RF sends it when Kaggle can; clearer notifications (2026-12-24)
+
+- **Approve a submission any time: RF sends it when Kaggle can take it.** Kaggle takes a
+  submission only when today's limit has room, nothing else is being sent, and, on
+  competitions that score one at a time, the last one has its score. Approving at the wrong
+  moment used to fail and leave the question open, so you had to come back and approve
+  again. Now such an approval goes into a per-competition queue and the question closes.
+  - **The monitor sends queued rounds** in the order you approved them, one at a time, as
+    soon as Kaggle is ready. Daily-limit and still-scoring waits are checked without
+    calling Kaggle.
+  - **A refusal that waiting won't fix** takes the round out of the queue, and the alert
+    says why. The rounds behind it stay queued.
+  - **When the competition ends,** what's left is cancelled, with an alert.
+  - **Only your own "yes" puts a round in the queue.** Cancel one before it's sent from the
+    dashboard, or with `researchforge kaggle queue <slug> --cancel R`.
+- **Notifications are easier to act on.**
+  - The dashboard's Home and the For you panel's Submit? tab show the queue: each round's
+    place and what it's waiting for, plus the last results.
+  - An error toast now stays until you close it, and its text can be selected and copied.
+    It used to vanish after 9 seconds while you were reading Kaggle's reason.
+  - A competition with several offers older than 7 days gets one button to decline them
+    all, as "Don't submit" would.
+  - The approve and wait texts now say that an approval queues rather than fails.
+
 ## 0.4.24 — Offers Kaggle would refuse for their datasets are withdrawn, with a fix round; answered cards leave the panel (2026-12-24)
 
 - **Submission offers that Kaggle would refuse for their datasets are withdrawn, with a fix

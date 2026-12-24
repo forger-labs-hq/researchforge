@@ -398,6 +398,38 @@ def compute_cmd(
     typer.secho(f"✅ Compute: {before} → {backend} (from the next round)", fg=typer.colors.GREEN)
 
 
+@kaggle_app.command("queue")
+def queue_cmd(
+    competition: SlugArg,
+    cancel: Annotated[int, typer.Option("--cancel", help="Take this round out of the queue")] = 0,
+) -> None:
+    """The submission queue: rounds you approved that wait for Kaggle to take them.
+
+    The monitor sends them in the order you approved them, as soon as Kaggle can take one
+    (today's limit, a submission still being sent or scored). --cancel R takes one out.
+    """
+    from researchforge.kaggle import submit_queue
+
+    d = _artifacts(competition)
+    if cancel:
+        try:
+            item = submit_queue.cancel(d, cancel)
+        except KeyError as e:
+            typer.secho(f"❌ {e.args[0]}", fg=typer.colors.RED, err=True)
+            raise typer.Exit(1) from None
+        typer.secho(f"✅ R{item.round} is no longer queued; nothing was sent.", fg="green")
+        return
+    q = submit_queue.pending(d)
+    if not q:
+        typer.echo("Nothing queued.")
+    for n, i in enumerate(q, 1):
+        typer.echo(f"{n}. R{i.round} {i.title[:60]} (approved {i.approved_at[:16]})")
+        if i.wait:
+            typer.echo(f"   waiting: {i.wait}")
+    for i in submit_queue.view(d)["recent"]:
+        typer.echo(f"   {i['state']}: R{i['round']} {i['detail'][:100]}")
+
+
 @kaggle_app.command("close-report")
 def close_report_cmd(
     competition: SlugArg,
