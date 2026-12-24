@@ -91,6 +91,10 @@ def dashboard_cmd(
         return
 
     if daemon:
+        from researchforge.kaggle.dashboard import refresh_stale_dashboard
+
+        if did := refresh_stale_dashboard(port):
+            typer.echo(f"✅ {did[0].upper()}{did[1:]}")
         running, p = is_running(port)
         if running:
             typer.echo(f"Dashboard already running at http://localhost:{p}")
@@ -526,6 +530,11 @@ def monitor_cmd(
         _sensors.save_state(artifacts_dir, state)
 
     typer.echo(f"Monitoring {slug} every {poll_hours}h → {artifacts_dir}. Ctrl+C to stop.")
+    with contextlib.suppress(Exception):  # never let the dashboard stop a monitor
+        from researchforge.kaggle.dashboard import refresh_stale_dashboard
+
+        if did := refresh_stale_dashboard():
+            typer.echo(f"[monitor] {did}")
     code_stamp = _code_stamp()
     while True:
         _reload_if_updated(code_stamp)

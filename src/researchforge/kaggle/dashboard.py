@@ -25,6 +25,7 @@ import contextlib
 import json
 import os
 import secrets
+import signal
 import subprocess
 import sys
 import threading
@@ -801,6 +802,79 @@ def _health(port: int, timeout: float = 1.0) -> dict[str, Any] | None:
         return None
 
 
+def _version() -> str:
+    from researchforge import __version__
+
+    return __version__
+
+
+def _process_cwd(pid: int) -> Path | None:
+    """The folder a process runs in (its discovery starts there), from lsof; None if unknown."""
+    try:
+        out = subprocess.run(
+            ["lsof", "-a", "-p", str(pid), "-d", "cwd", "-Fn"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        ).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    for line in out.splitlines():
+        if line.startswith("n/"):
+            return Path(line[1:])
+    return None
+
+
+def refresh_stale_dashboard(port: int = _DEFAULT_PORT) -> str:
+    """Restart the background dashboard if it runs older code than is installed.
+
+    A dashboard started before this release can't notice an upgrade itself (the
+    self-restart is new), so the first new code that runs after an upgrade (a monitor
+    restarting on it, or a dashboard command) restarts that one for it, in the folder
+    it ran in. Only the background dashboard is restarted; one started in a terminal
+    is left to its person. Returns what it did, or "".
+    """
+    h = _health(port, timeout=0.5)
+    if not h or h.get("version") == _version():
+        return ""
+    try:
+        started = datetime.fromisoformat(str(h.get("started_at"))).timestamp()
+    except ValueError:
+        return ""
+    from researchforge.kaggle.cli import _code_stamp
+
+    if started >= _code_stamp():
+        return ""
+    pid = int(h.get("pid") or 0)
+    try:
+        cmd = subprocess.run(
+            ["ps", "-o", "command=", "-p", str(pid)],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        ).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    if "--daemon-internal" not in cmd:
+        return (
+            f"the dashboard on port {port} (PID {pid}) runs code from before this update; "
+            "restart it to get the new version"
+        )
+    cwd = _process_cwd(pid) or Path.home()
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.kill(pid, signal.SIGTERM)
+    deadline = time.time() + 10
+    while time.time() < deadline and _health(port, timeout=0.3):
+        time.sleep(0.25)
+    start_daemon(port=port, cwd=cwd)
+    return (
+        f"restarted the dashboard on port {port} on the new code "
+        f"(it ran code from {h.get('started_at')})"
+    )
+
+
 def is_running(port: int | None = None) -> tuple[bool, int]:
     """Return (running, port). A live PID file *or* a healthy dashboard on the port counts."""
     info = _read_pid()
@@ -945,6 +1019,7 @@ def make_handler(service: DashboardService, port: int) -> Any:
                         "pid": os.getpid(),
                         "port": port,
                         "started_at": service.started_at,
+                        "version": _version(),
                     }
                 )
             if path in ("/api/state", "/json"):
@@ -1109,6 +1184,47 @@ def make_handler(service: DashboardService, port: int) -> Any:
     return Handler
 
 
+_RELOAD_EVERY = 30.0  # seconds between checks for an updated ResearchForge
+
+
+def _watch_for_update(
+    server: Any, stamp: float, stop: threading.Event, interval: float = _RELOAD_EVERY
+) -> threading.Event:
+    """Stop the server when ResearchForge's files change, so it can restart on them.
+
+    The dashboard runs for weeks in the background. Python keeps the code a process
+    started with, while the page itself is read from disk on every load, so after an
+    upgrade the page was new and the server behind it old: a submission approved
+    after 0.4.25 (which queues it) was still refused by the 2 Dec server's "another
+    submission is being sent". The monitors already restart on new code; now the
+    dashboard does too. Returns the event that is set when an update was seen.
+    """
+    from researchforge.kaggle.cli import _code_stamp
+
+    updated = threading.Event()
+
+    def watch() -> None:
+        while not stop.wait(interval):
+            try:
+                newer = _code_stamp() > stamp
+            except OSError:
+                continue
+            if newer:
+                updated.set()
+                server.shutdown()  # serve_forever returns once open requests finish
+                return
+
+    threading.Thread(target=watch, daemon=True, name="rf-dashboard-reload").start()
+    return updated
+
+
+def _restart_in_place() -> None:
+    """Run this dashboard's own command again, on the updated code, in the same process."""
+    argv = [sys.executable, "-m", "researchforge", *sys.argv[1:]]
+    print("   ResearchForge was updated; restarting the dashboard on the new code.", flush=True)
+    os.execv(sys.executable, argv)
+
+
 def serve(
     port: int = _DEFAULT_PORT,
     open_browser: bool = False,
@@ -1139,6 +1255,10 @@ def serve(
     service.start_background()
     threading.Thread(target=service.state, daemon=True).start()  # warm the cache
 
+    from researchforge.kaggle.cli import _code_stamp
+
+    updated = _watch_for_update(server, _code_stamp(), service._stop)
+
     url = f"http://localhost:{port}"
     if not daemon_internal:
         print(f"✅ ResearchForge Dashboard → {url}")
@@ -1153,6 +1273,9 @@ def serve(
         print("\n   Dashboard stopped.")
     finally:
         service._stop.set()
+        server.server_close()  # free the port for the restarted process
         info = _read_pid()
-        if info and info.get("pid") == os.getpid():
+        if info and info.get("pid") == os.getpid() and not updated.is_set():
             _pid_file().unlink(missing_ok=True)
+    if updated.is_set():
+        _restart_in_place()

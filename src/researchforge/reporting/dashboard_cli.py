@@ -70,8 +70,10 @@ def dashboard_command(
     # --json / --run / --output are report options: they imply the static report.
     cwd = Path.cwd()
     if not (legacy or json_output or run_id or output):
-        from researchforge.kaggle.dashboard import is_running, serve
+        from researchforge.kaggle.dashboard import is_running, refresh_stale_dashboard, serve
 
+        if did := refresh_stale_dashboard(port):
+            typer.echo(f"✅ {did[0].upper()}{did[1:]}")
         running, dash_port = is_running(port)
         if running:
             url = f"http://localhost:{dash_port}"
