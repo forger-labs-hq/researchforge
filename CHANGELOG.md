@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+## 0.4.26 — The dashboard restarts on its own when ResearchForge is updated (2026-12-25)
+
+- **The dashboard restarts on its own when ResearchForge is updated.** The background
+  dashboard runs for weeks, and Python keeps the code a process started with, while the
+  page itself is read fresh from disk. So after an upgrade the page was new but the server
+  behind it was old. On 25 Dec, a dashboard started on 2 Dec answered a submission approval
+  with the old "another submission is being sent; wait for it to finish". 0.4.25 queues
+  that approval instead.
+  - **Now:** the dashboard checks every 30 seconds whether ResearchForge's files changed.
+    If they did, it finishes open requests, frees its port and starts again in place on
+    the new code. The page reloads itself when the server restarts.
+  - **Dashboards started before this release** can't notice an update themselves. So the
+    first new code that runs after an upgrade restarts them: a monitor restarting on new
+    code, or `researchforge dashboard`. It restarts an older background dashboard in the
+    folder it ran in. One started in a terminal is left alone, with a note to restart it.
+  - The dashboard's health check now reports its version.
+
 ## 0.4.25 — Approve a submission any time and RF sends it when Kaggle can; clearer notifications (2026-12-24)
 
 - **Approve a submission any time: RF sends it when Kaggle can take it.** Kaggle takes a
