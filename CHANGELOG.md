@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+## 0.4.21 — A Kaggle loop pauses when its local scores stop predicting the leaderboard (2026-12-24)
+
+- **A Kaggle project stops planning ideas when its local scores stop predicting the
+  leaderboard.** Every idea round is kept or dropped on its local score; when that
+  score measures something Kaggle doesn't, every later decision is noise. Enveda's first
+  own rounds read 0.931–0.936 locally and 0.200–0.208 publicly, and the loop went on
+  planning against the local score for weeks. Now the monitor checks the rounds that
+  have both scores, every few minutes with the submission checks, and the calibration
+  gate fires on:
+  - **a level gap, from the first such round:** local and public differ by more than
+    leaderboard noise could explain (over 0.15 on a 0–1 score, three times the widest
+    error bar on a public set of 100 rows or more; 10% of the score otherwise);
+  - **rank disagreement, from 3 rounds on:** a better local score didn't mean a better
+    public one (Spearman 0 or below), unless the local scores barely differ.
+
+  It pauses auto-run (only you resume it), puts "fix the local validation" at #1 in Up
+  next with the numbers and what to check (`researchforge audit` first), and sends one
+  alert. While the loop stays paused, more disagreeing rounds are only recorded; after
+  you resume, only a round it hasn't seen fires it again. Replaying Enveda's records in
+  submission order, it fires on the very first own submission (R87, 19 Nov 09:56 UTC:
+  0.9364 locally, 0.2000 public) with one alert for the whole batch of four. On the live
+  projects it fires for Gemma (R14: 0.40 locally, 0.17 public; 5 of 6 rounds) and Name
+  That LLM (R91: 0.7351 locally, 0.4600 public; 3 of 7), and not for Santa, Quantum or
+  S6E12.
+
 ## 0.4.20 — The leak scan checks the split on its rows, from a split manifest (2026-12-23)
 
 - **`researchforge audit` checks the split on its rows, from a split manifest.** Reading

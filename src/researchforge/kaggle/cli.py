@@ -563,17 +563,19 @@ def _flush_held_pushes() -> None:
 
 
 def _round_followups(artifacts_dir: Path) -> None:
-    """Collect Kaggle rounds that outlived their wait, queue fix rounds for submissions
-    Kaggle failed, ask about a missed best round (or a fix that passed its check), and
-    withdraw offers for notebook rounds that wrote nothing to submit.
+    """Collect Kaggle rounds that outlived their wait, pause the loop when local scores
+    stop predicting the leaderboard (the calibration gate), queue fix rounds for
+    submissions Kaggle failed, ask about a missed best round (or a fix that passed its
+    check), and withdraw offers for notebook rounds that wrote nothing to submit.
 
     Runs with the submission checks (every few minutes), so a late result and its
     submission question arrive without waiting for the next full cycle.
     """
-    from researchforge.kaggle import fixes, late_rounds, submission
+    from researchforge.kaggle import calibration, fixes, late_rounds, submission
 
     steps = (
         late_rounds.collect,
+        calibration.apply,  # local scores that stopped predicting the leaderboard
         fixes.answered,  # "try another fix" answers: one more fix round
         fixes.queue_fixes,  # Kaggle failed a submission, or a fix did not fix it
         submission.offer_missed,
