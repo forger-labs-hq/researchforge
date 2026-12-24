@@ -897,6 +897,22 @@ def start_daemon(port: int = _DEFAULT_PORT, cwd: Path | None = None, wait: float
     cwd = cwd or Path.cwd()
     log = config_dir() / "dashboard.log"
     log.parent.mkdir(parents=True, exist_ok=True)
+    # Run the same ResearchForge as the caller. A monitor that runs a checkout puts it on
+    # its own path, which a child doesn't inherit; without this, the dashboard it
+    # restarted after an update loaded the older installed copy (25 Dec: 0.4.25 while
+    # the monitor ran 0.4.26).
+    import researchforge
+
+    here = str(Path(researchforge.__file__).resolve().parent.parent)
+    env = {
+        **os.environ,
+        "PYTHONPATH": os.pathsep.join(
+            [
+                here,
+                *[p for p in os.environ.get("PYTHONPATH", "").split(os.pathsep) if p and p != here],
+            ]
+        ),
+    }
     with log.open("ab") as fh:
         subprocess.Popen(
             [
@@ -914,6 +930,7 @@ def start_daemon(port: int = _DEFAULT_PORT, cwd: Path | None = None, wait: float
             stdout=fh,
             stderr=fh,
             cwd=str(cwd),
+            env=env,
         )
     deadline = time.time() + wait
     while time.time() < deadline:

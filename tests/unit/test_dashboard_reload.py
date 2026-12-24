@@ -96,3 +96,25 @@ class TestOlderDashboards:
     def test_no_dashboard_nothing_to_do(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(dashboard, "_health", lambda port, timeout=1.0: None)
         assert dashboard.refresh_stale_dashboard(7842) == ""
+
+
+def test_a_background_dashboard_runs_the_same_code_as_its_starter(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A checkout monitor restarting the dashboard must not start the older installed copy."""
+    import researchforge
+
+    seen: dict[str, Any] = {}
+
+    class FakePopen:
+        def __init__(self, args: list[str], **kw: Any) -> None:
+            seen.update(kw)
+
+    monkeypatch.setattr(dashboard.subprocess, "Popen", FakePopen)
+    monkeypatch.setattr(dashboard, "is_running", lambda port: (False, port))
+    monkeypatch.setattr(dashboard, "_health", lambda port, timeout=1.0: {"ok": True})
+    monkeypatch.setattr(dashboard, "config_dir", lambda: tmp_path)
+    monkeypatch.setenv("PYTHONPATH", "/elsewhere")
+    dashboard.start_daemon(port=7999, cwd=tmp_path)
+    here = str(Path(researchforge.__file__).resolve().parent.parent)
+    assert seen["env"]["PYTHONPATH"].split(dashboard.os.pathsep) == [here, "/elsewhere"]

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.4.27 — A dashboard restarted by a monitor runs that monitor's code (2026-12-25)
+
+- **A dashboard restarted by a monitor runs that monitor's code.** A monitor that runs a
+  checkout puts it on its own Python path, which a child process doesn't inherit. So when
+  0.4.26's monitors restarted the user's 2 Dec dashboard, the new one loaded the installed
+  copy, 0.4.25. A second monitor then corrected it, about two minutes later. A background
+  dashboard now starts with the starter's own ResearchForge first on its path.
+
 ## 0.4.26 — The dashboard restarts on its own when ResearchForge is updated (2026-12-25)
 
 - **The dashboard restarts on its own when ResearchForge is updated.** The background
