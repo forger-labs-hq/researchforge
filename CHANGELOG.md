@@ -2,6 +2,33 @@
 
 ## Unreleased
 
+## 0.4.24 — Offers Kaggle would refuse for their datasets are withdrawn, with a fix round; answered cards leave the panel (2026-12-24)
+
+- **Submission offers that Kaggle would refuse for their datasets are withdrawn, with a fix
+  round.** Some public datasets hold only a pointer to files kept elsewhere. Name That LLM's
+  `jamesliebel/glm53-*-mirror` datasets are a 98-byte README each: their owner turned them
+  into pointers on 30 Nov and deleted the earlier version. Kaggle calls these
+  "non-versioned" and refuses a code-competition submission from any notebook that uses
+  one. Pinning a version can't help, and nothing in Kaggle's API marks them beforehand.
+  - **What happened:** rounds using them were accepted up to 30 Nov 09:06 UTC (R138, R149).
+    Since 14:33 that day Kaggle refused them 23 times (R157–R178), each time on an approval,
+    while the offers stayed open.
+  - **Now:** RF learns the datasets from Kaggle's refusal, which names each one, including
+    refusals recorded before this release. Then it:
+    - withdraws every open offer whose round attaches one, saying why;
+    - queues one fix round at #1 in Up next, to make the same notebook without them
+      (offered only after a passing `FIX_CHECK`);
+    - refuses up front, sending nothing, if such a round is approved anyway;
+    - tells every later round not to attach them.
+  - **On Name That LLM's real files:** all 14 open offers use them and are withdrawn, and a
+    fix for R159 is queued. A round that uses none of them keeps its offer.
+- **Answering in the dashboard's For you panel no longer leaves the card behind.** Enter in
+  a card's comment box sends the card's default answer ("Don't submit" on a submission
+  offer). But the cursor stayed in the box, and the panel never redraws while you type, so
+  the answered card stayed. A second Enter then failed with "no open question". The answer
+  now takes the cursor out of the box so the panel redraws. A question already answered or
+  withdrawn elsewhere now says so and refreshes, with no error.
+
 ## 0.4.23 — A finished Kaggle competition gets a close report (2026-12-24)
 
 - **A finished competition gets a close report.** Once a Kaggle competition has ended and
