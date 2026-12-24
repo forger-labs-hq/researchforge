@@ -836,7 +836,10 @@ def refresh_stale_dashboard(port: int = _DEFAULT_PORT) -> str:
     is left to its person. Returns what it did, or "".
     """
     h = _health(port, timeout=0.5)
-    if not h or h.get("version") == _version():
+    # A dashboard that reports a version (0.4.26 on) restarts itself on new code. Stopping
+    # it from outside raced its own restart: at the 0.4.27 upgrade the monitors stopped a
+    # 0.4.26 dashboard while it was restarting, and none came back up.
+    if not h or "version" in h:
         return ""
     try:
         started = datetime.fromisoformat(str(h.get("started_at"))).timestamp()
@@ -862,13 +865,29 @@ def refresh_stale_dashboard(port: int = _DEFAULT_PORT) -> str:
             f"the dashboard on port {port} (PID {pid}) runs code from before this update; "
             "restart it to get the new version"
         )
+    import fcntl
+
     cwd = _process_cwd(pid) or Path.home()
-    with contextlib.suppress(ProcessLookupError, PermissionError):
-        os.kill(pid, signal.SIGTERM)
-    deadline = time.time() + 10
-    while time.time() < deadline and _health(port, timeout=0.3):
-        time.sleep(0.25)
-    start_daemon(port=port, cwd=cwd)
+    lock_path = config_dir() / "dashboard-restart.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open("w") as lock:
+        try:  # several monitors restart on the same update: one restarts the dashboard
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return ""
+        again = _health(port, timeout=0.5)
+        if not again or again.get("pid") != pid:
+            return ""  # another process already restarted it
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.kill(pid, signal.SIGTERM)
+        deadline = time.time() + 15
+        while time.time() < deadline:
+            try:
+                os.kill(pid, 0)  # still alive: its port isn't free yet
+            except (ProcessLookupError, PermissionError):
+                break
+            time.sleep(0.25)
+        start_daemon(port=port, cwd=cwd)
     return (
         f"restarted the dashboard on port {port} on the new code "
         f"(it ran code from {h.get('started_at')})"

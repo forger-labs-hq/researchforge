@@ -49,12 +49,19 @@ def test_no_update_no_restart(monkeypatch: pytest.MonkeyPatch) -> None:
 
 class TestOlderDashboards:
     @pytest.fixture
-    def calls(self, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    def calls(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, Any]:
         seen: dict[str, Any] = {"killed": [], "started": []}
-        health = iter([OLD_HEALTH, None])
+        health = iter([OLD_HEALTH, OLD_HEALTH, None])
         monkeypatch.setattr(dashboard, "_health", lambda port, timeout=1.0: next(health, None))
         monkeypatch.setattr(cli, "_code_stamp", lambda: 1_798_100_000.0)  # 24 Dec 2026, after 2 Dec
-        monkeypatch.setattr(dashboard.os, "kill", lambda pid, sig: seen["killed"].append(pid))
+
+        def kill(pid: int, sig: int) -> None:
+            if sig == 0:
+                raise ProcessLookupError  # gone at once
+            seen["killed"].append(pid)
+
+        monkeypatch.setattr(dashboard.os, "kill", kill)
+        monkeypatch.setattr(dashboard, "config_dir", lambda: tmp_path)
         monkeypatch.setattr(
             dashboard, "start_daemon", lambda port, cwd: seen["started"].append((port, cwd)) or port
         )
@@ -86,12 +93,16 @@ class TestOlderDashboards:
         assert "restart it to get the new version" in dashboard.refresh_stale_dashboard(7842)
         assert calls["killed"] == [] and calls["started"] == []
 
-    def test_a_dashboard_on_this_version_is_left_alone(
+    def test_a_dashboard_that_restarts_itself_is_left_alone(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        current = {**OLD_HEALTH, "version": dashboard._version()}
-        monkeypatch.setattr(dashboard, "_health", lambda port, timeout=1.0: current)
+        # 25 Dec: monitors on 0.4.27 stopped a 0.4.26 dashboard mid self-restart; none came up.
+        older = {**OLD_HEALTH, "version": "0.4.26"}
+        monkeypatch.setattr(dashboard, "_health", lambda port, timeout=1.0: older)
+        killed: list[int] = []
+        monkeypatch.setattr(dashboard.os, "kill", lambda pid, sig: killed.append(pid))
         assert dashboard.refresh_stale_dashboard(7842) == ""
+        assert killed == []
 
     def test_no_dashboard_nothing_to_do(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(dashboard, "_health", lambda port, timeout=1.0: None)

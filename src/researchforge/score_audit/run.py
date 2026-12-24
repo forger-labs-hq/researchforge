@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from researchforge.score_audit import leaderboard, repo, split_code, split_data
+from researchforge.score_audit import leaderboard, repo, screening, split_code, split_data
 from researchforge.score_audit.models import AuditReport, Finding, FindingStatus, Verdict
 
 _MAX_EVIDENCE = 6
@@ -316,7 +316,22 @@ def _noise_finding(root: Path, has_repo: bool, kdirs: list[Path]) -> Finding:
     lb = _leaderboard_noise(kdirs) if kdirs else None
     if lb is not None:
         return lb
-    spreads = repo.recorded_noise(root) if has_repo else []
+    recorded = repo.recorded_noise(root) if has_repo else []
+    # Repeats that scored exactly the same (a fixed seed) can't show noise: a spread of 0
+    # is "not measured", not "no noise" (the insurance demo's 3 baseline runs were equal).
+    spreads = [n for n in recorded if n.stdev > 0]
+    if recorded and not spreads:
+        return Finding(
+            check="noise",
+            status=FindingStatus.UNKNOWN,
+            title="Repeats scored exactly the same, so they can't show the noise",
+            detail=(
+                "The baseline gives the same score every run (usually a fixed seed). How much "
+                "a different draw of eval rows would move it is still unknown: have the "
+                "benchmark write row_scores.json (one score per eval row) next to its result."
+            ),
+            evidence=[f"{n.source}: stdev 0, score {n.mean:.4g}" for n in recorded[:_MAX_EVIDENCE]],
+        )
     if spreads:
         widest = max(spreads, key=lambda n: n.stdev)
         return Finding(
@@ -346,6 +361,50 @@ def _noise_finding(root: Path, has_repo: bool, kdirs: list[Path]) -> Finding:
         status=FindingStatus.UNKNOWN,
         title="Run-to-run noise not measured",
         detail=detail,
+    )
+
+
+def _screening_finding(root: Path) -> Finding | None:
+    """Whether the quick screen ranks experiments like the full benchmark, when both ran."""
+    agree = screening.agreement(root)
+    if not agree.pairs:
+        return None
+    n = len(agree.pairs)
+    evidence = [
+        f"{name}: screen {s:.4g}, full {f:.4g}" for name, s, f in agree.pairs[:_MAX_EVIDENCE]
+    ]
+    if agree.rho is None or n < screening.MIN_PAIRS:
+        return Finding(
+            check="screening vs full",
+            status=FindingStatus.UNKNOWN,
+            title=f"Only {n} experiment(s) ran both the screen and the full benchmark",
+            detail=f"{screening.MIN_PAIRS} or more are needed to compare their order.",
+            evidence=evidence,
+        )
+    if agree.disagrees:
+        return Finding(
+            check="screening vs full",
+            status=FindingStatus.WARNING,
+            title=f"The quick screen ranks experiments the opposite way (Spearman {agree.rho:.2f})",
+            detail=(
+                f"Over {n} experiments that ran both, a better screening score meant a worse "
+                "full one, so the screen rejects good variants. Make the screen measure the "
+                "same thing on less data (`researchforge baseline screen`)."
+            ),
+            evidence=evidence,
+        )
+    status = FindingStatus.OK if agree.rho >= 0.5 else FindingStatus.WARNING
+    return Finding(
+        check="screening vs full",
+        status=status,
+        title=(
+            f"The quick screen ranks experiments like the full benchmark (Spearman {agree.rho:.2f})"
+            if status is FindingStatus.OK
+            else "The quick screen only loosely follows the full benchmark "
+            f"(Spearman {agree.rho:.2f})"
+        ),
+        detail=f"Over {n} experiments that ran both.",
+        evidence=evidence,
     )
 
 
@@ -408,6 +467,8 @@ def run_audit(
         )
 
     findings.append(_noise_finding(root, has_repo, kdirs))
+    if has_repo and (screen := _screening_finding(root)) is not None:
+        findings.append(screen)
 
     if spec is not None:
         findings.append(_grader_finding(repo.score_files(spec, root)))
