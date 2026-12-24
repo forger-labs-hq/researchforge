@@ -58,6 +58,7 @@ header .search input { width: 100%; }
 .inbox { position: fixed; top: 52px; right: 16px; width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 80px); overflow: auto; z-index: 8; background: #0f141d; border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 12px 40px rgba(0,0,0,.5); }
 .inbox .grp { padding: 8px 12px 2px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 .qcard { padding: 10px 12px; border-top: 1px solid var(--border); }
+.qrow { padding: 4px 0; border-top: 1px dashed var(--border); overflow: hidden; }
 .qhead { display: flex; width: 100%; align-items: baseline; gap: 8px; padding: 8px 12px; border: 0; border-top: 1px solid var(--border); border-radius: 0; background: transparent; text-align: left; cursor: pointer; }
 .qhead:hover { background: rgba(255,255,255,.03); }
 .qhead .caret { width: 10px; color: var(--muted); }
@@ -136,7 +137,9 @@ pre.log { background: #0b0e14; border: 1px solid var(--border); border-radius: 6
 .kv > div:nth-child(odd) { color: var(--muted); }
 .toast { position: fixed; right: 16px; bottom: 16px; z-index: 9; display: flex; flex-direction: column; gap: 8px; max-width: 420px; }
 .toast div { background: var(--panel2); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; box-shadow: 0 8px 30px #0008; font-size: 12px; white-space: pre-wrap; }
-.toast .err { border-color: #7f1d1d; } .toast .ok { border-color: #166534; }
+.toast .err { border-color: #7f1d1d; user-select: text; } .toast .ok { border-color: #166534; }
+.toast .tclose { float: right; margin: -4px -6px 0 8px; padding: 0 6px; background: none; border: 0; color: var(--dim); cursor: pointer; }
+.toast { pointer-events: none; } .toast div { pointer-events: auto; }
 .mb { margin-bottom: 12px; } .mt { margin-top: 12px; }
 .sec { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--dim); margin: 16px 0 8px; }
 .flex { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
@@ -299,9 +302,16 @@ function issues(list, levels) {
 }
 const kindBadges = p => p.kinds.map(k => `<span class="badge ${k === "kaggle" ? "b-blue" : "b-purple"}">${k === "kaggle" ? "kaggle overnight" : "repo project"}</span>`).join(" ");
 const shortPath = s => esc(String(s || "").replace(/^\/Users\/[^/]+/, "~"));
+// An error stays until it is closed, and its text can be selected and copied: people paste
+// Kaggle's reason somewhere, and a 9-second toast vanished while they were reading it.
 function toast(msg, kind) {
-  const el = document.createElement("div"); el.className = kind || ""; el.textContent = msg;
-  document.getElementById("toast").appendChild(el); setTimeout(() => el.remove(), kind === "err" ? 9000 : 5000);
+  const el = document.createElement("div"); el.className = kind || "";
+  const text = document.createElement("span"); text.textContent = msg; el.appendChild(text);
+  if (kind === "err") {
+    const x = document.createElement("button"); x.textContent = "✕"; x.className = "tclose";
+    x.setAttribute("aria-label", "Close"); x.onclick = () => el.remove(); el.prepend(x);
+  } else setTimeout(() => el.remove(), 5000);
+  document.getElementById("toast").appendChild(el);
 }
 
 // ── Data selection ─────────────────────────────────────────────────────────
@@ -868,12 +878,12 @@ function dailyNote(p) {
   const d = p.submissions && p.submissions.daily;
   // Competitions that rerun each submission for hours refuse a new one until the last is scored.
   const busy = ((p.submissions && p.submissions.items) || []).find(s => s.status === "pending");
-  const wait = busy ? `<div class="sub" style="margin:2px 0 4px;color:var(--amber)">Kaggle is still scoring ${esc(((busy.description || "").match(/\bR\d+\b/) || ["an earlier submission"])[0])} (sent ${when(busy.date)}). This competition may refuse a new submission until it has its score.</div>` : "";
+  const wait = busy ? `<div class="sub" style="margin:2px 0 4px;color:var(--amber)">Kaggle is still scoring ${esc(((busy.description || "").match(/\bR\d+\b/) || ["an earlier submission"])[0])} (sent ${when(busy.date)}). This competition may refuse a new submission until it has its score; approving now queues it until then.</div>` : "";
   if (!d) return wait;
   const resets = new Date(d.resets_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   return wait + (d.remaining > 0
     ? `<div class="sub" style="margin:2px 0 4px">${dailyLeft(p)} on Kaggle (resets ${esc(resets)})</div>`
-    : `<div class="sub" style="margin:2px 0 4px;color:var(--amber)">Kaggle's daily limit is used up${d.after_round ? ` (0 left after R${esc(d.after_round)})` : ""}. Approving now is refused; it resets at ${esc(resets)}.</div>`);
+    : `<div class="sub" style="margin:2px 0 4px;color:var(--amber)">Kaggle's daily limit is used up${d.after_round ? ` (0 left after R${esc(d.after_round)})` : ""}. Approving now queues it; it goes out after the reset at ${esc(resets)}.</div>`);
 }
 function questionCard(p, q, pre = "qa") {
   const k = `${p.id}:${q.where}:${q.id}`, busy = S.busy.has("q:" + k);
@@ -919,13 +929,27 @@ function questionsHtml(items, empty, pre = "qa") {
     return `<div class="grp">${CATEGORY[c]} · ${list.length}</div>${[...groups.values()].map(g => questionGroup(g, pre, only)).join("")}`;
   }).join("");
 }
+// The submission queue: rounds the person approved that wait for Kaggle to take them.
+function queueHtml(p) {
+  const q = p.submissions && p.submissions.queue;
+  if (!q || !(q.queued || []).length && !(q.recent || []).length) return "";
+  const rows = (q.queued || []).map((i, n) => `<div class="qrow"><b>${n + 1}. R${esc(i.round)}</b> <span class="sub">${esc((i.title || "").slice(0, 60))} · approved ${when(i.approved_at)}</span>${i.wait ? `<div class="sub" style="color:var(--amber)">Waiting: ${esc(i.wait)}</div>` : ""}<button class="right" data-act="queue-cancel" data-id="${p.id}" data-round="${esc(i.round)}" ${S.busy.has("qc:" + p.id + ":" + i.round) ? "disabled" : ""} title="Take it out of the queue; nothing is sent">Cancel</button></div>`).join("");
+  const label = { sent: "✅ sent", refused: "❌ not submitted", cancelled: "cancelled" };
+  const recent = (q.recent || []).slice(0, 3).map(i => `<div class="sub">${label[i.state] || esc(i.state)}: R${esc(i.round)} ${when(i.updated_at)}${i.state === "refused" ? ` — ${esc((i.detail || "").slice(0, 240))}` : ""}</div>`).join("");
+  return `<div class="qcard"><div class="sub"><b>${esc(p.name)}</b> · submission queue${(q.queued || []).length ? ` · ${plural(q.queued.length, "round")} waiting` : ""}</div>${rows ? `<div class="sub" style="margin:2px 0 4px">Sent in the order you approved them, as soon as Kaggle can take one.</div>${rows}` : ""}${recent}</div>`;
+}
+// Every project's queue, for the Home card and the bell's Submit? tab.
+function queuesHtml() { return projects().map(queueHtml).join(""); }
+function queuedCount() { return projects().reduce((n, p) => n + (((p.submissions || {}).queue || {}).queued || []).length, 0); }
 function questionGroup(g, pre, only) {
   const p = g[0].p, key = `${pre}:${p.id}`, open = only || S.qOpen.has(key);
   const offers = g.filter(x => x.q.kind === "submission_approval").length, others = g.length - offers;
   const fresh = g.some(x => isNewQ(x.q)), left = offers ? dailyLeft(p) : "", steered = g.filter(x => (x.q.steered || []).length).length;
   const bits = [steered && `🧭 ${steered} steered by you (on top)`, others && plural(others, "question"), offers && plural(offers, "submission offer"), left].filter(Boolean).join(" · ");
   const head = only ? "" : `<button class="qhead" data-act="q-group" data-key="${esc(key)}" aria-expanded="${open}"><span class="caret">${open ? "▾" : "▸"}</span>${fresh ? '<span class="new" title="new"></span>' : ""}<b>${esc(p.name)}</b><span class="sub">${esc(bits)}</span></button>`;
-  return head + (open ? g.map(({ q }) => questionCard(p, q, pre)).join("") : "");
+  const old = g.filter(x => isOffer(x) && x.q.asked_at && Date.now() - Date.parse(x.q.asked_at) > 7 * 864e5).length;
+  const clear = open && old >= 2 ? `<div class="flex" style="margin:4px 0"><button data-act="offers-clear" data-id="${p.id}" data-n="${old}" ${S.busy.has("oc:" + p.id) ? "disabled" : ""} title="Decline every offer older than 7 days, as Don't submit would">Decline the ${old} offers older than 7 days</button></div>` : "";
+  return head + (open ? clear + g.map(({ q }) => questionCard(p, q, pre)).join("") : "");
 }
 // Submission offers pile up; a question the loop needs answered must not get lost among them.
 const isOffer = x => x.q.kind === "submission_approval";
@@ -946,7 +970,7 @@ function renderInbox() {
   if (!S.inboxOpen || typing) return;  // never wipe a half-typed answer
   const tab = bellTab(needs, offers), refocus = focusKey(document.activeElement, "#inbox");
   box.innerHTML = `<div class="hd title" style="padding:10px 12px">For you <button class="right" data-act="bell" aria-label="Close">✕</button></div>` + bellTabs(needs, offers, tab)
-    + (tab === "needs" ? questionsHtml(needs, "Nothing needs you: the loop is not waiting on any answer.") : questionsHtml(offers, "No submission offers."));
+    + (tab === "needs" ? questionsHtml(needs, "Nothing needs you: the loop is not waiting on any answer.") : queuesHtml() + questionsHtml(offers, "No submission offers."));
   restoreFocus(box, refocus);
 }
 
@@ -990,6 +1014,8 @@ function vHome() {
     const fresh = needs.filter(x => isNewQ(x.q)).length;
     h += `<div class="card mb" style="border-color:var(--red)"><div class="hd title" style="color:var(--red)">⛔ Needs you <span class="sub">${plural(needs.length, "question")}${fresh ? ` · ${fresh} new` : ""} — the loop or its ideas wait for these</span></div>${questionsHtml(needs, "", "qh")}</div>`;
   }
+  const queues = queuesHtml();
+  if (queues) h += `<details class="card mb" open><summary><span class="title">Submission queue <span class="sub">${plural(queuedCount(), "round")} you approved, waiting for Kaggle — Cancel takes one out</span></span></summary>${queues}</details>`;
   if (offers.length) {
     const fresh = offers.filter(x => isNewQ(x.q)).length;
     h += `<details class="card mb" ${det("home-offers", !needs.length)}><summary><span class="title">Submit? <span class="sub">${plural(offers.length, "submission offer")}${fresh ? ` · <span style="color:var(--red)">${fresh} new</span>` : ""} — nothing is sent without your yes</span></span></summary>${questionsHtml(offers, "", "qo")}</details>`;
@@ -1744,11 +1770,20 @@ document.addEventListener("click", e => {
     const qid = el.dataset.q, where = el.dataset.where, k = `${id}:${where}:${qid}`, comment = S.ans["c:" + k] || "";
     act(`q:${k}`, () => api("/api/question/answer", { project: id, where, id: qid, dismiss: true, comment }).then(r => { delete S.ans["c:" + k]; return r; }), `Dismissed ${qid}`);
   }
+  else if (a === "queue-cancel" && p) {
+    const r = el.dataset.round;
+    if (!confirm(`Take R${r} out of ${p.name}'s submission queue? Nothing is sent.`)) return;
+    act("qc:" + id + ":" + r, () => api("/api/submit-queue/cancel", { project: id, round: Number(r) }), `R${r} cancelled`);
+  }
+  else if (a === "offers-clear" && p) {
+    if (!confirm(`Decline ${el.dataset.n} submission offers older than 7 days for ${p.name}? Each is closed as "Don't submit".`)) return;
+    act("oc:" + id, () => api("/api/offers/clear", { project: id, older_than_days: 7 }), "Old offers declined");
+  }
   else if ((a === "q-answer" || a === "q-send") && p) {
     const qid = el.dataset.q, where = el.dataset.where, k = `${id}:${where}:${qid}`;
     const answer = a === "q-answer" ? el.dataset.val : (document.getElementById(`${el.dataset.pre}-${k}`) || {}).value || "";
     if (!answer.trim()) { toast("Type an answer first", "err"); return; }
-    if (el.dataset.kind === "submission_approval" && answer === "yes" && !confirm(`Submit this round to Kaggle now for ${p.name}?\n\nIt uses one of today's submissions. If Kaggle refuses, the question stays open.`)) return;
+    if (el.dataset.kind === "submission_approval" && answer === "yes" && !confirm(`Submit this round to Kaggle now for ${p.name}?\n\nIt uses one of today's submissions. If Kaggle can't take it yet (daily limit, another submission still going), it's queued and sent as soon as Kaggle can. If Kaggle refuses it, you'll see why.`)) return;
     if (a === "q-answer" && el.dataset.changes && !confirm(`"${answer}" also changes ${p.name}'s Run configs:\n\n${el.dataset.changes}\n\nGo ahead?`)) return;
     const comment = S.ans["c:" + k] || "";
     // The For you panel never redraws while an answer box has focus (it would wipe a

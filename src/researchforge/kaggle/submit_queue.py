@@ -1,0 +1,205 @@
+"""The submission queue: approve now, and RF sends it when Kaggle can take it.
+
+Kaggle takes a submission only when today's limit has room, nothing else for the
+competition is being sent, and (on competitions that take one at a time) the last
+submission has its score. Before this, approving at the wrong moment failed and left
+the question open, so the person had to come back and approve again. Now an approval
+that has to wait goes into this queue: the question closes, and the monitor sends the
+queued rounds in the order they were approved, as soon as Kaggle is ready.
+
+Only the person's own "yes" puts a round here; the queue never adds one. A queued
+round can be cancelled until it's sent. A refusal that waiting won't fix (Kaggle
+refused the notebook itself) takes the round out of the queue and says why in the
+notifications, with what happens next.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import asdict, dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from researchforge.kaggle.workspace import atomic_write_json, read_json
+
+FILE = "submit_queue.json"
+_KEEP_DONE = 20  # sent / refused / cancelled items kept for the dashboard's history
+# The "approve it again" endings of the wait messages: in the queue nothing needs redoing.
+_AGAIN = re.compile(
+    r";?\s*the question stays open, approve it again then\.?|\s*approve again once that "
+    r"one has its score \(the offer stays open\)\.?",
+    re.I,
+)
+
+
+@dataclass
+class Item:
+    round: int
+    title: str
+    qid: str
+    approved_at: str
+    state: str = "queued"  # queued | sent | refused | cancelled
+    wait: str = ""  # why it is still waiting, in words
+    detail: str = ""  # Kaggle's reply once sent, or why it was refused
+    updated_at: str = ""
+
+
+def _now() -> str:
+    return datetime.now().isoformat(timespec="seconds")
+
+
+def _load_raw(artifacts_dir: Path) -> dict[str, Any]:
+    raw = read_json(artifacts_dir / FILE, {}) or {}
+    return raw if isinstance(raw, dict) else {}
+
+
+def load(artifacts_dir: Path) -> list[Item]:
+    known = set(Item.__dataclass_fields__)
+    out: list[Item] = []
+    for x in _load_raw(artifacts_dir).get("items", []):
+        if isinstance(x, dict) and isinstance(x.get("round"), int):
+            out.append(Item(**{k: v for k, v in x.items() if k in known}))
+    return out
+
+
+def _save(artifacts_dir: Path, items: list[Item], **extra: Any) -> None:
+    raw = _load_raw(artifacts_dir)
+    queued = [i for i in items if i.state == "queued"]
+    done = [i for i in items if i.state != "queued"][-_KEEP_DONE:]
+    raw.update(extra)
+    raw["items"] = [asdict(i) for i in queued + done]
+    atomic_write_json(artifacts_dir / FILE, raw)
+
+
+def pending(artifacts_dir: Path) -> list[Item]:
+    """Queued rounds, oldest approval first."""
+    return sorted(
+        (i for i in load(artifacts_dir) if i.state == "queued"), key=lambda i: i.approved_at
+    )
+
+
+def mark_one_at_a_time(artifacts_dir: Path) -> None:
+    """This competition refused a submission while scoring the last: wait for scores first."""
+    raw = _load_raw(artifacts_dir)
+    if not raw.get("one_at_a_time"):
+        _save(artifacts_dir, load(artifacts_dir), one_at_a_time=True)
+
+
+def plain_wait(reason: str) -> str:
+    return _AGAIN.sub("", reason).strip().rstrip(".") or reason
+
+
+def enqueue(artifacts_dir: Path, round_num: int, title: str, qid: str, reason: str) -> Item:
+    items = load(artifacts_dir)
+    for i in items:
+        if i.round == round_num and i.state == "queued":
+            return i
+    item = Item(round_num, title, qid, _now(), wait=plain_wait(reason), updated_at=_now())
+    items.append(item)
+    _save(artifacts_dir, items)
+    return item
+
+
+def queued_line(artifacts_dir: Path, round_num: int) -> str:
+    """What the person sees after approving a round that has to wait."""
+    q = pending(artifacts_dir)
+    pos = next((n for n, i in enumerate(q, 1) if i.round == round_num), None)
+    item = next((i for i in q if i.round == round_num), None)
+    where = f" (#{pos} of {len(q)} in the queue)" if pos and len(q) > 1 else ""
+    why = f" Waiting: {item.wait}." if item and item.wait else ""
+    return f"R{round_num} is queued{where}: RF sends it as soon as Kaggle can take it.{why}"
+
+
+def cancel(artifacts_dir: Path, round_num: int) -> Item:
+    items = load(artifacts_dir)
+    hit = next((i for i in items if i.round == round_num and i.state == "queued"), None)
+    if hit is None:
+        raise KeyError(f"R{round_num} isn't in the submission queue")
+    hit.state, hit.detail, hit.updated_at = "cancelled", "cancelled by you", _now()
+    _save(artifacts_dir, items)
+    return hit
+
+
+def _waiting_for_scores(artifacts_dir: Path) -> str:
+    from researchforge.kaggle.submission import still_scoring
+
+    if not _load_raw(artifacts_dir).get("one_at_a_time"):
+        return ""
+    busy = still_scoring(artifacts_dir)
+    return f"Kaggle is still scoring {busy}; this competition takes one at a time" if busy else ""
+
+
+def process(artifacts_dir: Path) -> str:
+    """Send the oldest queued round if Kaggle can take it. Returns what it did, or ""."""
+    from researchforge.kaggle import control
+    from researchforge.kaggle.submission import SubmitWait, _limit_reached, submit_round
+
+    queue = pending(artifacts_dir)
+    if not queue:
+        return ""
+    if control.competition_ended(artifacts_dir) is not None:
+        items = load(artifacts_dir)
+        for i in items:
+            if i.state == "queued":
+                i.state, i.detail, i.updated_at = "cancelled", "the competition ended", _now()
+        _save(artifacts_dir, items)
+        control.notify(
+            artifacts_dir,
+            "alert",
+            f"The competition ended with {len(queue)} round(s) still queued "
+            f"({', '.join(f'R{i.round}' for i in queue)}); Kaggle takes no more submissions.",
+        )
+        return f"cancelled {len(queue)}: the competition ended"
+    head = queue[0]
+    items = load(artifacts_dir)
+    item = next(i for i in items if i.round == head.round and i.state == "queued")
+    # Waits that need no call to Kaggle to see.
+    wait = _limit_reached(artifacts_dir) or _waiting_for_scores(artifacts_dir)
+    if wait:
+        item.wait, item.updated_at = plain_wait(wait), _now()
+        _save(artifacts_dir, items)
+        return ""
+    slug = artifacts_dir.name.removeprefix(".overnight_")
+    try:
+        reply = submit_round(artifacts_dir, slug, item.round, item.title)
+    except SubmitWait as w:
+        item.wait, item.updated_at = plain_wait(str(w)), _now()
+        _save(artifacts_dir, items)
+        return ""
+    except ValueError as exc:
+        item.state, item.detail, item.updated_at = "refused", str(exc), _now()
+        _save(artifacts_dir, items)
+        rest = len(queue) - 1
+        control.notify(
+            artifacts_dir,
+            "alert",
+            (
+                f"Queued R{item.round} was not submitted: {exc}"
+                + (f" The {rest} round(s) behind it stay queued." if rest else "")
+            )[:300],
+            priority="high",
+        )
+        return f"R{item.round} refused: {str(exc)[:120]}"
+    item.state, item.detail, item.wait, item.updated_at = "sent", reply[-300:], "", _now()
+    _save(artifacts_dir, items)
+    rest = len(queue) - 1
+    control.notify(
+        artifacts_dir,
+        "candidate",
+        (
+            f"Queued R{item.round} submitted to Kaggle (approved {item.approved_at[11:16]})."
+            + (f" {rest} more queued." if rest else "")
+        ),
+    )
+    return f"R{item.round} submitted from the queue"
+
+
+def view(artifacts_dir: Path) -> dict[str, Any]:
+    """The queue for the dashboard: queued in order, then recent results."""
+    items = load(artifacts_dir)
+    return {
+        "queued": [asdict(i) for i in pending(artifacts_dir)],
+        "recent": [asdict(i) for i in items if i.state != "queued"][-5:][::-1],
+        "one_at_a_time": bool(_load_raw(artifacts_dir).get("one_at_a_time")),
+    }

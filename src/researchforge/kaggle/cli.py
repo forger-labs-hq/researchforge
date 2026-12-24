@@ -584,10 +584,12 @@ def _round_followups(artifacts_dir: Path) -> None:
         fixes,
         late_rounds,
         submission,
+        submit_queue,
     )
 
     steps = (
         late_rounds.collect,
+        submit_queue.process,  # rounds the person approved while Kaggle couldn't take them
         blocked_inputs.withdraw_and_fix,  # offers Kaggle would refuse: datasets it won't take
         calibration.apply,  # local scores that stopped predicting the leaderboard
         close_report.apply,  # ended, private scores out: what the competition taught

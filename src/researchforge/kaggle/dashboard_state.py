@@ -288,6 +288,15 @@ def _read_overnight_experiments(
         return [], {}
 
 
+def _submit_queue(d: Path) -> dict[str, Any]:
+    from researchforge.kaggle.submit_queue import view
+
+    try:
+        return view(d)
+    except Exception:  # noqa: BLE001 - a broken queue file must not break the dashboard
+        return {"queued": [], "recent": [], "one_at_a_time": False}
+
+
 def _daily_allowance(d: Path) -> dict[str, Any] | None:
     from researchforge.kaggle.submission import daily_allowance
 
@@ -1086,6 +1095,7 @@ def _read_overnight(d: Path, slug: str, sibling_setups: list[str]) -> dict[str, 
         "run_config": _run_config_view(d),
         "submissions_snapshot": read_json(d / "submissions.json", None),
         "submissions_daily": _daily_allowance(d),
+        "submit_queue": _submit_queue(d),
         "token_calls": _read_tokens(d, issues),
         "files": files,
         "last_activity_ts": max(activity) if activity else None,
@@ -1948,6 +1958,7 @@ def _build_project(
     )
     # What Kaggle said was left today after our last submission (None: nothing today).
     subs["daily"] = o.get("submissions_daily") if o is not None else None
+    subs["queue"] = o.get("submit_queue") if o is not None else None
 
     credits = {
         int(e["num"]): str(e.get("credit") or "")

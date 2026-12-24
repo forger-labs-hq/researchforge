@@ -161,6 +161,34 @@ def withdraw_unsubmittable(artifacts_dir: Path) -> list[int]:
     return closed
 
 
+def clear_old_offers(artifacts_dir: Path, days: int) -> list[int]:
+    """Decline open submission offers made more than ``days`` days ago. Returns their rounds.
+
+    The person's one-click way to clear a long list of stale offers; each is closed as
+    declined by them, as a "no" would be.
+    """
+    from researchforge.kaggle import control
+
+    cutoff = datetime.now() - timedelta(days=days)
+    closed: list[int] = []
+    for item in control.open_interactions(artifacts_dir):
+        if item.kind != "submission_approval":
+            continue
+        try:
+            asked = datetime.fromisoformat(str(item.created_at)[:19])
+        except ValueError:
+            continue
+        if asked >= cutoff:
+            continue
+        control.respond(
+            artifacts_dir, item.id, "no", f"cleared with every offer older than {days} days"
+        )
+        num = round_of(item.answer_key, item.question)
+        if num is not None:
+            closed.append(num)
+    return sorted(closed)
+
+
 _ROUND_IN_DESCRIPTION = re.compile(r"\bR(\d+)\b|\bround_(\d+)\b")
 
 
@@ -591,6 +619,15 @@ def daily_allowance(artifacts_dir: Path) -> dict[str, Any] | None:
     }
 
 
+class SubmitWait(ValueError):
+    """Kaggle can't take this submission yet, but will: it can be queued and sent later.
+
+    Raised for today's limit being used up, another submission being sent, and a
+    competition that takes one submission at a time still scoring the last one.
+    Every other refusal is a plain ValueError: queueing it would only be refused again.
+    """
+
+
 def _limit_reached(artifacts_dir: Path) -> str:
     left = daily_allowance(artifacts_dir)
     if left is None or left["remaining"] > 0:
@@ -627,13 +664,13 @@ def submit_round(artifacts_dir: Path, slug: str, round_num: int, title: str) -> 
         )
     limit = _limit_reached(artifacts_dir)
     if limit:
-        raise ValueError(limit)
+        raise SubmitWait(limit)
     lock = artifacts_dir / "submitting.lock"
     try:
         fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
     except FileExistsError:
         if datetime.now().timestamp() - lock.stat().st_mtime < 900:
-            raise ValueError(
+            raise SubmitWait(
                 "another submission for this competition is being sent; wait for it to finish"
             ) from None
         lock.unlink(missing_ok=True)  # left by a crash
@@ -734,7 +771,7 @@ def _submit(artifacts_dir: Path, slug: str, round_num: int, title: str) -> str:
             fh.write(json.dumps(refusal) + "\n")
         limit = _limit_reached(artifacts_dir)
         if limit and re.search(r"\b400\b|limit|exceeded", said, re.I):
-            raise ValueError(limit)
+            raise SubmitWait(limit)
         reason = said.split("Kaggle's reason:")[-1].strip() if "Kaggle's reason:" in said else ""
         from researchforge.kaggle import blocked_inputs
 
@@ -755,7 +792,10 @@ def _submit(artifacts_dir: Path, slug: str, round_num: int, title: str) -> str:
         if busy and re.search(r"\b400\b", said):
             # Seen on Kaggle competitions that rerun each submission for hours: a new one is
             # refused until the last is scored.
-            raise ValueError(
+            from researchforge.kaggle import submit_queue
+
+            submit_queue.mark_one_at_a_time(artifacts_dir)
+            raise SubmitWait(
                 f"Kaggle refused R{round_num} while it is still scoring {busy}. This "
                 "competition takes one submission at a time: approve again once that one has "
                 "its score (the offer stays open)."
@@ -809,6 +849,18 @@ def answer(artifacts_dir: Path, slug: str, qid: str, value: str, comment: str = 
         raise ValueError(f"cannot tell which round {qid} is about; nothing was submitted")
     quoted = _QUOTED_TITLE.search(item.question)  # for a round missing from the log
     title = round_title(artifacts_dir, round_num) or (quoted.group(1) if quoted else "")
-    reply = submit_round(artifacts_dir, slug, round_num, title)
+    from researchforge.kaggle import submit_queue
+
+    if submit_queue.pending(artifacts_dir):
+        # Rounds approved earlier go first: this one waits its turn behind them.
+        submit_queue.enqueue(artifacts_dir, round_num, title, qid, "earlier approvals go first")
+        control.respond(artifacts_dir, qid, "yes", comment)
+        return submit_queue.queued_line(artifacts_dir, round_num)
+    try:
+        reply = submit_round(artifacts_dir, slug, round_num, title)
+    except SubmitWait as wait:
+        submit_queue.enqueue(artifacts_dir, round_num, title, qid, str(wait))
+        control.respond(artifacts_dir, qid, "yes", comment)
+        return submit_queue.queued_line(artifacts_dir, round_num)
     control.respond(artifacts_dir, qid, "yes", comment)
     return f"R{round_num} submitted to Kaggle: {reply}"
