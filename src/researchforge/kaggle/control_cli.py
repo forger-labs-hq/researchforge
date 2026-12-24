@@ -398,6 +398,40 @@ def compute_cmd(
     typer.secho(f"✅ Compute: {before} → {backend} (from the next round)", fg=typer.colors.GREEN)
 
 
+@kaggle_app.command("close-report")
+def close_report_cmd(
+    competition: SlugArg,
+    show: Annotated[bool, typer.Option("--print", help="Print the report too")] = False,
+) -> None:
+    """Write the close report now: what the finished competition taught, from private scores.
+
+    The monitor writes it on its own once the competition has ended and Kaggle shows
+    private scores. This writes it whenever private scores exist, ended or not. Reads
+    submissions.json and the experiment log only; proposed lessons go in a file of their own.
+    """
+    from researchforge.kaggle import close_report
+
+    d = _artifacts(competition)
+    facts = read_json(d / "facts.json", {}) or {}
+    rep = close_report.build(d, maximize=str(facts.get("metric_direction") or "") != "minimize")
+    if rep is None:
+        typer.secho(
+            "❌ No submission has a private score yet: Kaggle shows them when the "
+            "competition closes.",
+            fg=typer.colors.RED,
+            err=True,
+        )
+        raise typer.Exit(1)
+    close_report.write(d, rep)
+    typer.secho(f"✅ Wrote {d / close_report.REPORT_MD}", fg=typer.colors.GREEN)
+    typer.echo(f"   Proposed lessons: {d / close_report.LESSONS_FILE}")
+    for line in rep.headline:
+        typer.echo(f"   · {line}")
+    if show:
+        typer.echo("")
+        typer.echo(close_report.render_md(rep))
+
+
 @kaggle_app.command("add-hypothesis")
 def add_hypothesis_cmd(
     competition: SlugArg,

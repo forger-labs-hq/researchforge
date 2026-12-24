@@ -2,6 +2,39 @@
 
 ## Unreleased
 
+- **A finished competition gets a close report.** Once a Kaggle competition has ended and
+  shows private scores, the monitor writes `close_report.md` into the project folder. It
+  answers five questions from `submissions.json` and the experiment log (read-only):
+  1. Were the finals the best private picks?
+  2. Did public rank predict private rank, overall and within the crowded top (the best
+     40%; read only with 8 or more)?
+  3. Which kinds of rounds held up?
+  4. Whose work was the final score?
+  5. How did RF's own line do on both boards, against its local score?
+
+  Proposed lessons go in `proposed_lessons.yaml`, in the ledger's format, all
+  `status: proposed`; nothing is filed without your yes. It sends one alert, and it's
+  rewritten quietly when more private scores arrive. `researchforge kaggle close-report
+  <slug>` writes it on demand.
+  - **Who counts as having done a round:** the first item of its credit. An RF round, or
+    RF's own notebook with a parent, is RF's change even when it lists public work as an
+    ingredient. Someone else's notebook is public work, even with a parent round. "Fix
+    R161: rerun …" takes R161's side.
+  - **Competitions that closed earlier get theirs too**, written before the monitor's
+    after-the-end cut-off.
+  - **Enveda (closed 14 Dec), reproduced from its two files to match the hand
+    post-mortem:**
+    - both finals 0.532 public → 0.370 private, the best private of all, and both public
+      work;
+    - public/private Spearman 0.812 over 47, and 0.174 within the best 18;
+    - RF's own line, R62–R87 (8 rounds): 0.206 public, 0.205 private, about 0.93 locally,
+      never above 0.208 private;
+    - the gate point is R87, the first own submission Kaggle received (19 Nov 09:56 UTC),
+      not R61, which was never submitted.
+  - **Gemma (closed 2 Dec):** RF's own work made the final (0.170 private). Its own line
+    scored about 0.45 locally against 0.146 public and 0.136 private. With 4
+    submissions, its top is too small to read.
+
 ## 0.4.22 — Noise bars: a gain must clear two noise floors to count (2026-12-24)
 
 - **Noise bars: a gain must clear two noise floors to count.** 0.4.17 made a Kaggle round
