@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.28 — Repository projects check the quick screen against the full benchmark; identical repeats aren't a noise measurement (2026-12-25)
+
 - **Repository projects check that the quick screen ranks experiments like the full
   benchmark.** Every variant is screened first, and the clearly worse are rejected before
   a full run. That throws away good variants if the screen orders them the other way.
