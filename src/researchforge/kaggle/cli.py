@@ -475,6 +475,12 @@ def monitor_cmd(
     def _submissions_between_cycles() -> None:
         """A scored submission is announced within minutes, not at the next full cycle."""
         name = "submission_status_sensor"
+        # Before the checks that stop after the end: a competition that closed long ago
+        # (before 0.4.23) still gets its close report once, from the scores already here.
+        from researchforge.kaggle import close_report
+
+        with contextlib.suppress(Exception):
+            close_report.apply(artifacts_dir)
         if not _sensors.is_enabled(_sensors.load_config(artifacts_dir, slug), name):
             return
         if _control_mod.stopped_by_end(artifacts_dir, name):
@@ -571,11 +577,12 @@ def _round_followups(artifacts_dir: Path) -> None:
     Runs with the submission checks (every few minutes), so a late result and its
     submission question arrive without waiting for the next full cycle.
     """
-    from researchforge.kaggle import calibration, fixes, late_rounds, submission
+    from researchforge.kaggle import calibration, close_report, fixes, late_rounds, submission
 
     steps = (
         late_rounds.collect,
         calibration.apply,  # local scores that stopped predicting the leaderboard
+        close_report.apply,  # ended, private scores out: what the competition taught
         fixes.answered,  # "try another fix" answers: one more fix round
         fixes.queue_fixes,  # Kaggle failed a submission, or a fix did not fix it
         submission.offer_missed,
