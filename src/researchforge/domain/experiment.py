@@ -152,6 +152,9 @@ class DecisionFlag(StrEnum):
     PLATEAU = "plateau"
     """Cancelled: earlier variants of the same idea stopped improving."""
 
+    WITHIN_NOISE = "within_noise"
+    """Beat the baseline by less than two noise floors: not told apart from luck."""
+
 
 NOT_A_PARENT = frozenset({DecisionFlag.NO_EFFECT, DecisionFlag.HIDDEN_ERROR})
 """Results the search must never build on: what they measured is not their change."""

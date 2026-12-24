@@ -31,7 +31,10 @@ rows share an identity (all spectra of a molecule, all visits of a patient), and
 have it write `artifacts/split_manifest.json` with the held-out and training ids
 and any group columns (`researchforge.split_manifest.write_split_manifest`, or
 the same JSON by hand). `researchforge audit` then checks the split on the rows
-themselves, not only by reading the code.
+themselves, not only by reading the code. If the primary metric is a mean over
+eval rows (accuracy, log loss, MAE), also write `row_scores.json` next to the
+result file, one score per row (`{"scores": [...]}`): it gives the noise
+floor a gain must clear, even when every run is identical.
 
 ## 1b. A quick screen for a slow benchmark
 

@@ -266,7 +266,56 @@ def _leaderboard_finding(d: Path) -> Finding:
     )
 
 
-def _noise_finding(root: Path, has_repo: bool, has_kaggle: bool) -> Finding:
+def _leaderboard_noise(kdirs: list[Path]) -> Finding | None:
+    """The leaderboard's own spread, from repeat submissions already in submissions.json."""
+    from researchforge.kaggle.workspace import read_json
+    from researchforge.score_audit import lb_noise
+
+    for d in kdirs:
+        snap = read_json(d / "submissions.json", {}) or {}
+        raw = snap.get("submissions", []) if isinstance(snap, dict) else []
+        subs = lb_noise.scored([x for x in raw if isinstance(x, dict)])
+        noise = lb_noise.measure(subs)
+        if noise is None:
+            continue
+        facts = read_json(d / "facts.json", {}) or {}
+        maximize = str(facts.get("metric_direction") or "maximize") != "minimize"
+        judged = [g for g in lb_noise.gains(subs, noise, maximize=maximize) if g.real is not None]
+        within = [g for g in judged if g.real is False]
+        groups = ", ".join(
+            f"{k} ×{len(v)} ({', '.join(f'{x:g}' for x in v)})" for k, v in noise.groups.items()
+        )
+        return Finding(
+            check="noise",
+            status=FindingStatus.OK,
+            title=(
+                f"Leaderboard spread measured from repeat submissions: {noise.sd:.3g} "
+                f"(a gain must clear {noise.margin:.3g})"
+            ),
+            detail=(
+                f"The same code submitted more than once: {groups}. "
+                + (
+                    f"{len(within)} of {len(judged)} new public bests at that score level "
+                    "beat the previous best by less than that: noise, not progress."
+                    if judged
+                    else ""
+                )
+            ),
+            evidence=[
+                f"{g.date[:10]}: {g.previous_best:g} → {g.public:g} "
+                f"({'beyond the noise' if g.real else 'within the noise'})"
+                f"{': ' + g.description[:60] if g.description else ''}"
+                for g in judged[-_MAX_EVIDENCE:]
+            ],
+        )
+    return None
+
+
+def _noise_finding(root: Path, has_repo: bool, kdirs: list[Path]) -> Finding:
+    has_kaggle = bool(kdirs)
+    lb = _leaderboard_noise(kdirs) if kdirs else None
+    if lb is not None:
+        return lb
     spreads = repo.recorded_noise(root) if has_repo else []
     if spreads:
         widest = max(spreads, key=lambda n: n.stdev)
@@ -282,10 +331,13 @@ def _noise_finding(root: Path, has_repo: bool, has_kaggle: bool) -> Finding:
         )
     detail = (
         "Nothing was measured more than once, so a small gain can't be told from luck. "
-        "Measure the baseline a few times (`researchforge baseline run --n-runs 3`)."
+        "Measure the baseline a few times (`researchforge baseline run --n-runs 3`), or "
+        "have the benchmark write row_scores.json (one score per eval row) next to its "
+        "result."
         if has_repo
-        else "Kaggle rounds don't record a run-to-run spread yet; a round whose scorer "
-        "prints `SCORE_SPREAD:` uses it to decide what counts as a gain (0.4.17)."
+        else "No configuration was submitted more than once, and rounds don't record a "
+        "run-to-run spread; a round whose scorer prints `SCORE_SPREAD:` uses it to decide "
+        "what counts as a gain (0.4.17). Nothing is ever submitted just to measure noise."
         if has_kaggle
         else "No ResearchForge records here to read repeats from."
     )
@@ -355,7 +407,7 @@ def run_audit(
             )
         )
 
-    findings.append(_noise_finding(root, has_repo, bool(kdirs)))
+    findings.append(_noise_finding(root, has_repo, kdirs))
 
     if spec is not None:
         findings.append(_grader_finding(repo.score_files(spec, root)))

@@ -2,6 +2,39 @@
 
 ## Unreleased
 
+- **Noise bars: a gain must clear two noise floors to count.** 0.4.17 made a Kaggle round
+  that prints `SCORE_SPREAD:` count only gains beyond its spread. This takes the rule to
+  the rest:
+  - **Repository experiments:** one that beats the baseline by no more than two noise
+    floors is now "within noise" (flag `within_noise`), not kept. With the metric gate
+    off, it's kept for validation, as before. The floor is the larger of:
+    - the baseline repeats' spread (`baseline run --n-runs 3`);
+    - the standard error over eval rows, when the benchmark writes `row_scores.json`
+      next to its result (one score per row; the metric is their mean). That's what a
+      bootstrap over the rows estimates, and it's nonzero even when a fixed seed makes
+      every repeat identical.
+
+    With neither measured, judging is unchanged.
+    - **Spooky's baseline, run three times on Kaggle CPU by the benchmarks chat:** 0.35722
+      each time (a fixed seed), so the repeats give a spread of 0.
+    - Its `row_scores.json` (3,916 held-out rows) gives a floor of 0.0110.
+    - So a Spooky change must beat the baseline by more than 0.022 log loss to count.
+  - **The leaderboard:** `researchforge audit` measures Kaggle's own noise from repeat
+    submissions already made: the same round submitted again, or the same version tag
+    ("v5"). It takes the widest spread of any configuration submitted 3 or more times,
+    and labels each later new public best as within or beyond two of those. Nothing is
+    ever submitted to measure noise.
+    - **ARC-AGI-3:** v5's five public scores (31.66, 21.75, 32.51, 27.26, 28.24) give a
+      spread of 4.27.
+    - Every new best at that level from 4 Oct on is noise. That includes v5's own first
+      jump, 23.97 to 31.66 (private 36.30 to 24.65), and 30 Oct's 32.51 (private 25.02).
+    - The 1 Oct jump from 3.86 is at a level the repeats never measured, so it isn't
+      judged.
+    - Pooling with v6's quieter repeats would have given 3.6, which is why the widest
+      spread is used instead.
+  - The baseline skill asks a benchmark whose metric is a mean over rows to write
+    `row_scores.json`.
+
 ## 0.4.21 — A Kaggle loop pauses when its local scores stop predicting the leaderboard (2026-12-24)
 
 - **A Kaggle project stops planning ideas when its local scores stop predicting the
