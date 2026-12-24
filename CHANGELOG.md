@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.21 — A Kaggle loop pauses when its local scores stop predicting the leaderboard (2026-12-24)
+
 - **A Kaggle project stops planning ideas when its local scores stop predicting the
   leaderboard.** Every idea round is kept or dropped on its local score; when that
   score measures something Kaggle doesn't, every later decision is noise. Enveda's first
