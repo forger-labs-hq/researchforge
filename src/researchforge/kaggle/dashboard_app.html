@@ -1751,10 +1751,19 @@ document.addEventListener("click", e => {
     if (el.dataset.kind === "submission_approval" && answer === "yes" && !confirm(`Submit this round to Kaggle now for ${p.name}?\n\nIt uses one of today's submissions. If Kaggle refuses, the question stays open.`)) return;
     if (a === "q-answer" && el.dataset.changes && !confirm(`"${answer}" also changes ${p.name}'s Run configs:\n\n${el.dataset.changes}\n\nGo ahead?`)) return;
     const comment = S.ans["c:" + k] || "";
+    // The For you panel never redraws while an answer box has focus (it would wipe a
+    // half-typed answer). An Enter in the comment box sends from that box, so without
+    // this the answered card stayed on screen and a second Enter hit a closed question.
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
     act("q:" + k, () => api("/api/question/answer", { project: id, where, id: qid, answer, comment }).then(r => {
       delete S.ans[k]; delete S.ans["c:" + k];
       if (r.applied && r.applied.length) r.output = "Run configs: " + r.applied.join("; ");
       return r;
+    }).catch(e => {
+      // Answered already (another tab, a repeated Enter, or withdrawn by RF): not an error.
+      if (!/no open question/i.test(e.message || "")) throw e;
+      delete S.ans[k]; delete S.ans["c:" + k];
+      return { output: "It was already answered or withdrawn; the list is up to date." };
     }), `Answered ${qid}: ${answer}`);
   }
   else if (a === "cfg-save" && p) {

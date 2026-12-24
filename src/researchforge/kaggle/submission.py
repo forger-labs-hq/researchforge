@@ -617,6 +617,14 @@ def submit_round(artifacts_dir: Path, slug: str, round_num: int, title: str) -> 
         raise ValueError(
             f"R{round_num} was already submitted ({done.get('at')}); nothing was submitted again"
         )
+    from researchforge.kaggle import blocked_inputs
+
+    blocked = blocked_inputs.blocking(artifacts_dir, round_num)
+    if blocked:
+        raise ValueError(
+            f"R{round_num} can't be submitted because {blocked_inputs.why(blocked)}. Nothing "
+            "was sent; a fix round makes a version without them."
+        )
     limit = _limit_reached(artifacts_dir)
     if limit:
         raise ValueError(limit)
@@ -728,6 +736,21 @@ def _submit(artifacts_dir: Path, slug: str, round_num: int, title: str) -> str:
         if limit and re.search(r"\b400\b|limit|exceeded", said, re.I):
             raise ValueError(limit)
         reason = said.split("Kaggle's reason:")[-1].strip() if "Kaggle's reason:" in said else ""
+        from researchforge.kaggle import blocked_inputs
+
+        refused_inputs = blocked_inputs.parse_refusal(said)
+        if refused_inputs:
+            blocked_inputs.learn(artifacts_dir, round_num, said)
+            done = blocked_inputs.withdraw_and_fix(artifacts_dir)
+            raise ValueError(
+                f"Kaggle refused R{round_num}: {blocked_inputs.why(refused_inputs)}. "
+                + (
+                    "RF withdrew the offers that use them and queued a fix round to make a "
+                    "version without them."
+                    if done
+                    else "A fix round makes a version without them."
+                )
+            )
         busy = still_scoring(artifacts_dir)
         if busy and re.search(r"\b400\b", said):
             # Seen on Kaggle competitions that rerun each submission for hours: a new one is
