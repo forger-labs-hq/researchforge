@@ -644,6 +644,8 @@ def _finish(root: Path, outcome: dict[str, Any]) -> None:
     if record.get("compute_unavailable"):
         _pause_for_compute(d, record, note)
         return
+    with contextlib.suppress(Exception):  # the gate must never break a launch's record
+        _pause_if_screen_disagrees(root, d)
     if status == "finished" and not record.get("rounds_run") and not record.get("plans_waiting"):
         return  # nothing ran and nothing waits on the person: not worth a push
     if status in ("finished", "stopped"):
@@ -664,6 +666,47 @@ def _finish(root: Path, outcome: dict[str, Any]) -> None:
             f"Auto-run ({record.get('driver')}) {status}: {record.get('error', '')}{note}"[:300],
             priority="high",
         )
+
+
+SCREEN_GATE_FILE = "screening_gate.json"
+
+
+def _pause_if_screen_disagrees(root: Path, d: Path) -> None:
+    """Pause auto-run when the quick screen ranks experiments opposite to the full run.
+
+    The repository side of the calibration gate (roadmap 1.3): every variant is
+    screened first and the clearly worse are rejected, which throws away good variants
+    if the screen orders them the other way. Fires once per new evidence; only the
+    person resumes.
+    """
+    from researchforge.kaggle import control
+    from researchforge.kaggle.workspace import atomic_write_json, read_json
+    from researchforge.score_audit.screening import agreement
+
+    agree = agreement(root)
+    if not agree.disagrees or agree.rho is None:
+        return
+    state = read_json(d / SCREEN_GATE_FILE, {}) or {}
+    if len(agree.pairs) <= int(state.get("pairs", 0)):
+        return
+    atomic_write_json(d / SCREEN_GATE_FILE, {"pairs": len(agree.pairs), "rho": agree.rho})
+    reason = (
+        f"screening gate: over {len(agree.pairs)} experiments the quick screen ranked "
+        f"variants opposite to the full benchmark (Spearman {agree.rho:.2f})"
+    )
+    if not control.LoopControl.load(d).paused:
+        control.pause(d, reason)
+    control.notify(
+        d,
+        "alert",
+        (
+            f"Auto-run paused: the quick screen ranks experiments the opposite way from the "
+            f"full benchmark (Spearman {agree.rho:.2f} over {len(agree.pairs)}), so it rejects "
+            "good variants. Fix the screen (researchforge baseline screen), then resume: "
+            "researchforge auto-run resume"
+        )[:300],
+        priority="high",
+    )
 
 
 def _pause_for_compute(d: Path, record: dict[str, Any], note: str = "") -> None:

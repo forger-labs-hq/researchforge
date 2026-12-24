@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- **Repository projects check that the quick screen ranks experiments like the full
+  benchmark.** Every variant is screened first, and the clearly worse are rejected before
+  a full run. That throws away good variants if the screen orders them the other way.
+  This is the repository side of the calibration gate (roadmap 1.3).
+  - **`researchforge audit`:** a "screening vs full" check reports the Spearman rank
+    agreement over the experiments that ran both (3 or more). It's a warning when they
+    disagree, because the full score itself isn't wrong. Your insurance demo's screen
+    agrees: 0.88 over 8 experiments.
+  - **Repository auto-run** pauses, with one alert, when the screen ranks variants the
+    opposite way (agreement 0 or below over 3 or more experiments). Only you resume it,
+    and it fires again only on new experiments.
+- **The audit no longer counts identical repeats as a noise measurement.** A baseline
+  that scores exactly the same every run (a fixed seed) shows a spread of 0. That's
+  noise not measured, not no noise. The audit had counted it as measured and called the
+  insurance demo "trusted". It now says so and points to `row_scores.json`.
+
 ## 0.4.27 — A dashboard restarted by a monitor runs that monitor's code (2026-12-25)
 
 - **A dashboard restarted by a monitor runs that monitor's code.** A monitor that runs a
