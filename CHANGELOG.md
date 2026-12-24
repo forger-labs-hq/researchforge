@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.23 — A finished Kaggle competition gets a close report (2026-12-24)
+
 - **A finished competition gets a close report.** Once a Kaggle competition has ended and
   shows private scores, the monitor writes `close_report.md` into the project folder. It
   answers five questions from `submissions.json` and the experiment log (read-only):
