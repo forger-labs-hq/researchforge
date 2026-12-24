@@ -2,8 +2,14 @@
 
 ## Unreleased
 
-## 0.4.28 — Repository projects check the quick screen against the full benchmark; identical repeats aren't a noise measurement (2026-12-25)
+## 0.4.28 — Repository projects check the quick screen against the full benchmark; an update no longer knocks out the dashboard (2026-12-25)
 
+- **An update no longer knocks out the dashboard.** At the 0.4.27 upgrade, the monitors
+  saw a 0.4.26 dashboard running older code and stopped it, while it was already
+  restarting itself. Several monitors did this at once, and no dashboard came back up.
+  Now only a dashboard from before 0.4.26 is restarted from outside, because those can't
+  restart themselves. Any dashboard that reports a version restarts on its own, and a
+  lock lets one process at a time restart it.
 - **Repository projects check that the quick screen ranks experiments like the full
   benchmark.** Every variant is screened first, and the clearly worse are rejected before
   a full run. That throws away good variants if the screen orders them the other way.
