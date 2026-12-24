@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.22 — Noise bars: a gain must clear two noise floors to count (2026-12-24)
+
 - **Noise bars: a gain must clear two noise floors to count.** 0.4.17 made a Kaggle round
   that prints `SCORE_SPREAD:` count only gains beyond its spread. This takes the rule to
   the rest:
