@@ -42,6 +42,9 @@ dev = [
   "ruff>=0.17.6,<0.18",
   "mypy>=2.4.1,<2.5",
   "types-PyYAML",
+  # The vault's notebook code (kaggle/vault_harness.py) runs on pandas inside Kaggle;
+  # its tests run it here on made-up data.
+  "pandas>=2.0",
   "fastapi>=0.111",
   "uvicorn>=0.30",
 ]

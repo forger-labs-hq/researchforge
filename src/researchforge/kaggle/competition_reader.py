@@ -406,7 +406,8 @@ def _fetch_competition_api(slug: str) -> bool | None:
 
 def competition_facts(slug: str) -> dict[str, Any]:
     """What Kaggle's API says about one competition: ``kernels_only`` (a code
-    competition) and ``max_daily`` (submissions allowed per day). {} when unknown."""
+    competition), ``max_daily`` (submissions allowed per day) and ``metric`` (the
+    evaluation metric's name, e.g. "Roc Auc Score"). {} when unknown."""
     try:
         from kaggle import api as kapi  # type: ignore[import-not-found]
     except Exception:
@@ -422,14 +423,17 @@ def competition_facts(slug: str) -> dict[str, Any]:
                 return _facts(
                     getattr(comp, "is_kernels_submissions_only", None),
                     getattr(comp, "max_daily_submissions", None),
+                    getattr(comp, "evaluation_metric", None),
                 )
     except Exception:
         pass
     return {}
 
 
-def _facts(kernels_only: Any, max_daily: Any) -> dict[str, Any]:
+def _facts(kernels_only: Any, max_daily: Any, metric: Any = None) -> dict[str, Any]:
     out: dict[str, Any] = {}
+    if metric and str(metric).strip():
+        out["metric"] = str(metric).strip()
     if kernels_only is not None:
         out["kernels_only"] = bool(kernels_only)
     with contextlib.suppress(TypeError, ValueError):
@@ -447,6 +451,7 @@ for c in api.competitions_list(search=sys.argv[1], page=1).competitions or []:
     if (c.ref or "").rstrip("/").endswith(sys.argv[1]):
         print("RF_KERNELS_ONLY=" + str(bool(c.is_kernels_submissions_only)))
         print("RF_MAX_DAILY=" + str(c.max_daily_submissions or 0))
+        print("RF_METRIC=" + str(c.evaluation_metric or ""))
 """
 
 
@@ -479,13 +484,14 @@ def run_on_kaggle_python(snippet: str, *args: str, timeout: int = 60) -> str:
 def _competition_facts_via_cli(slug: str) -> dict[str, Any]:
     """competition_facts through the Python the `kaggle` command runs on."""
     out = run_on_kaggle_python(_FACTS_SNIPPET, slug)
-    wanted = ("RF_KERNELS_ONLY=", "RF_MAX_DAILY=")
+    wanted = ("RF_KERNELS_ONLY=", "RF_MAX_DAILY=", "RF_METRIC=")
     found = dict(line.split("=", 1) for line in out.splitlines() if line.startswith(wanted))
     if not found:
         return {}
     return _facts(
         found["RF_KERNELS_ONLY"].strip() == "True" if "RF_KERNELS_ONLY" in found else None,
         found.get("RF_MAX_DAILY"),
+        found.get("RF_METRIC"),
     )
 
 
