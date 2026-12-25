@@ -411,7 +411,8 @@ class TestEndedCompetition:
         _deadline(overnight, (datetime.now(UTC) - timedelta(days=1)).isoformat())
         for sensor in control.ENDED_STOPS:
             assert "the competition ended" in control.stopped_by_end(overnight, sensor)
-        assert control.stopped_by_end(overnight, "morning_briefing_sensor") == ""
+        assert "morning_briefing_sensor" in control.ENDED_STOPS  # no daily "0 experiments"
+        assert control.stopped_by_end(overnight, "experiment_heartbeat_sensor") == ""
         (overnight / "submissions.json").write_text(
             json.dumps(
                 {"submissions": [{"description": "RF R9: x", "status": "PENDING", "date": "x"}]}

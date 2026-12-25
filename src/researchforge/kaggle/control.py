@@ -662,7 +662,16 @@ def withdraw_offers_after_end(artifacts_dir: Path) -> list[str]:
 
 
 # Sensors that only make sense while a competition takes rounds and submissions.
-ENDED_STOPS = ("kernel_watcher_sensor", "submission_status_sensor", "auto_run_sensor")
+# After the end the idea sensors and the daily briefing stop too: a closed competition
+# sent "0 experiments, 0 improved" every morning, and gathered ideas nothing would try.
+ENDED_STOPS = (
+    "kernel_watcher_sensor",
+    "submission_status_sensor",
+    "auto_run_sensor",
+    "hypothesis_pool_sensor",
+    "arxiv_scanner_sensor",
+    "morning_briefing_sensor",
+)
 SCORING_GRACE_DAYS = 3
 
 
@@ -670,7 +679,8 @@ def stopped_by_end(artifacts_dir: Path, sensor: str) -> str:
     """Why a sensor is off because the competition ended, or "" when it should run.
 
     Submission checks go on for a few days after the end while a submission is still
-    being scored, so its score isn't missed; nothing else needs Kaggle any more.
+    being scored, so its score isn't missed; nothing else needs Kaggle any more, and no
+    new idea or daily briefing helps. The close report announces itself once.
     """
     from datetime import UTC, timedelta
 
