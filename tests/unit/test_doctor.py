@@ -88,11 +88,34 @@ def test_check_tool_survives_subprocess_timeout(monkeypatch: pytest.MonkeyPatch)
     assert "version unknown" in result.detail
 
 
-def test_run_all_checks_returns_six_results() -> None:
+def test_run_all_checks_returns_seven_results() -> None:
     results = run_all_checks()
 
     names = {r.name for r in results}
-    assert names == {"python", "git", "docker", "gh", "claude skills", "cursor rules"}
+    assert names == {"python", "venv", "git", "docker", "gh", "claude skills", "cursor rules"}
+
+
+def test_a_python_without_ensurepip_gets_the_apt_package_named(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Debian/Ubuntu/WSL without python3.X-venv: the demo's baseline never froze (25 Dec)."""
+    import subprocess
+    import sys
+    from types import SimpleNamespace
+
+    from researchforge.utils import system_checks
+
+    monkeypatch.setattr(
+        subprocess, "run", lambda *a, **k: SimpleNamespace(returncode=1, stdout="", stderr="")
+    )
+    result = system_checks.check_venv()
+    assert not result.ok and result.required
+    version = f"{sys.version_info.major}.{sys.version_info.minor}"
+    assert result.hint and f"sudo apt install python{version}-venv" in result.hint
+    monkeypatch.setattr(
+        subprocess, "run", lambda *a, **k: SimpleNamespace(returncode=0, stdout="pip 25", stderr="")
+    )
+    assert system_checks.check_venv().ok
 
 
 def test_check_claude_skills_states(isolated_project_dir: Path) -> None:
@@ -162,3 +185,45 @@ def test_doctor_cli_json_output_shape(
     assert isinstance(payload, list)
     for entry in payload:
         assert {"name", "ok", "required", "detail", "hint"} <= entry.keys()
+
+
+def test_a_failed_venv_without_ensurepip_says_what_to_install(tmp_path: Path) -> None:
+    """The baseline's failure names the apt package instead of "see the log"."""
+    from types import SimpleNamespace
+
+    from researchforge.domain.baseline import EnvironmentFingerprint
+    from researchforge.domain.environment import ExecutionEngine
+    from researchforge.execution import evaluation
+    from researchforge.execution.runner import CommandOutcome
+
+    class Runner:
+        def run(self, argv: list[str], **kw: object) -> CommandOutcome:
+            Path(str(kw["stderr_path"])).write_text(
+                "Error: Command '['python', '-m', 'ensurepip', '--upgrade']' returned non-zero "
+                "exit status 1. The virtual environment was not created successfully because "
+                "ensurepip is not available."
+            )
+            return CommandOutcome(exit_code=1)
+
+    out = evaluation._run_venv(
+        spec=SimpleNamespace(execution=SimpleNamespace(setup_command="")),  # type: ignore[arg-type]
+        command="python bench.py",
+        worktree=tmp_path,
+        run_artifacts=tmp_path,
+        runner=Runner(),  # type: ignore[arg-type]
+        secrets={},
+        timeout_seconds=10,
+        fingerprint=EnvironmentFingerprint(
+            platform="linux",
+            execution_mode=ExecutionEngine.VENV,
+            contract_id="c",
+            contract_version=1,
+            commit_sha="abc",
+        ),
+        test_command=None,
+        extra_env=None,
+        stdout_path=tmp_path / "o.log",
+        stderr_path=tmp_path / "e.log",
+    )
+    assert "sudo apt install python" in str(out.failure_reason)
+    assert "-venv" in str(out.failure_reason)
