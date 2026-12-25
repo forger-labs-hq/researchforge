@@ -1403,7 +1403,8 @@ function vaultCell(e) {
   if (v.status === "measured" || (v.status === "contaminated" && v.vault != null)) {
     const mark = v.metric_source === "written" ? '<span title="metric written by ResearchForge, not Kaggle\'s code">*</span>' : "";
     const bad = v.status === "contaminated";
-    return `<span title="${esc((bad ? "Contaminated, not used for decisions: " + (v.reason || "") + "\n" : "") + how)}" style="${bad ? "color:var(--amber);text-decoration:line-through" : ""}">${fmtM(v.vault)}${v.noise ? `<span class="dim"> ±${fmtM(v.noise)}</span>` : ""}${mark}</span>`;
+    const held = v.held === false ? ` <span class="badge b-red" title="${esc(v.note || "")}">didn't hold</span>` : "";
+    return `<span title="${esc((bad ? "Contaminated, not used for decisions: " + (v.reason || "") + "\n" : "") + how)}" style="${bad ? "color:var(--amber);text-decoration:line-through" : ""}">${fmtM(v.vault)}${v.noise ? `<span class="dim"> ±${fmtM(v.noise)}</span>` : ""}${mark}</span>${held}`;
   }
   const label = { contaminated: "contaminated", unmeasured: "not measured", off: "exact score", unavailable: "no vault", failed: "failed" }[v.status] || v.status;
   return `<span class="${v.status === "failed" || v.status === "contaminated" ? "" : "dim"}" style="${v.status === "failed" ? "color:var(--red)" : v.status === "contaminated" ? "color:var(--amber)" : ""}" title="${esc(v.reason || how)}">${esc(label)}</span>`;
@@ -1557,7 +1558,7 @@ function nodeDetail(p, e) {
     <div>Completed</div><div>${esc(e.completed_at || "—")}</div>
     <div>Duration</div><div>${dur(e.duration_s)}</div>
     ${e.reason ? `<div>Decision</div><div>${esc(e.reason)}</div>` : ""}
-    ${e.vault ? `<div>Vault</div><div class="mono">${vaultCell(e)} <span class="dim">(local ${fmtM(e.metric)}${e.vault.metric ? ` · ${esc(e.vault.metric)}, ${esc(VAULT_SOURCE[e.vault.metric_source] || e.vault.metric_source || "")}` : ""})</span>${e.vault.reason ? `<div class="sub">${esc(e.vault.reason)}</div>` : ""}</div>` : ""}
+    ${e.vault ? `<div>Vault</div><div class="mono">${vaultCell(e)} <span class="dim">(local ${fmtM(e.metric)}${e.vault.metric ? ` · ${esc(e.vault.metric)}, ${esc(VAULT_SOURCE[e.vault.metric_source] || e.vault.metric_source || "")}` : ""})</span>${e.vault.reason ? `<div class="sub">${esc(e.vault.reason)}</div>` : ""}${e.vault.note ? `<div class="sub" style="${e.vault.held === false ? "color:var(--red)" : ""}">${esc(e.vault.note)}</div>` : ""}</div>` : ""}
     ${e.lb ? `<div>Kaggle LB</div><div class="mono">${lbCell(e)} <span class="dim">(local ${fmtM(e.metric)})</span></div>` : ""}
     ${e.lb && e.lb.error ? `<div>Kaggle said</div><div style="color:var(--red)">${esc(e.lb.error)}</div>` : ""}
     ${submitBtn(p, e) ? `<div>Kaggle</div><div>${submitBtn(p, e)}</div>` : ""}

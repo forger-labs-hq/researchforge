@@ -785,6 +785,12 @@ class BenchmarkRunner:
             )
 
         improved, judged = self._judge(metric, baseline_score, scored_text, outputs)
+        if vault_result:
+            # 1.5b: a new best has to hold up on the vault, rows no round trained on.
+            held = vault.judge(self.setup.artifacts_dir, metric, vault_result, self._maximize())
+            judged = {**(judged or {}), **held}
+            if held.get("vault_held") is False:
+                improved = False
         return BenchmarkResult(
             passed=True,
             metric_value=metric,

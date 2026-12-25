@@ -322,6 +322,12 @@ def best_round(artifacts_dir: Path) -> tuple[int, str, float] | None:
 
     # A later round takes over only by more than the spread it printed (see
     # benchmark_runner.metric_spread): a gain inside a noisy score's spread is noise.
+    # A round whose gain didn't hold on the vault (roadmap 1.5b) never becomes "best".
+    rows = [
+        r for r in rows if round_outputs(artifacts_dir, int(r[0])).get("vault_held") is not False
+    ]
+    if not rows:
+        return None
     best = rows[0]
     for row in rows[1:]:
         spread = round_outputs(artifacts_dir, int(row[0])).get("metric_spread")

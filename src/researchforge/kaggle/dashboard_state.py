@@ -824,27 +824,27 @@ def _read_overnight(d: Path, slug: str, sibling_setups: list[str]) -> dict[str, 
         e["lb"] = lb.get(int(e["num"]))  # what Kaggle scored it, if it was submitted
         out = raw_outputs.get(str(e["num"])) if isinstance(raw_outputs, dict) else None
         v = out.get("vault") if isinstance(out, dict) else None
-        # The vault's score for the round (roadmap 1.5): measured in the notebook.
-        e["vault"] = (
-            {
-                k: v.get(k)
-                for k in (
-                    "status",
-                    "vault",
-                    "noise",
-                    "n",
-                    "fraction",
-                    "strategy",
-                    "metric",
-                    "metric_source",
-                    "reason",
-                    "file",
-                )
-                if v.get(k) is not None
-            }
-            if isinstance(v, dict)
-            else None
-        )
+        # The vault's score for the round (roadmap 1.5): measured in the notebook, and
+        # whether a new best held up on it (1.5b).
+        e["vault"] = None
+        if isinstance(v, dict):
+            keys = (
+                "status",
+                "vault",
+                "noise",
+                "n",
+                "fraction",
+                "strategy",
+                "metric",
+                "metric_source",
+                "reason",
+                "file",
+            )
+            e["vault"] = {k: v[k] for k in keys if v.get(k) is not None}
+            if isinstance(out, dict) and "vault_held" in out:
+                e["vault"]["held"] = out["vault_held"]
+            if isinstance(out, dict) and out.get("vault_note"):
+                e["vault"]["note"] = out["vault_note"]
     # Archived rounds leave every view, the DAG and "best"; Runs lists them apart.
     from researchforge.kaggle.experiment_loop import archived_rounds
 
