@@ -9,6 +9,7 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from typer.testing import CliRunner
@@ -309,15 +310,18 @@ def test_a_paused_loop_offers_resume_where_starting_is_offered() -> None:
     assert 'data-act="loop" data-op="resume"' in html[html.index("function resumeBtn(") :][:300]
 
 
-def test_pull_kernel_gets_source_outputs_and_lists_datasets(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def _pull(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, target: str | None
+) -> tuple[Any, list[list[str]]]:
     import subprocess
 
     from researchforge.cli import app
     from researchforge.kaggle import api
+    from researchforge.kaggle.compute_policy import generate_policy_for_target
 
-    _project(tmp_path)
+    d = _project(tmp_path)
+    if target:
+        generate_policy_for_target(target, SLUG, d).save(d)
     monkeypatch.chdir(tmp_path)
 
     def fake_pull(ref: str, out: Path) -> Path:
@@ -326,15 +330,45 @@ def test_pull_kernel_gets_source_outputs_and_lists_datasets(
         (out / "kernel-metadata.json").write_text(json.dumps({"dataset_sources": ["a/data"]}))
         return out
 
+    calls: list[list[str]] = []
+
     def fake_run(cmd: list[str], **kw: object) -> SimpleNamespace:
+        calls.append(cmd)
         Path(cmd[cmd.index("-p") + 1], "submission.csv").write_text("x")
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
     monkeypatch.setattr(api, "pull_kernel_source", fake_pull)
     monkeypatch.setattr(subprocess, "run", fake_run)
-    out = CliRunner().invoke(app, ["kaggle", "pull-kernel", SLUG, "owner/nb-one"])
+    return CliRunner().invoke(app, ["kaggle", "pull-kernel", SLUG, "owner/nb-one"]), calls
+
+
+def test_pull_kernel_gets_source_outputs_and_lists_datasets_with_local_compute(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    out, _ = _pull(tmp_path, monkeypatch, "local_cpu")
     assert out.exit_code == 0, out.output
     dest = tmp_path / "reference_kernels" / "nb-one"
     assert (dest / "nb.ipynb").exists() and (dest / "output" / "submission.csv").exists()
     assert "Datasets attached: a/data" in out.output
     assert "propose-from-kernel attaches all of these" in out.output
+
+
+@pytest.mark.parametrize("target", ["kaggle_gpu", None])
+def test_pull_kernel_leaves_a_notebooks_outputs_on_kaggle_for_remote_compute(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, target: str | None
+) -> None:
+    """Public notebooks' outputs put 53 GB of packages, caches and test.parquet copies here."""
+    out, calls = _pull(tmp_path, monkeypatch, target)
+    assert out.exit_code == 0, out.output
+    dest = tmp_path / "reference_kernels" / "nb-one"
+    assert (dest / "nb.ipynb").exists() and not (dest / "output").exists()
+    assert not any("output" in c for c in calls)
+    assert "Outputs left on Kaggle" in out.output
+    # Asking for them anyway still keeps them off this machine.
+    import shutil
+
+    shutil.rmtree(tmp_path / "reference_kernels")
+    from researchforge.cli import app
+
+    again = CliRunner().invoke(app, ["kaggle", "pull-kernel", SLUG, "owner/nb-one", "--outputs"])
+    assert "Outputs not downloaded" in again.output and not (dest / "output").exists()

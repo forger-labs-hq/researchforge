@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+## 0.4.32 — Public notebooks' outputs stay on Kaggle (2026-12-25)
+
+- **Public notebooks' outputs stay on Kaggle.** `pull-kernel`, which the loop uses to
+  read or port a public notebook, downloaded the notebook's whole output folder by
+  default, whatever the compute. Those folders held Python packages the notebooks
+  installed, caches, and copies of competition files: 55 GB across the projects,
+  53 GB for Enveda alone, with 30 copies of a `test.parquet`. Nothing in
+  ResearchForge reads them, because a round built on a notebook attaches its outputs
+  on Kaggle. Now `pull-kernel` gets the notebook's code and metadata only, unless the
+  project computes locally and its data policy allows local copies. `--outputs`
+  doesn't override that for Kaggle or Colab compute, and a project without a data
+  policy counts as remote. The existing output folders were deleted on the user's
+  machine.
+
 ## 0.4.31 — Every Kaggle round gets a vault score, measured inside the notebook (2026-12-25)
 
 - **Every Kaggle round gets a vault score (roadmap 1.5, first part).** The loop tries
