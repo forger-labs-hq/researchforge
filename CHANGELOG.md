@@ -2,6 +2,44 @@
 
 ## Unreleased
 
+## 0.4.31 — Every Kaggle round gets a vault score, measured inside the notebook (2026-12-25)
+
+- **Every Kaggle round gets a vault score (roadmap 1.5, first part).** The loop tries
+  hundreds of changes against its own validation, so over time a better local score
+  stops meaning a better model: Name-that-LLM's R91 scored 0.735 locally and 0.46 on
+  Kaggle. The vault is a fixed slice of the training rows that no round trains on.
+  - **Inside the notebook, never on your machine.** Each round's script is wrapped.
+    Before it runs, the vault rows leave the training file and their features join the
+    test file without labels. The round trains and predicts unchanged. Afterwards the
+    vault rows are taken out of the submission again and scored. Only the score, its
+    noise (a bootstrap spread) and how it was measured come back in the log: not the
+    rows, the ids or the predictions. The same rows are held back in every round,
+    chosen from each row's id and a seed kept in the project's `vault.json`.
+  - **The competition's shape.** Whole groups when a group column is set, the latest
+    stretch of time when the test set comes after the training set, random rows
+    otherwise. 20% of the rows under 10,000, 10% over a million, 15% between.
+  - **The competition's metric.** Kaggle's own scoring code first: the "Kaggle
+    Competition Metrics" notebook of the same name, code only (S6E12 uses
+    `metric/roc-auc-score`). Then a standard metric of that name, then one written by
+    ResearchForge from the evaluation text, marked with * on the dashboard.
+  - **What each round shows**, in a new Vault column on Runs, in the round's details
+    and under Best on Home: the score ± noise; "exact score" for a competition with no
+    labels to hold back (Santa, Squares, quantum circuits); "not measured" for a blend
+    of other submissions; "contaminated" (struck through, never used for decisions) for
+    a round that attaches other notebooks' outputs or Kaggle Models, or that read the
+    original training file.
+  - **Safe for submissions.** If the vault rows can't be told apart in a file (ids
+    rewritten, say 123 as 123.0), that file is removed, so it can never be submitted.
+    When Kaggle reruns a code competition's notebook on its hidden test set, the vault
+    switches itself off.
+  - **Checked on a real Kaggle notebook** (S6E12, a quick generic model): vault
+    0.8333 ± 0.0015 on 105,388 held-back rows (15% of 699,689), scored with Kaggle's
+    own ROC AUC code, against the round's CV score of 0.8285. The round trained on
+    594,301 rows. Only the log and the submission came back, and the submission had
+    exactly the 299,867 test rows.
+  - Next: the keep rule, the loop's pause and submission offers use the vault score;
+    agent competitions get held-out seeds; Colab rounds get the vault too.
+
 ## 0.4.30 — A paused loop says why and offers Resume where you start it (2026-12-25)
 
 - **A paused loop offers Resume where you start it.** Resume was only on the Steer
