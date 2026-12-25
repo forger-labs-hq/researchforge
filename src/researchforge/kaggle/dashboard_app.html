@@ -141,6 +141,13 @@ pre.log { background: #0b0e14; border: 1px solid var(--border); border-radius: 6
 .toast .tclose { float: right; margin: -4px -6px 0 8px; padding: 0 6px; background: none; border: 0; color: var(--dim); cursor: pointer; }
 .toast { pointer-events: none; } .toast div { pointer-events: auto; }
 .mb { margin-bottom: 12px; } .mt { margin-top: 12px; }
+.lrow { padding: 10px 12px; border-top: 1px solid var(--border); }
+.lrow:first-of-type { border-top: 0; }
+.lrow .lhd { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.lrow .lgrid { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr) minmax(0, 1.2fr) minmax(0, 1.2fr); gap: 12px; font-size: 12px; }
+.lrow .lgrid .dim { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; margin-bottom: 2px; }
+.upd { padding: 6px 12px; border-top: 1px solid var(--border); font-size: 12px; }
+.upd .new { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--red); margin-right: 6px; }
 .sec { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--dim); margin: 16px 0 8px; }
 .flex { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 @media (max-width: 800px) {
@@ -152,7 +159,9 @@ pre.log { background: #0b0e14; border: 1px solid var(--border); border-radius: 6
   #content { padding: 12px 12px 40px; overflow: visible; }
   .trunc { max-width: 180px; }
   .g2 { grid-template-columns: 1fr; }
+  .lrow .lgrid { grid-template-columns: 1fr; gap: 6px; }
 }
+@media (min-width: 801px) and (max-width: 1200px) { .lrow .lgrid { grid-template-columns: 1fr 1fr; } }
 </style>
 </head>
 <body>
@@ -171,7 +180,7 @@ pre.log { background: #0b0e14; border: 1px solid var(--border); border-radius: 6
       <h1 id="view-title">Home</h1>
       <span class="crumb" id="crumb"></span>
       <div class="search"><input type="text" id="search" placeholder="Search everything in this view…" autocomplete="off"></div>
-      <button class="bell" id="bell" data-act="bell" aria-label="Questions waiting for you" title="Questions waiting for you">🔔<span class="n" id="bell-n" hidden></span></button>
+      <button class="bell" id="bell" data-act="bell" aria-label="Questions and updates" title="Questions and updates">🔔<span class="n" id="bell-n" hidden></span></button>
       <span class="live" id="live"><span class="dot d-gray"></span>Connecting</span>
     </header>
     <div class="inbox" id="inbox" hidden></div>
@@ -284,7 +293,7 @@ const STATUS = {
   improved: "b-green", complete: "b-gray", failed: "b-red", unscored: "b-purple", on: "b-green", off: "b-gray", running: "b-amber", stale: "b-gray", planned: "b-blue",
   cancelled: "b-gray", tested: "b-gray", untested: "b-cyan", speculative: "b-cyan", approved: "b-green", rejected: "b-red",
   draft: "b-purple", ok: "b-green", error: "b-red", disabled: "b-gray", skipped: "b-gray", never: "b-gray", unknown: "b-amber",
-  watching: "b-cyan", recent: "b-blue", idle: "b-gray", worktree: "b-purple", backup: "b-purple", waiting: "b-amber", paused: "b-amber", stalled: "b-red",
+  watching: "b-cyan", recent: "b-blue", idle: "b-gray", worktree: "b-purple", backup: "b-purple", waiting: "b-amber", paused: "b-amber", stalled: "b-red", ended: "b-gray",
   not_installed: "b-gray", installed_not_loaded: "b-amber", failing: "b-red", pending: "b-gray", complete_sub: "b-green",
 };
 const LABEL = { waiting: "questions for you", complete_sub: "complete", skipped: "waiting", never: "never run", not_installed: "not installed", installed_not_loaded: "not loaded", no_improvement: "no change" };
@@ -397,9 +406,9 @@ function renderChrome() {
   const sel = document.getElementById("project-select");
   // A project waiting on you is still live (its watcher keeps running), so it is never "Idle".
   const NEEDS = { waiting: "questions waiting", paused: "paused", stalled: "a run stalled" };
-  const groups = { "Needs you": [], Active: [], Idle: [], Copies: [] };
+  const groups = { "Needs you": [], Active: [], Idle: [], Ended: [], Copies: [] };
   allProjects().forEach(p => {
-    const g = p.role !== "primary" ? "Copies" : NEEDS[p.state] ? "Needs you" : ["running", "watching", "recent"].includes(p.state) ? "Active" : "Idle";
+    const g = p.role !== "primary" ? "Copies" : p.state === "ended" ? "Ended" : NEEDS[p.state] ? "Needs you" : ["running", "watching", "recent"].includes(p.state) ? "Active" : "Idle";
     if (g === "Copies" && !S.showCopies && S.route.p !== p.id) return;
     groups[g].push(p);
   });
@@ -860,7 +869,9 @@ function configCard(p) {
 
 // ── Questions (bell + Home) ─────────────────────────────────────────────────
 const CATEGORY = { kaggle: "Kaggle competitions", research: "Research ideas", repository: "Repository improvements" };
-function questionsOf(ps) { return ps.filter(p => p.role === "primary").flatMap(p => (p.questions || []).map(q => ({ p, q }))); }
+// An ended competition's questions stay off the bell and Home: nothing can be sent any more.
+// They still show when that project is picked on its own.
+function questionsOf(ps) { return ps.filter(p => p.role === "primary" && (p.state !== "ended" || S.route.p === p.id)).flatMap(p => (p.questions || []).map(q => ({ p, q }))); }
 function isNewQ(q) { return !!q.asked_at && q.asked_at > S.qSeen; }
 function byCategory(items, key) {
   const out = {};
@@ -953,24 +964,58 @@ function questionGroup(g, pre, only) {
 }
 // Submission offers pile up; a question the loop needs answered must not get lost among them.
 const isOffer = x => x.q.kind === "submission_approval";
-function bellTab(needs, offers) { const t = S.chips.bell; return t === "offers" || t === "needs" ? t : needs.length ? "needs" : "offers"; }
-function bellTabs(needs, offers, tab) {
-  return `<div class="chips" style="margin:6px 10px">${[["needs", `Needs you (${needs.length})`, needs.length ? "color:var(--red)" : ""], ["offers", `Submit? (${offers.length})`, ""]].map(([k, l, st]) => `<span class="chip${tab === k ? " on" : ""}" style="${st}" data-act="chip" data-group="bell" data-val="${k}">${l}</span>`).join("")}</div>`;
+function bellTab(needs, offers) { const t = S.chips.bell; return ["needs", "offers", "updates"].includes(t) ? t : needs.length ? "needs" : offers.length ? "offers" : "updates"; }
+function bellTabs(needs, offers, tab, fresh) {
+  return `<div class="chips" style="margin:6px 10px">${[["needs", `Needs you (${needs.length})`, needs.length ? "color:var(--red)" : ""], ["offers", `Submit? (${offers.length})`, ""], ["updates", `Updates${fresh ? ` (${fresh} new)` : ""}`, ""]].map(([k, l, st]) => `<span class="chip${tab === k ? " on" : ""}" style="${st}" data-act="chip" data-group="bell" data-val="${k}">${l}</span>`).join("")}</div>`;
+}
+// ── Updates: what the watchers told you, per live competition ─────────────
+// Every alert the monitors send (a better public notebook, a scored submission, the
+// briefing, a paused loop) is in its project's timeline. The bell listed only questions,
+// so a competition with none (Santa, Squares) never showed its news.
+// New: since the bell was last closed, and within the last day (a week away is not 300 "new").
+function isNewU(ts) { const day = bump(localNow(), -1); return ts > (S.qSeen > day ? S.qSeen : day); }
+function updatesOf(p) { return (p.timeline || []).filter(e => e.kind === "notification"); }
+function liveProjects(ps) { return ps.filter(p => p.role === "primary" && ACTIVE.includes(p.state)); }
+function freshUpdates() { return liveProjects(allProjects()).reduce((n, p) => n + updatesOf(p).filter(e => isNewU(e.ts)).length, 0); }
+// "ResearchForge: better kernel found (santa-2026)" → "better kernel found".
+function updTitle(e, p) {
+  const slug = String(p.slug || p.name || "").toLowerCase();
+  let t = String(e.title || "").replace(/^ResearchForge:?\s*/i, "").trim();
+  const lc = t.toLowerCase();
+  if (slug && lc.endsWith(`(${slug})`)) t = t.slice(0, -slug.length - 2).trim();
+  else if (slug && lc.endsWith(`: ${slug}`)) t = t.slice(0, -slug.length - 2).trim();
+  return !t || t.toLowerCase() === slug ? "update" : t;
+}
+function updRow(e, p) {
+  return `<div class="upd">${isNewU(e.ts) ? '<span class="new" title="new"></span>' : ""}<b>${esc(updTitle(e, p))}</b> <span class="dim">${when(e.ts)}</span><div class="sub">${esc(e.detail)}</div></div>`;
+}
+function updatesHtml() {
+  const ps = liveProjects(allProjects()).filter(p => updatesOf(p).length)
+    .sort((a, b) => String(updatesOf(b)[0].ts).localeCompare(String(updatesOf(a)[0].ts)));
+  if (!ps.length) return `<div class="empty">No updates from the live competitions yet.</div>`;
+  const held = (S.data.notifications || []).filter(n => n.held).length;
+  const note = held ? `<div class="sub" style="margin:0 12px 6px">${plural(held, "recent alert")} reached only this page, not your phone: the phone gets a few an hour at most.</div>` : "";
+  return note + ps.map(p => {
+    const u = updatesOf(p), key = `upd:${p.id}`, open = S.qOpen.has(key), fresh = u.filter(e => isNewU(e.ts)).length;
+    return `<button class="qhead" data-act="q-group" data-key="${esc(key)}" aria-expanded="${open}"><span class="caret">${open ? "▾" : "▸"}</span>${fresh ? '<span class="new" title="new"></span>' : ""}<b>${esc(p.name)}</b><span class="sub">${esc(updTitle(headline(p), p))} · ${when(headline(p).ts)}${fresh ? ` · ${fresh} new` : ""}</span></button>`
+      + (open ? u.slice(0, 8).map(e => updRow(e, p)).join("") : "");
+  }).join("");
 }
 function renderInbox() {
   const items = questionsOf(allProjects()), needs = items.filter(x => !isOffer(x)), offers = items.filter(isOffer);
   const fresh = items.filter(x => isNewQ(x.q)).length;
   const n = document.getElementById("bell-n");
   // The badge counts what needs you (red); with nothing but offers it shows those, grey.
-  n.hidden = !items.length; n.textContent = needs.length || offers.length; n.className = "n" + (needs.length ? "" : " old");
-  document.getElementById("bell").title = items.length ? `${plural(needs.length, "question")} need you · ${plural(offers.length, "submission offer")}${fresh ? ` (${fresh} new)` : ""}` : "No questions waiting";
+  const upd = freshUpdates();
+  n.hidden = !items.length && !upd; n.textContent = needs.length || offers.length || upd; n.className = "n" + (needs.length ? "" : " old");
+  document.getElementById("bell").title = items.length ? `${plural(needs.length, "question")} need you · ${plural(offers.length, "submission offer")}${fresh ? ` (${fresh} new)` : ""}${upd ? ` · ${plural(upd, "new update")}` : ""}` : upd ? plural(upd, "new update") : "No questions waiting";
   const box = document.getElementById("inbox");
   box.hidden = !S.inboxOpen;
   const typing = document.activeElement && document.activeElement.tagName === "INPUT" && document.activeElement.dataset.ans;
   if (!S.inboxOpen || typing) return;  // never wipe a half-typed answer
   const tab = bellTab(needs, offers), refocus = focusKey(document.activeElement, "#inbox");
-  box.innerHTML = `<div class="hd title" style="padding:10px 12px">For you <button class="right" data-act="bell" aria-label="Close">✕</button></div>` + bellTabs(needs, offers, tab)
-    + (tab === "needs" ? questionsHtml(needs, "Nothing needs you: the loop is not waiting on any answer.") : queuesHtml() + questionsHtml(offers, "No submission offers."));
+  box.innerHTML = `<div class="hd title" style="padding:10px 12px">For you <button class="right" data-act="bell" aria-label="Close">✕</button></div>` + bellTabs(needs, offers, tab, upd)
+    + (tab === "needs" ? questionsHtml(needs, "Nothing needs you: the loop is not waiting on any answer.") : tab === "updates" ? updatesHtml() : queuesHtml() + questionsHtml(offers, "No submission offers."));
   restoreFocus(box, refocus);
 }
 
@@ -993,56 +1038,128 @@ function nextSteps(p) {
     out.push({ c: "var(--amber)", h: `No background watcher. <button data-act="sched" data-id="${p.id}" data-on="1">Install scheduler</button>` });
   return out;
 }
+// Home: one live row per competition (what it is doing now, its best score, its latest
+// news, what comes next), with what needs you above and everything else folded away.
 function vHome() {
-  const ps = projects(), t = S.data.totals;
-  const live = ps.filter(p => p.role === "primary");
-  const sum = f => live.reduce((a, p) => a + f(p), 0);
-  const tiles = [
-    ["Projects", live.length, "var(--accent)", `${live.filter(p => ACTIVE.includes(p.state)).length} active · ${live.filter(p => ["paused", "waiting", "stalled"].includes(p.state)).length} need attention`],
-    ["Running now", sum(p => p.experiments.filter(e => e.status === "running").length), "var(--amber)", "in-flight experiments"],
-    ["Experiments", sum(p => p.experiments.length), "var(--green)", `${sum(p => p.experiments.filter(e => e.status === "improved").length)} improved`],
-    ["Ideas waiting", sum(p => p.hypotheses.filter(h => !h.tested && !["rejected"].includes(h.status)).length), "var(--purple)", `${sum(p => p.hypotheses.length)} hypotheses total`],
-    ["Watchers live", sum(p => p.scheduler && p.scheduler.live ? 1 : 0), "var(--cyan)",
-      (n => n ? `${n} failing` : "launchd monitors")(sum(p => p.scheduler && p.scheduler.state === "failing" && p.scheduler.targets_this_dir ? 1 : 0))],
-  ];
-  let h = `<div class="grid g4 mb">${tiles.map(([l, v, c, s]) => `<div class="card stat"><div class="v" style="color:${c}">${v}</div><div class="l">${l}</div><div class="dim" style="font-size:11px">${esc(s)}</div></div>`).join("")}</div>`;
-  h += starCard(live);
-  if (!live.length && !S.route.q) h += emptyHomeCard();
+  const ps = projects(), single = S.route.p !== "all";
+  const live = liveProjects(ps).filter(p => match(p.name, p.root, p.state, p.slug));
+  const rank = { running: 0, waiting: 1, stalled: 1, paused: 2, watching: 3, recent: 4 };
+  live.sort((a, b) => (rank[a.state] ?? 5) - (rank[b.state] ?? 5) || deadlineOf(a).localeCompare(deadlineOf(b)));
+  let h = "";
+  if (!single) {
+    const need = live.filter(p => ["waiting", "paused", "stalled"].includes(p.state)).length;
+    const running = live.reduce((a, p) => a + p.experiments.filter(e => e.status === "running").length, 0);
+    h += `<div class="sub mb">${plural(live.length, "live project")}${need ? ` · <span style="color:var(--amber)">${need} waiting on you or paused</span>` : ""} · ${running ? `<span style="color:var(--amber)">${running} running now</span>` : "nothing running right now"}</div>`;
+  }
+  h += starCard(ps.filter(p => p.role === "primary"));
+  if (!ps.filter(p => p.role === "primary").length && !S.route.q) h += emptyHomeCard();
   const qs = questionsOf(ps).filter(x => match(x.p.name, x.q.question));
   const needs = qs.filter(x => !isOffer(x)), offers = qs.filter(isOffer);
   if (needs.length) {
     const fresh = needs.filter(x => isNewQ(x.q)).length;
     h += `<div class="card mb" style="border-color:var(--red)"><div class="hd title" style="color:var(--red)">⛔ Needs you <span class="sub">${plural(needs.length, "question")}${fresh ? ` · ${fresh} new` : ""} — the loop or its ideas wait for these</span></div>${questionsHtml(needs, "", "qh")}</div>`;
   }
+  if (live.length) h += `<div class="card mb"><div class="hd title">Live now <span class="sub">what each one is doing, newest news, and what's next</span></div>${live.map(liveRow).join("")}</div>`;
+  else if (!single && ps.length) h += `<div class="card mb"><div class="bd empty">${S.route.q ? `No live project matches “${esc(S.route.q)}”.` : "No project is live right now: no watcher running and nothing ran lately."}</div></div>`;
   const queues = queuesHtml();
   if (queues) h += `<details class="card mb" open><summary><span class="title">Submission queue <span class="sub">${plural(queuedCount(), "round")} you approved, waiting for Kaggle — Cancel takes one out</span></span></summary>${queues}</details>`;
   if (offers.length) {
     const fresh = offers.filter(x => isNewQ(x.q)).length;
-    h += `<details class="card mb" ${det("home-offers", !needs.length)}><summary><span class="title">Submit? <span class="sub">${plural(offers.length, "submission offer")}${fresh ? ` · <span style="color:var(--red)">${fresh} new</span>` : ""} — nothing is sent without your yes</span></span></summary>${questionsHtml(offers, "", "qo")}</details>`;
+    h += `<details class="card mb" ${det("home-offers", false)}><summary><span class="title">Submit? <span class="sub">${plural(offers.length, "submission offer")}${fresh ? ` · <span style="color:var(--red)">${fresh} new</span>` : ""} — nothing is sent without your yes</span></span></summary>${questionsHtml(offers, "", "qh")}</details>`;
   }
-
-  const steps = [];
-  live.filter(p => S.route.p !== "all" || ACTIVE.includes(p.state) || p.issues.some(i => i.level === "error"))
-    .forEach(p => nextSteps(p).forEach(s => steps.push({ p, ...s })));
-  const urgency = { "var(--red)": 0, "var(--amber)": 1, "var(--accent)": 2 };
-  steps.sort((a, b) => (urgency[a.c] ?? 3) - (urgency[b.c] ?? 3));
-  h += `<div class="grid g2">`;
-  h += `<div class="card"><div class="hd title">What to do next</div><div>${steps.filter(s => match(s.p.name, s.h)).slice(0, 10).map(s =>
-    `<div class="row"><span style="color:${s.c}">→</span><div><a href="${hashOf({ view: "home", p: s.p.id })}"><b>${esc(s.p.name)}</b></a>: ${s.h}</div></div>`).join("") ||
-    '<div class="empty">Nothing pending for active projects.</div>'}</div></div>`;
-  const events = mergeEvents(live, 40);
-  const now = localNow();
-  h += `<div class="card"><div class="hd title">Recent activity <a class="right sub" href="${hashOf({ view: "timeline", p: S.route.p })}">Timeline →</a></div><div>${events.filter(x => x.e.ts <= now && match(x.p.name, x.e.title, x.e.detail)).slice(0, 12).map(({ p, e }) =>
-    `<div class="row"><span class="badge b-gray">${esc(e.kind)}</span><div class="trunc" style="flex:1"><b>${esc(p.name)}</b> · ${esc(e.title)}<div class="dim trunc">${esc(e.detail)}</div></div><span class="dim">${when(e.ts)}</span></div>`).join("") ||
-    '<div class="empty">No recorded events yet.</div>'}</div></div></div>`;
-
-  const cards = ps.filter(p => match(p.name, p.root, p.kinds, p.state, CATEGORY[p.category]));
-  if (!cards.length && S.route.q) h += `<div class="sec">Projects</div><div class="empty">No project matches “${esc(S.route.q)}”.</div>`;
-  for (const [c, list] of byCategory(cards, p => p.category)) {
-    h += `<div class="sec">${CATEGORY[c]} <span class="sub">${list.length}</span></div><div class="grid g2">${list.map(projectCard).join("")}</div>`;
+  const rest = ps.filter(p => !live.includes(p) && match(p.name, p.root, p.kinds, p.state, CATEGORY[p.category]));
+  if (single) {
+    // One project picked: its own card, next steps and activity, open.
+    rest.concat(live).forEach(p => { h += `<div class="mb">${projectCard(p)}</div>`; });
+    h += `<div class="grid g2">${nextStepsCard(ps)}${activityCard(ps)}</div>`;
+    return h;
   }
+  h += `<details class="card mb" ${det("home-activity", false)}><summary><span class="title">Recent activity <span class="sub">experiments, submissions and alerts, newest first</span></span></summary>${activityRows(live.length ? live : ps)}</details>`;
+  const ended_ = rest.filter(ended), other = rest.filter(p => !ended(p));
+  if (other.length) h += `<details class="card mb" ${det("home-other", false)}><summary><span class="title">Other projects <span class="sub">${plural(other.length, "project")} not running now: demos, finished runs${S.showCopies ? ", copies" : ""}</span></span></summary><div class="bd">${byCategory(other, p => p.category).map(([c, list]) => `<div class="sec">${CATEGORY[c]} <span class="sub">${list.length}</span></div><div class="grid g2">${list.map(projectCard).join("")}</div>`).join("")}</div></details>`;
+  if (ended_.length) h += `<details class="card mb" ${det("home-ended", false)}><summary><span class="title">Ended competitions <span class="sub">${plural(ended_.length, "competition")} past the deadline: history and close reports, nothing more to send</span></span></summary><div class="bd"><div class="grid g2">${ended_.map(projectCard).join("")}</div></div></details>`;
+  if (S.route.q && !live.length && !rest.length) h += `<div class="empty">No project matches “${esc(S.route.q)}”.</div>`;
   h += discoveryPanel();
   return h;
+}
+function bump(ts, days) { return new Date(new Date(ts).getTime() + days * 864e5 - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 19); }
+function clip(v, n) { const t = String(v ?? ""); return t.length > n ? t.slice(0, n - 1).trimEnd() + "…" : t; }
+function deadlineOf(p) { return String((p.overnight && p.overnight.competition && p.overnight.competition.deadline) || "9999"); }
+function liveRow(p) {
+  const o = p.overnight || {}, c = o.competition || {};
+  const qs = p.questions || [], nOffers = qs.filter(q => q.kind === "submission_approval").length, nAsks = qs.length - nOffers;
+  const queued = (((p.submissions || {}).queue || {}).queued || []).length;
+  const chips = [
+    nAsks && `<span class="chip" style="color:var(--red)" data-act="bell-open" data-val="needs">${plural(nAsks, "question")}</span>`,
+    nOffers && `<span class="chip" data-act="bell-open" data-val="offers">Submit? ${nOffers}</span>`,
+    queued && `<span class="chip" data-act="bell-open" data-val="offers">${queued} queued</span>`,
+  ].filter(Boolean).join("");
+  const left = c.deadline ? countdown(c.deadline) : "";
+  const soon = c.deadline && new Date(c.deadline) - new Date() < 3 * 864e5;
+  const head = `<div class="lhd">${badge(p.state)}<a class="title" href="${hashOf({ view: "home", p: p.id })}"><b>${esc(p.name)}</b></a>${left ? `<span class="sub" style="${soon ? "color:var(--amber)" : ""}">⏳ ${esc(left)}</span>` : ""}${p.kinds.includes("kaggle") ? "" : `<span class="badge b-purple">repo project</span>`}<span class="right flex" style="gap:6px">${chips}</span></div>`;
+  const cell = (label, body) => `<div><div class="dim">${label}</div>${body}</div>`;
+  return `<div class="lrow">${head}<div class="lgrid">${cell("Best", bestCell(p))}${cell("Now", nowCell(p))}${cell("Latest", latestCell(p))}${cell("Next", nextCell(p))}</div></div>`;
+}
+function bestCell(p) {
+  const lb = p.our_best_lb, last = ((p.submissions || {}).items || [])[0];
+  let h = lb && typeof lb.value === "number"
+    ? `<b class="mono" style="color:var(--accent)">${fmtM(lb.value)}</b> <span class="sub">on Kaggle${lb.round ? ` · R${esc(lb.round)}` : ""}</span>`
+    : p.best ? `<b class="mono" style="color:var(--accent)">${fmtM(p.best.metric)}</b> <span class="sub">local · ${esc(p.best.id)}</span>` : `<span class="dim">no score yet</span>`;
+  if (last) {
+    const r = ((last.description || "").match(/\bR\d+\b/) || [""])[0];
+    h += `<div class="sub">last sent ${r ? esc(r) + " " : ""}${when(last.date)}${last.status === "pending" ? ' · <span style="color:var(--amber)">Kaggle scoring</span>' : last.public ? ` · ${esc(last.public)}` : last.error ? ' · <span style="color:var(--red)">failed</span>' : ""}</div>`;
+  }
+  return h;
+}
+function nowCell(p) {
+  const o = p.overnight || {}, run = p.experiments.filter(e => e.status === "running");
+  if (run.length) return run.slice(0, 2).map(e => `<div><span style="color:var(--amber)">●</span> <b>${esc(e.id)}</b> running${e.stage ? ` (${esc(e.stage)})` : ""} since ${when(e.started_at)}<div class="sub trunc">${esc(e.title)}</div></div>`).join("");
+  if (p.state === "paused") return `<div style="color:var(--amber)">Paused</div><div class="sub">${esc(clip((o.control || {}).pause_reason || "the loop is paused", 160))}</div>`;
+  const qs = p.questions || [], ask = qs.find(q => q.holds_loop && q.kind !== "submission_approval") || qs.find(q => q.kind !== "submission_approval");
+  if (ask) return `<div style="color:var(--amber)">Waiting for your answer</div><div class="sub">${esc(clip(ask.question || "", 140))}</div>`;
+  if (p.state === "waiting" && qs.length) return `<div style="color:var(--amber)">${plural(qs.length, "submission offer")} wait for your yes</div><div class="sub">${esc(clip(qs[0].question || "", 120))}</div>`;
+  const stale = p.experiments.find(e => e.status === "stale");
+  if (p.state === "stalled" && stale) return `<div style="color:var(--red)">${esc(stale.id)} stalled</div><div class="sub">${esc(stale.reason || "no progress")}</div>`;
+  const sn = o.sensors || {}, lastCheck = (p.timeline || []).find(e => e.kind === "sensor");
+  if (p.state === "watching") return `<div>Watching Kaggle${lastCheck ? ` · checked ${when(lastCheck.ts)}` : ""}</div><div class="sub">${sn.next_cycle_at ? `next full check ${when(sn.next_cycle_at)}` : "the watcher runs in the background"}${sn.monitor_alive === false ? ' · <span style="color:var(--amber)">monitor not running</span>' : ""}</div>`;
+  return `<div>Active ${when(p.last_activity_at)}</div>`;
+}
+// The newest real news first: the daily briefing only when nothing else came in a day.
+function headline(p) { const all = updatesOf(p); return all.find(e => !/briefing/i.test(e.title) && localNow() < bump(e.ts, 1)) || all[0]; }
+function latestCell(p) {
+  const u = headline(p);
+  const e = u || (p.timeline || []).find(x => ["submission", "experiment", "claude"].includes(x.kind));
+  if (!e) return `<span class="dim">nothing yet</span>`;
+  return `<div>${u && isNewU(u.ts) ? '<span class="new" style="display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--red);margin-right:4px"></span>' : ""}<b>${esc(u ? updTitle(u, p) : e.title)}</b> <span class="dim">${when(e.ts)}</span></div><div class="sub" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">${esc(e.detail)}</div>${u ? `<a class="sub" href="#" data-act="bell-open" data-val="updates" data-key="upd:${esc(p.id)}">all updates →</a>` : ""}`;
+}
+function nextCell(p) {
+  const o = p.overnight || {}, err = p.issues.find(i => i.level === "error");
+  if (err) return `<div style="color:var(--red)">${esc(err.message)}</div>${err.hint ? `<div class="sub">${esc(err.hint)}</div>` : ""}`;
+  const up = (o.up_next || [])[0];
+  if (up) return `<div>${esc(clip(up.text, 160))}</div>${(o.up_next || []).length > 1 ? `<div class="sub">+${o.up_next.length - 1} more pinned</div>` : ""}`;
+  if (o.pending_proposal) return `<div>Proposal written: <b>${esc(o.pending_proposal.title)}</b></div>`;
+  const pin = (o.engine_next || [])[0];
+  if (pin) return `<div>${esc(clip(pin.text, 160))}</div><div class="sub">the next idea the loop picks${pin.why ? ` (${esc(pin.why)})` : ""}</div>`;
+  if (p.repo && p.repo.next_action) return `<code>${esc(p.repo.next_action.split("#")[0].trim())}</code>`;
+  return `<span class="dim">—</span>`;
+}
+function nextStepsCard(ps) {
+  const steps = [];
+  ps.forEach(p => nextSteps(p).forEach(s => steps.push({ p, ...s })));
+  const urgency = { "var(--red)": 0, "var(--amber)": 1, "var(--accent)": 2 };
+  steps.sort((a, b) => (urgency[a.c] ?? 3) - (urgency[b.c] ?? 3));
+  return `<div class="card"><div class="hd title">What to do next</div><div>${steps.filter(s => match(s.p.name, s.h)).slice(0, 10).map(s =>
+    `<div class="row"><span style="color:${s.c}">→</span><div><b>${esc(s.p.name)}</b>: ${s.h}</div></div>`).join("") ||
+    '<div class="empty">Nothing pending.</div>'}</div></div>`;
+}
+function activityRows(ps) {
+  const now = localNow();
+  return `<div>${mergeEvents(ps).filter(x => x.e.ts <= now && x.e.kind !== "hypothesis" && x.e.kind !== "sensor" && match(x.p.name, x.e.title, x.e.detail)).slice(0, 12).map(({ p, e }) =>
+    `<div class="row"><span class="badge b-gray">${esc(e.kind)}</span><div class="trunc" style="flex:1"><b>${esc(p.name)}</b> · ${esc(e.title)}<div class="dim trunc">${esc(e.detail)}</div></div><span class="dim">${when(e.ts)}</span></div>`).join("") ||
+    '<div class="empty">No recorded events yet.</div>'}<div class="row"><a class="sub" href="${hashOf({ view: "timeline", p: S.route.p })}">Full timeline →</a></div></div>`;
+}
+function activityCard(ps) {
+  return `<div class="card"><div class="hd title">Recent activity</div>${activityRows(ps)}</div>`;
 }
 // A competition past its deadline: no more rounds or submissions, its history read-only.
 function ended(p) { return !!(p.overnight && p.overnight.competition && p.overnight.competition.ended); }
@@ -1760,6 +1877,12 @@ document.addEventListener("click", e => {
     } else if (!confirm(`Reject ${plan} of ${p.name}? Its experiments are cancelled.${comment ? "\nYour comment goes to the next plan: " + comment : "\nAdd a comment to say why — the next plan reads it."}`)) return;
     act(`q:${k}`, () => api("/api/plan/approve", { project: id, plan, decision, typed, comment }).then(r => { delete S.ans["c:" + k]; return r; }),
       decision === "approve" ? `${plan} approved — the next auto-run launch runs it` : `${plan} rejected`);
+  }
+  else if (a === "bell-open") {
+    e.preventDefault();
+    S.chips.bell = el.dataset.val; lsSet("rf.chips", JSON.stringify(S.chips));
+    if (el.dataset.key) { S.qOpen.add(el.dataset.key); lsSet("rf.qOpen", JSON.stringify([...S.qOpen])); }
+    S.inboxOpen = true; renderInbox();
   }
   else if (a === "q-group") {
     const k = el.dataset.key;

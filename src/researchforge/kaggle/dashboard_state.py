@@ -2023,8 +2023,9 @@ def _build_project(
             f"{len(o['waiting_input']['questions']) or 'some'} question(s) wait for your answer",
             f"answer from the dashboard's 🔔, or `researchforge kaggle respond {slug}`",
         )
+    ended = bool(o and (o.get("competition") or {}).get("ended"))
     paused = bool(o and (o.get("control") or {}).get("paused"))
-    if paused and o is not None:
+    if paused and o is not None and not ended:
         reason = (o.get("control") or {}).get("pause_reason") or ""
         _issue(
             issues,
@@ -2035,6 +2036,11 @@ def _build_project(
     state = (
         "running"
         if running
+        # A finished competition takes no more rounds or submissions: it is "ended", not
+        # "paused" or "idle" waiting on the person (25 Dec: Enveda and Gemma, closed in
+        # December, showed among the live competitions as paused).
+        else "ended"
+        if ended
         else "paused"
         if paused
         else "waiting"
@@ -2189,6 +2195,7 @@ def build_state(
         "watching": 3,
         "recent": 4,
         "idle": 5,
+        "ended": 6,
         "error": 6,
         "worktree": 7,
         "backup": 8,

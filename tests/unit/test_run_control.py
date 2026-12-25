@@ -262,6 +262,39 @@ class TestOneEngine:
             run_config.set_field(d, "auto_run_loop", "repo")
 
 
+class TestEndedCompetition:
+    """25 Dec: Enveda and Gemma, closed in December, showed among the live ones as paused."""
+
+    def test_a_closed_competition_is_ended_not_paused(self, tmp_path: Path) -> None:
+        from researchforge.kaggle import control
+
+        d = _project(tmp_path, [(1, 22.3)])
+        control.pause(d, "calibration gate: R1 scored 22.3 locally and 30 on the leaderboard")
+        p = dashboard_state.build_state(tmp_path)["projects"][0]
+        assert p["state"] == "paused"
+        (d / "competition_metadata.json").write_text(
+            json.dumps({"deadline": (datetime.now() - timedelta(days=3)).isoformat()})
+        )
+        p = dashboard_state.build_state(tmp_path)["projects"][0]
+        assert p["state"] == "ended"
+        assert not any("paused" in i["message"] for i in p["issues"])
+
+
+def test_home_shows_live_rows_and_the_bell_shows_updates() -> None:
+    """Home: one row per live competition; the bell: every competition's alerts."""
+    html = (
+        Path(__file__).resolve().parents[2] / "src/researchforge/kaggle/dashboard_app.html"
+    ).read_text(encoding="utf-8")
+    home = html[html.index("function vHome() {") :][:6000]
+    assert "liveRow" in home and "Ended competitions" in home and "Other projects" in home
+    assert '"updates"' in html[html.index("function bellTab(") :][:300]
+    assert 'e.kind === "notification"' in html[html.index("function updatesOf(") :][:200]
+    # An ended competition is grouped apart and its questions stay off the bell.
+    assert 'p.state === "ended" ? "Ended"' in html
+    assert 'p.state !== "ended"' in html[html.index("function questionsOf(") :][:200]
+    assert '"ended"' not in html[html.index("const ACTIVE") :][:120]
+
+
 def test_pull_kernel_gets_source_outputs_and_lists_datasets(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

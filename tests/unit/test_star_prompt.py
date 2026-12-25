@@ -46,7 +46,9 @@ def test_cli_prints_to_stderr_only(capsys: pytest.CaptureFixture[str]) -> None:
 def test_dashboard_has_star_link_and_one_time_card() -> None:
     html = Path(kaggle_cli.__file__).with_name("dashboard_app.html").read_text()
     assert html.count(star_prompt.REPO_URL) >= 2  # static footer + REPO_URL constant
-    assert "function starCard(live)" in html and "h += starCard(live);" in html
+    # Any project's improvement counts, a demo's too, not only a live competition's.
+    assert "function starCard(live)" in html
+    assert 'h += starCard(ps.filter(p => p.role === "primary"));' in html
     # The card only shows after an improvement and is gone once starred or dismissed.
     assert 'lsGet("rf.star")' in html and 'e.status === "improved"' in html
     assert 'if (a === "star") { lsSet("rf.star"' in html
