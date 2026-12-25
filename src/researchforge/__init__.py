@@ -1,3 +1,3 @@
 """ResearchForge: from papers to proof."""
 
-__version__ = "0.4.35"
+__version__ = "0.4.36"

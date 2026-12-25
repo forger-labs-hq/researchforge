@@ -2,6 +2,45 @@
 
 ## Unreleased
 
+## 0.4.36 — A shake-up meter for each live competition (2026-12-25)
+
+- **A clear fix when Python can't make virtual environments.** On Debian, Ubuntu
+  or WSL without the `python3.X-venv` package, `python -m venv` fails with "ensurepip
+  is not available". `researchforge demo`, the first command new users run, then
+  stopped at the baseline with only "see venv_create_stderr.log". That was found by
+  benchmarks on a stock image. Now the failure says `sudo apt install python3.X-venv`
+  for the Python in use, and `researchforge doctor` checks for it up front (a new
+  required `venv` check).
+- **Colab rounds download the data with a current `kaggle`.** A fresh Colab VM can
+  carry an old `kaggle` (2.0.2 on 25 Dec) that Kaggle's current download service
+  refuses (401), and the round installed it without upgrading. It now installs
+  `kaggle>=2.2`. Found by benchmarks' real free-Colab run of the 0.4.34 vault, which
+  passed: vault 0.8362 ± 0.0015 on 104,574 held-back rows (Kaggle's own ROC AUC code),
+  against the round's CV of 0.8338; the submission had exactly the 299,867 test rows;
+  the competition files came back byte-identical (md5 before and after); nothing left
+  the VM.
+- **A shake-up meter for each live competition (roadmap 1.6).** The public leaderboard
+  scores only part of the test set, and the private board decides the competition.
+  When the top teams sit closer together than a public score's own noise, their order
+  is mostly chance. The meter reads the public board's top entries (team names and
+  scores, nothing else) every 12 hours. It shows on Home under Best and on the
+  Submissions page, for example: "top 10 within 0.0007, lead 0.0000, noise ≥ 0.0009:
+  expect movement at the private reveal".
+  - **Where the noise comes from**, best first: the same round submitted more than
+    once; the vault's measured noise scaled to the public board's size; or, for a
+    0–1 score, the most it can vary on the public rows.
+  - **Honest about what it can't know.** Kaggle's pages often don't state the public
+    share (none of S6E12, Name-that-LLM or Enveda do). The vault then gives only a
+    floor: the least the noise can be. A spread inside it means movement is coming
+    whatever the share, but the meter never claims "the order will hold" from a
+    floor. With no measure at all, it shows the spreads and says the noise isn't
+    measurable yet.
+  - **No split, no shake-up:** for a competition like Santa, the public order is the
+    final one.
+  - Checked against the live boards: S6E12's top 10 sit within 0.0007. Its vault
+    noise from the 0.4.31 acceptance kernel (0.0015 on 105,388 rows, 299,867 test
+    rows) puts a public score's noise at 0.0009 or more: expect movement.
+
 ## 0.4.35 — No local copy of a submission once Kaggle has scored it (2026-12-25)
 
 - **No local copy of a submission once Kaggle has scored it.** A submission file
