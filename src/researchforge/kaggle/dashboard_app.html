@@ -1114,7 +1114,7 @@ function bestCell(p) {
 function nowCell(p) {
   const o = p.overnight || {}, run = p.experiments.filter(e => e.status === "running");
   if (run.length) return run.slice(0, 2).map(e => `<div><span style="color:var(--amber)">●</span> <b>${esc(e.id)}</b> running${e.stage ? ` (${esc(e.stage)})` : ""} since ${when(e.started_at)}<div class="sub trunc">${esc(e.title)}</div></div>`).join("");
-  if (p.state === "paused") return `<div style="color:var(--amber)">Paused</div><div class="sub">${esc(clip((o.control || {}).pause_reason || "the loop is paused", 160))}</div>`;
+  if (p.state === "paused") return `<div style="color:var(--amber)">Paused</div><div class="sub">${esc(clip((o.control || {}).pause_reason || "the loop is paused", 160))}</div><div style="margin-top:4px">${resumeBtn(p)}</div>`;
   const qs = p.questions || [], ask = qs.find(q => q.holds_loop && q.kind !== "submission_approval") || qs.find(q => q.kind !== "submission_approval");
   if (ask) return `<div style="color:var(--amber)">Waiting for your answer</div><div class="sub">${esc(clip(ask.question || "", 140))}</div>`;
   if (p.state === "waiting" && qs.length) return `<div style="color:var(--amber)">${plural(qs.length, "submission offer")} wait for your yes</div><div class="sub">${esc(clip(qs[0].question || "", 120))}</div>`;
@@ -1303,7 +1303,7 @@ function autoRunPanel(p) {
   h += `<div class="flex mb"><span class="sub">rounds per launch</span>${dIn("ar-rnd:" + p.id, c.rounds_per_launch, `type="number" id="ar-rnd-${p.id}" min="1" max="20" style="width:58px" aria-label="Rounds per launch"`)}
     <span class="sub">max per day</span>${dIn("ar-day:" + p.id, c.max_rounds_per_day, `type="number" id="ar-day-${p.id}" min="1" max="100" style="width:58px" aria-label="Max rounds per day"`)}
     <button data-act="ar-save" data-id="${p.id}" ${S.busy.has("ar:" + p.id) ? "disabled" : ""}>Save</button>
-    ${ar.running ? `<button data-act="ar-stop" data-id="${p.id}" ${S.busy.has("arstop:" + p.id) ? "disabled" : ""}>Stop launch</button>` : `<button class="primary" data-act="ar-start" data-id="${p.id}" ${S.busy.has("arstart:" + p.id) ? "disabled" : ""} title="Start one launch now, through the same checks">Start now</button>`}</div>`;
+    ${ar.running ? `<button data-act="ar-stop" data-id="${p.id}" ${S.busy.has("arstop:" + p.id) ? "disabled" : ""}>Stop launch</button>` : (p.overnight.control || {}).paused ? resumeBtn(p) : `<button class="primary" data-act="ar-start" data-id="${p.id}" ${S.busy.has("arstart:" + p.id) ? "disabled" : ""} title="Start one launch now, through the same checks">Start now</button>`}</div>`;
   const next = !ar.enabled ? "turn auto-run on and the next monitor cycle starts a launch" : !r.ready ? `a launch starts once ${DRIVER_NAMES[c.driver]} is ready (see Driver above)` : c.back_to_back !== false ? "the next launch starts within 10 minutes" : "the next monitor cycle starts a launch";
   h += `<div class="sub">${ar.gates.length ? "Waiting: " + esc(ar.gates.join("; ")) : `Checks clear — ${esc(next)}.`} · ${ar.rounds_today} round(s) today</div>`;
   if (ar.running) h += `<div class="sub">Running: ${badge("running")} ${esc(DRIVER_NAMES[ar.running.driver])} since ${when(ar.running.started_at)} · pid ${ar.running.pid}</div>`;
@@ -1311,6 +1311,15 @@ function autoRunPanel(p) {
   h += `<div class="dim" style="font-size:11px">Never submits to Kaggle. ${c.back_to_back !== false ? "Launches run back to back" : "One launch per monitor cycle"}; open questions never stop it, only a pause or a question marked hold. Log: <code>${esc(shortPath(ar.log))}</code></div>`;
   return h;
 }
+// A paused loop says why and offers Resume wherever starting it is offered. Resume was
+// only on the Steer page, so Start now and Run monitor once just answered "the loop is
+// paused" (25 Dec: name-that-llm and the gaming agent, held since 3 Dec).
+function pausedNote(p) {
+  const ctl = (p.overnight && p.overnight.control) || {};
+  if (!ctl.paused || ended(p)) return "";
+  return `<div class="issue warn"><span>⏸</span><div style="flex:1"><b>The loop is paused</b>${ctl.paused_at ? ` since ${when(ctl.paused_at)}` : ""}${ctl.pause_reason ? `: ${esc(ctl.pause_reason)}` : ""}<div class="dim">No round starts until you resume it: not the monitor's launches, not Start now. The watchers keep running.</div></div>${resumeBtn(p)}</div>`;
+}
+function resumeBtn(p) { return `<button class="primary" data-act="loop" data-op="resume" data-id="${p.id}" ${S.busy.has("loop:" + p.id) ? "disabled" : ""} title="Resume the loop: the next launch can start">Resume</button>`; }
 function automationCard(p, single) {
   const s = p.scheduler, o = p.overnight, sn = o.sensors;
   const on = s.installed && s.loaded && s.targets_this_dir;
@@ -1322,7 +1331,7 @@ function automationCard(p, single) {
   if (sn.has_state) glance.push(`last cycle ${when(sn.last_cycle_at)}${sn.next_cycle_at ? ` · next ${when(sn.next_cycle_at)}` : ""}`);
   glance.push(plural(sn.items.filter(x => x.enabled).length, "sensor") + " on");
   let h = `<details class="card mb" ${det("auto:" + p.id, single || failing)}><summary>${badge(p.state)}<span class="title">${esc(p.name)}</span><span class="sub mono trunc">${shortPath(p.location)}</span><span class="right sub">${glance.join(" · ")}</span></summary><div class="bd">
-    <div class="flex mb"><button data-act="monitor" data-id="${p.id}" ${S.busy.has("mon:" + p.id) ? "disabled" : ""}>${S.busy.has("mon:" + p.id) ? "Running…" : "Run monitor once"}</button>
+    ${pausedNote(p)}<div class="flex mb"><button data-act="monitor" data-id="${p.id}" ${S.busy.has("mon:" + p.id) ? "disabled" : ""}>${S.busy.has("mon:" + p.id) ? "Running…" : "Run monitor once"}</button>
     <span class="sub">every</span>${dIn("int:" + p.id, interval, `type="number" min="1" max="48" step="1" style="width:58px" id="int-${p.id}" aria-label="Interval hours"`)}<span class="sub">h</span>
     <label class="toggle" title="Install / remove the launchd scheduler"><input type="checkbox" aria-label="launchd scheduler for ${esc(p.name)}" data-act="sched-toggle" data-id="${p.id}" ${on ? "checked" : ""} ${S.busy.has(bk) ? "disabled" : ""}><span></span></label><span class="sub">launchd scheduler</span></div>`;
   h += `<div class="flex">Scheduler ${badge(s.state)} <span class="sub">${esc(SCHED_TEXT[s.state] || "")}</span></div>`;

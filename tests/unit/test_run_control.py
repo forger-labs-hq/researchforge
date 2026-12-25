@@ -295,6 +295,20 @@ def test_home_shows_live_rows_and_the_bell_shows_updates() -> None:
     assert '"ended"' not in html[html.index("const ACTIVE") :][:120]
 
 
+def test_a_paused_loop_offers_resume_where_starting_is_offered() -> None:
+    """Resume was only on Steer: Automation and Home refused with no way forward."""
+    html = (
+        Path(__file__).resolve().parents[2] / "src/researchforge/kaggle/dashboard_app.html"
+    ).read_text(encoding="utf-8")
+    card = html[html.index("function automationCard(") :][:2500]
+    assert "${pausedNote(p)}" in card
+    panel = html[html.index("function autoRunPanel(") :][:2000]
+    assert "paused ? resumeBtn(p)" in panel
+    now = html[html.index("function nowCell(") :][:900]
+    assert "resumeBtn(p)" in now
+    assert 'data-act="loop" data-op="resume"' in html[html.index("function resumeBtn(") :][:300]
+
+
 def test_pull_kernel_gets_source_outputs_and_lists_datasets(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

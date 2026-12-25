@@ -807,8 +807,19 @@ def gates(artifacts_dir: Path, cfg: AutoRunConfig) -> list[str]:
     setup = read_json(artifacts_dir / "overnight_setup.json", None)
     if not isinstance(setup, dict):
         return ["setup not done — run researchforge kaggle overnight first"]
-    if control.LoopControl.load(artifacts_dir).paused:
-        reasons.append("the loop is paused")
+    ctl = control.LoopControl.load(artifacts_dir)
+    if ctl.paused:
+        # Why, and how to resume: the bare "the loop is paused" left people stuck on a
+        # page with no Resume button.
+        slug = artifacts_dir.name.removeprefix(".overnight_")
+        reason = ctl.pause_reason
+        if len(reason) > 160:
+            reason = reason[:159].rsplit(" ", 1)[0] + "…"
+        why = f" ({reason})" if reason else ""
+        reasons.append(
+            f"the loop is paused{why}; press Resume on the dashboard or run "
+            f"researchforge kaggle resume {slug}"
+        )
     # Only a question that holds the loop stops launches; one that blocks a few
     # ideas just takes them out of the pool until it is answered.
     holding = control.holding_questions(artifacts_dir)
