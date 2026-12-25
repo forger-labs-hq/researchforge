@@ -1703,6 +1703,15 @@ function shakeCard(ps) {
   const color = sk.level === "movement" ? "var(--amber)" : sk.level === "stable" ? "var(--green)" : "var(--muted)";
   return `<div class="bd" style="border-bottom:1px solid var(--border)"><b style="color:${color}">Shake-up meter</b> <span class="sub">${esc(sk.verdict)}</span><div class="dim" style="font-size:11px;white-space:pre-line">${esc(shakeTitle(sk))}</div></div>`;
 }
+// The final-pick assistant (roadmap 1.7): the trusted best, and a hedge from another family.
+function picksCard(ps) {
+  const p = ps.find(x => x.overnight && x.overnight.final_picks), fp = p && p.overnight.final_picks;
+  if (!fp) return "";
+  const name = e => e ? `<b>${e.round != null ? "R" + e.round : esc(e.description.slice(0, 50))}</b> <span class="sub">public ${fmtM(e.public)}${e.vault != null ? ` · vault ${fmtM(e.vault)}` : ""} · family ${esc(e.family)}</span>` : '<span class="dim">none</span>';
+  const luck = fp.public_only.length ? `<div class="sub" style="color:var(--amber)">Public-only gains, inside the noise: ${fp.public_only.map(e => esc(e.round != null ? "R" + e.round : e.description.slice(0, 30)) + " " + fmtM(e.public)).join(", ")}</div>` : "";
+  return `<div class="bd" style="border-bottom:1px solid var(--border)"><b>Suggested finals</b> <span class="sub">chosen by ${esc(fp.basis)}; you select them on Kaggle</span>
+    <div>1. ${name(fp.first)}</div><div>2. ${name(fp.second)} <span class="dim">(hedge: another family)</span></div>${luck}${fp.notes.filter(n => !/public-only/.test(n)).map(n => `<div class="dim" style="font-size:11px">${esc(n)}</div>`).join("")}</div>`;
+}
 function vSubs() {
   const bySlug = new Map();
   projects().filter(p => p.slug).forEach(p => { if (!bySlug.has(p.slug)) bySlug.set(p.slug, []); bySlug.get(p.slug).push(p); });
@@ -1716,7 +1725,7 @@ function vSubs() {
     const left = daily ? ` · ${daily.remaining} left today (resets ${esc(new Date(daily.resets_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }))})` : "";
     h += `<details class="card mb" ${det(k, true)}><summary><span class="title">${esc(slug)}</span><span class="sub">${best.items.length} submissions${left}</span>
       <span class="right flex sub">${best.status === "pending" ? "not fetched yet" : `${esc(best.source || "")} · ${when(best.fetched_at)}`} <button data-act="subs" data-id="${ps[0].id}" ${S.busy.has(k) ? "disabled" : ""}>${S.busy.has(k) ? "Fetching…" : "Refresh"}</button></span></summary>`;
-    h += shakeCard(ps);
+    h += shakeCard(ps) + picksCard(ps);
     if (best.error) h += `<div class="bd">${issues([{ level: "error", message: "Kaggle CLI: " + best.error, hint: best.items.length ? "showing the last good listing" : "" }])}</div>`;
     h += items.length ? `<div class="tbl"><table><thead><tr><th>Ref</th><th>File</th><th>Description</th><th>Date</th><th>Status</th><th>Public</th><th>Private</th></tr></thead><tbody>${items.map(s =>
       `<tr><td class="mono">${esc(s.ref)}</td><td class="trunc">${esc(s.file)}</td><td class="trunc sub" title="${esc(s.description)}">${esc(s.description)}</td><td class="sub" style="white-space:nowrap">${esc((s.date || "").replace("T", " ").slice(0, 16))}</td>
