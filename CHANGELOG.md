@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+## 0.4.29 — Home shows what each live competition is doing; the bell shows every competition's updates (2026-12-25)
+
+- **Home has one row per live competition.** Home used to open with five counters, a
+  long "what to do next" list, recent activity and a card for every project, copies
+  and finished demos included. Now each live competition gets one row: its best score
+  (and the last submission), what it is doing now (running a round, paused and why,
+  waiting for your answer, or watching Kaggle), its latest news, and what comes next.
+  Questions, the submission queue and offers stay above. Recent activity, idle
+  projects and ended competitions are folded away below.
+- **The bell has an Updates tab.** Every alert the watchers send (a better public
+  notebook, a scored submission, a stopped auto-run) now shows there, grouped by
+  competition with the newest first. The bell used to list only questions, so a
+  competition with none, such as Santa or Squares in Squares, never showed its news.
+  The tab also says how many alerts reached only the page, because the phone gets a
+  few an hour at most. "New" counts only updates from the last day.
+- **Ended competitions are marked "ended".** Enveda and Gemma closed in December but
+  still showed among the live competitions as "paused". They are now in their own
+  "Ended" group in the project list and in a folded section on Home, and their
+  questions stay off the bell.
+- **An ended competition stops sending a daily briefing.** After the deadline the
+  watcher also stops the morning briefing and the idea gathering (the idea pool and
+  arXiv checks). S6E11, Enveda and Gemma had sent "0 experiments, 0 improved" every
+  morning. The close report still announces itself once.
+
 ## 0.4.28 — Repository projects check the quick screen against the full benchmark; an update no longer knocks out the dashboard (2026-12-25)
 
 - **An update no longer knocks out the dashboard.** At the 0.4.27 upgrade, the monitors
