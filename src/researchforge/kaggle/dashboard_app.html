@@ -1105,6 +1105,8 @@ function bestCell(p) {
   let h = lb && typeof lb.value === "number"
     ? `<b class="mono" style="color:var(--accent)">${fmtM(lb.value)}</b> <span class="sub">on Kaggle${lb.round ? ` · R${esc(lb.round)}` : ""}</span>`
     : p.best ? `<b class="mono" style="color:var(--accent)">${fmtM(p.best.metric)}</b> <span class="sub">local · ${esc(p.best.id)}</span>` : `<span class="dim">no score yet</span>`;
+  const vlast = [...p.experiments].reverse().find(e => e.vault && e.vault.status === "measured");
+  if (vlast) h += `<div class="sub">vault ${vaultCell(vlast)} · ${esc(vlast.id)}</div>`;
   if (last) {
     const r = ((last.description || "").match(/\bR\d+\b/) || [""])[0];
     h += `<div class="sub">last sent ${r ? esc(r) + " " : ""}${when(last.date)}${last.status === "pending" ? ' · <span style="color:var(--amber)">Kaggle scoring</span>' : last.public ? ` · ${esc(last.public)}` : last.error ? ' · <span style="color:var(--red)">failed</span>' : ""}</div>`;
@@ -1391,6 +1393,21 @@ function steerTag(list) {
 }
 const isSteered = e => (e.steered || []).some(g => g.how === "followed");
 // Submit any finished round that left something Kaggle takes, steered or not.
+// The vault's score (roadmap 1.5): held-back training rows the round never trained on,
+// scored in the notebook. An honest check on the local metric, before any submission.
+const VAULT_SOURCE = { kaggle_code: "Kaggle's own metric code", standard: "standard metric", written: "metric written by ResearchForge, not Kaggle's code" };
+function vaultCell(e) {
+  const v = e.vault;
+  if (!v) return '<span class="dim">—</span>';
+  const how = [v.metric && `${v.metric} (${VAULT_SOURCE[v.metric_source] || v.metric_source || "?"})`, v.n && `${v.n} rows held back`, v.strategy && `by ${v.strategy}`].filter(Boolean).join(" · ");
+  if (v.status === "measured" || (v.status === "contaminated" && v.vault != null)) {
+    const mark = v.metric_source === "written" ? '<span title="metric written by ResearchForge, not Kaggle\'s code">*</span>' : "";
+    const bad = v.status === "contaminated";
+    return `<span title="${esc((bad ? "Contaminated, not used for decisions: " + (v.reason || "") + "\n" : "") + how)}" style="${bad ? "color:var(--amber);text-decoration:line-through" : ""}">${fmtM(v.vault)}${v.noise ? `<span class="dim"> ±${fmtM(v.noise)}</span>` : ""}${mark}</span>`;
+  }
+  const label = { contaminated: "contaminated", unmeasured: "not measured", off: "exact score", unavailable: "no vault", failed: "failed" }[v.status] || v.status;
+  return `<span class="${v.status === "failed" || v.status === "contaminated" ? "" : "dim"}" style="${v.status === "failed" ? "color:var(--red)" : v.status === "contaminated" ? "color:var(--amber)" : ""}" title="${esc(v.reason || how)}">${esc(label)}</span>`;
+}
 // Kaggle's public score for a submitted round, beside the local metric.
 function lbCell(e) {
   const l = e.lb;
@@ -1420,10 +1437,10 @@ function vRuns() {
   const multi = projects().length > 1, nSteered = rows.filter(({ e }) => isSteered(e)).length;
   const queues = projects().filter(p => p.overnight && p.overnight.has_setup && p.role === "primary").slice(0, 3).map(queueCard).join("");
   return queues + `<div class="chips">${[["all", `All runs (${rows.length})`], ["steered", `🧭 Steered by you (${nSteered})`]].map(([k, l]) => `<span class="chip${(S.chips.runsteer || "all") === k ? " on" : ""}" data-act="chip" data-group="runsteer" data-val="${k}">${l}</span>`).join("")}</div>
-    <div class="card"><div class="tbl"><table><thead><tr>${multi ? "<th>Project</th>" : ""}<th>Run</th><th>Title</th><th>Status</th><th>Stage</th><th>Metric</th><th title="Public leaderboard score Kaggle gave the round when it was submitted">Kaggle LB</th><th>Δ baseline</th><th>Started</th><th>Duration</th><th></th></tr></thead><tbody>
+    <div class="card"><div class="tbl"><table><thead><tr>${multi ? "<th>Project</th>" : ""}<th>Run</th><th>Title</th><th>Status</th><th>Stage</th><th>Metric</th><th title="Held-back training rows the round never trained on, scored in the notebook (± its noise)">Vault</th><th title="Public leaderboard score Kaggle gave the round when it was submitted">Kaggle LB</th><th>Δ baseline</th><th>Started</th><th>Duration</th><th></th></tr></thead><tbody>
     ${f.slice(0, 500).map(({ p, e }) => `<tr class="click" data-act="node" data-id="${p.id}" data-node="${esc(e.id)}"${isSteered(e) ? ` style="box-shadow:inset 3px 0 0 ${STEER_COLOR}"` : ""}>${multi ? `<td class="trunc" style="max-width:180px">${esc(p.name)}</td>` : ""}
       <td class="mono">${esc(e.id)}${p.best && p.best.id === e.id ? " ★" : ""}${e.driver ? `<div class="dim" style="font-size:11px" title="driver that ran this round">${esc(DRIVER_NAMES[e.driver] || e.driver)}${e.auto_run ? " · auto" : ""}</div>` : ""}</td><td class="trunc" title="${esc(e.title)}">${steerTag(e.steered)} ${esc(e.title)}${e.reason && e.status !== "improved" ? `<div class="dim trunc">${esc(e.reason)}</div>` : ""}</td>
-      <td>${badge(e.status)}</td><td class="sub">${esc(e.stage || "—")}</td><td class="mono">${fmtM(e.metric)}</td><td class="mono">${lbCell(e)}</td><td class="mono">${delta(e) || '<span class="dim">—</span>'}</td>
+      <td>${badge(e.status)}</td><td class="sub">${esc(e.stage || "—")}</td><td class="mono">${fmtM(e.metric)}</td><td class="mono">${vaultCell(e)}</td><td class="mono">${lbCell(e)}</td><td class="mono">${delta(e) || '<span class="dim">—</span>'}</td>
       <td class="sub">${when(e.started_at)}</td><td class="sub">${dur(e.duration_s)}</td>
       <td style="white-space:nowrap">${submitBtn(p, e)} ${e.source === "overnight" && e.status !== "running" ? `<button data-act="round" data-op="archive" data-id="${p.id}" data-round="${e.num}" title="Hide it everywhere; never a parent or best. Reversible.">Archive</button>` : ""}</td></tr>`).join("")}</tbody></table></div>
     ${f.length > 500 ? `<div class="sub bd">Showing 500 of ${f.length}.</div>` : ""}${!f.length ? `<div class="empty">No run matches “${esc(S.route.q)}”.</div>` : ""}</div>${archivedRuns()}`;
@@ -1540,6 +1557,7 @@ function nodeDetail(p, e) {
     <div>Completed</div><div>${esc(e.completed_at || "—")}</div>
     <div>Duration</div><div>${dur(e.duration_s)}</div>
     ${e.reason ? `<div>Decision</div><div>${esc(e.reason)}</div>` : ""}
+    ${e.vault ? `<div>Vault</div><div class="mono">${vaultCell(e)} <span class="dim">(local ${fmtM(e.metric)}${e.vault.metric ? ` · ${esc(e.vault.metric)}, ${esc(VAULT_SOURCE[e.vault.metric_source] || e.vault.metric_source || "")}` : ""})</span>${e.vault.reason ? `<div class="sub">${esc(e.vault.reason)}</div>` : ""}</div>` : ""}
     ${e.lb ? `<div>Kaggle LB</div><div class="mono">${lbCell(e)} <span class="dim">(local ${fmtM(e.metric)})</span></div>` : ""}
     ${e.lb && e.lb.error ? `<div>Kaggle said</div><div style="color:var(--red)">${esc(e.lb.error)}</div>` : ""}
     ${submitBtn(p, e) ? `<div>Kaggle</div><div>${submitBtn(p, e)}</div>` : ""}

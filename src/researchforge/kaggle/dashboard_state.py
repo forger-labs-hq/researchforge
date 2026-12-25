@@ -822,6 +822,29 @@ def _read_overnight(d: Path, slug: str, sibling_setups: list[str]) -> dict[str, 
         e["submittable"] = not ended and submittable(d, int(e["num"]))
         e["submitted"] = int(e["num"]) in sent or int(e["num"]) in lb
         e["lb"] = lb.get(int(e["num"]))  # what Kaggle scored it, if it was submitted
+        out = raw_outputs.get(str(e["num"])) if isinstance(raw_outputs, dict) else None
+        v = out.get("vault") if isinstance(out, dict) else None
+        # The vault's score for the round (roadmap 1.5): measured in the notebook.
+        e["vault"] = (
+            {
+                k: v.get(k)
+                for k in (
+                    "status",
+                    "vault",
+                    "noise",
+                    "n",
+                    "fraction",
+                    "strategy",
+                    "metric",
+                    "metric_source",
+                    "reason",
+                    "file",
+                )
+                if v.get(k) is not None
+            }
+            if isinstance(v, dict)
+            else None
+        )
     # Archived rounds leave every view, the DAG and "best"; Runs lists them apart.
     from researchforge.kaggle.experiment_loop import archived_rounds
 

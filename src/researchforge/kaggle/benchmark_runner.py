@@ -630,6 +630,7 @@ class BenchmarkRunner:
 
             script_name = "experiment.py"
             self._write_patched_script(patch_code, kernel_dir, filename=script_name)
+            self._add_vault(kernel_dir / script_name, inputs)
 
             # Write metadata — dataset_sources from proposal (bug #20 fix)
             # title must slugify to exactly `slug`, or Kaggle silently pushes
@@ -738,9 +739,14 @@ class BenchmarkRunner:
                 },
             )
         # The score is what the run printed: its log, never a data file it wrote.
+        from researchforge.kaggle import vault
+
         metric, declared, check, scored_text = None, "", None, ""
+        vault_result: dict[str, Any] | None = None
         for output_file in (p for p in output_files if p.suffix == ".log"):
-            text = kernel_log_text(output_file)
+            raw = kernel_log_text(output_file)
+            vault_result = vault_result or vault.parse(raw)
+            text = vault.without_vault_lines(raw)  # the round's own score, never the vault's
             if metric is None:
                 metric = self._parse_metric({"stdout_text": text, "stderr_text": ""})
                 scored_text = text if metric is not None else ""
@@ -765,6 +771,8 @@ class BenchmarkRunner:
         }
         if check:
             outputs["fix_check"] = check
+        if vault_result:
+            outputs["vault"] = vault_result
         if metric is None:
             # The notebook still ran: keep it, so it can be submitted and scored by Kaggle.
             return BenchmarkResult(
@@ -788,6 +796,19 @@ class BenchmarkRunner:
     # ------------------------------------------------------------------
     # Patch application
     # ------------------------------------------------------------------
+
+    def _add_vault(self, script: Path, inputs: dict[str, Any] | None) -> None:
+        """Wrap the round's script with the vault (roadmap 1.5); without it on any error."""
+        from researchforge.kaggle import vault
+
+        try:
+            cfg = vault.ensure(self.setup.artifacts_dir, self.setup.competition_slug)
+            if cfg.enabled:
+                script.write_text(
+                    vault.wrap(script.read_text(), cfg, self.setup.competition_slug, inputs)
+                )
+        except Exception as exc:  # the round runs as before, only without a vault score
+            print(f"  (vault skipped: {type(exc).__name__}: {exc})", flush=True)
 
     def _write_patched_script(
         self,

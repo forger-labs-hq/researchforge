@@ -50,6 +50,8 @@ def _isolated_researchforge_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     monkeypatch.setenv("RESEARCHFORGE_HOME", str(tmp_path / "rf-home"))
     monkeypatch.setenv("RESEARCHFORGE_NO_HUB", "1")
     monkeypatch.setenv("RESEARCHFORGE_NO_SKILL_REFRESH", "1")
+    # The vault's metric lookup asks Kaggle and the AI driver: never from tests.
+    monkeypatch.setenv("RESEARCHFORGE_VAULT_OFFLINE", "1")
     # Alerts from tests must never reach the person's phone or their alert history.
     from researchforge.notifications import service
 
