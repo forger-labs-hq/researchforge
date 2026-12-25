@@ -37,6 +37,60 @@ def record_round_outputs(artifacts_dir: Path, round_num: int, outputs: dict[str,
     atomic_write_json(artifacts_dir / OUTPUTS_FILE, data)
 
 
+def table_rows(path: Path) -> int | None:
+    """Data rows in a CSV submission (the test set's size), counted without parsing it."""
+    if path.suffix.lower() != ".csv":
+        return None
+    try:
+        with path.open("rb") as fh:
+            lines = sum(1 for _ in fh)
+    except OSError:
+        return None
+    return max(lines - 1, 0)
+
+
+def forget_scored_files(artifacts_dir: Path) -> list[int]:
+    """Delete local submission files that are no longer needed; the records stay.
+
+    The user's rule (25 Dec): their machine keeps no copy of a submission once Kaggle
+    has scored it. A file carries the test set's row ids. So:
+
+    - a round's file goes as soon as Kaggle has a public score for it;
+    - in a code competition, every notebook round's file goes: Kaggle submits the
+      notebook itself, and only the file's name is needed (``submit_command``).
+
+    The round's outputs keep the file's path (a notebook round stays submittable from
+    Kaggle's copy) and note when it was deleted. Returns the rounds whose file went.
+    """
+    from datetime import datetime
+
+    data = read_json(artifacts_dir / OUTPUTS_FILE, {}) or {}
+    if not isinstance(data, dict):
+        return []
+    meta = read_json(artifacts_dir / "competition_metadata.json", {}) or {}
+    code = bool(meta.get("is_code_competition")) if isinstance(meta, dict) else False
+    lb = leaderboard_by_round(artifacts_dir)
+    gone: list[int] = []
+    for key, out in data.items():
+        if not isinstance(out, dict) or not str(key).isdigit():
+            continue
+        file = Path(str(out.get("submission_file") or ""))
+        if not out.get("submission_file") or not file.is_file():
+            continue
+        scored = lb.get(int(key), {}).get("public") is not None
+        if not (scored or (code and out.get("kernel_ref"))):
+            continue
+        rows = table_rows(file)
+        if rows is not None:
+            out["submission_rows"] = rows  # the test set's size, for the shake-up meter
+        file.unlink()
+        out["submission_file_deleted"] = datetime.now().isoformat(timespec="seconds")
+        gone.append(int(key))
+    if gone:
+        atomic_write_json(artifacts_dir / OUTPUTS_FILE, data)
+    return gone
+
+
 def round_outputs(artifacts_dir: Path, round_num: int) -> dict[str, Any]:
     data = read_json(artifacts_dir / OUTPUTS_FILE, {}) or {}
     got = data.get(str(round_num)) if isinstance(data, dict) else None
