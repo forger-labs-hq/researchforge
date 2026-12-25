@@ -1120,6 +1120,7 @@ def _read_overnight(d: Path, slug: str, sibling_setups: list[str]) -> dict[str, 
         "submissions_daily": _daily_allowance(d),
         "submit_queue": _submit_queue(d),
         "shakeup": _shakeup(d),
+        "final_picks": _final_picks(d),
         "token_calls": _read_tokens(d, issues),
         "files": files,
         "last_activity_ts": max(activity) if activity else None,
@@ -1735,6 +1736,16 @@ def _timeline(p: dict[str, Any], notifications: list[dict[str, Any]]) -> list[di
         )
     ev.sort(key=lambda x: x["ts"], reverse=True)
     return ev[:300]
+
+
+def _final_picks(d: Path) -> dict[str, Any] | None:
+    """The final-pick suggestion (roadmap 1.7), from saved files only."""
+    from researchforge.kaggle import final_picks
+
+    try:
+        return final_picks.view(d)
+    except Exception:  # a view, never a reason for the page to fail
+        return None
 
 
 def _shakeup(d: Path) -> dict[str, Any] | None:

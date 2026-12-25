@@ -1222,6 +1222,21 @@ def driver_login_cmd(
         raise typer.Exit(1)
 
 
+@kaggle_app.command("final-picks")
+def final_picks_cmd(competition: SlugArg) -> None:
+    """Which two submissions to select as finals: the trusted best, and a hedge.
+
+    Pick 1 is the best vault score, else the last public best that beat the
+    leaderboard's noise (later "bests" inside the noise are flagged as luck), else the
+    best public score. Pick 2 is the same choice among the other families. Nothing is
+    selected for you: you select the finals on Kaggle.
+    """
+    from researchforge.kaggle import final_picks
+
+    for line in final_picks.describe(final_picks.for_project(_artifacts(competition))):
+        typer.echo(line)
+
+
 @kaggle_app.command("pull-kernel")
 def pull_kernel_cmd(
     competition: SlugArg,

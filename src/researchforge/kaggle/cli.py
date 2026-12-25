@@ -590,6 +590,7 @@ def _round_followups(artifacts_dir: Path) -> None:
         blocked_inputs,
         calibration,
         close_report,
+        final_picks,
         fixes,
         late_rounds,
         shakeup,
@@ -604,6 +605,7 @@ def _round_followups(artifacts_dir: Path) -> None:
         blocked_inputs.withdraw_and_fix,  # offers Kaggle would refuse: datasets it won't take
         calibration.apply,  # local scores that stopped predicting the leaderboard
         shakeup.refresh,  # the public board's top entries, every 12 h (roadmap 1.6)
+        final_picks.remind,  # the suggested finals, once, 48 h before the deadline (1.7)
         vault_gate.apply,  # local scores drifting from the vault's (roadmap 1.5b)
         submission.forget_scored_files,  # no local copy once Kaggle has scored it
         close_report.apply,  # ended, private scores out: what the competition taught
