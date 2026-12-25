@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+## 0.4.35 — No local copy of a submission once Kaggle has scored it (2026-12-25)
+
+- **No local copy of a submission once Kaggle has scored it.** A submission file
+  holds our predictions and the test set's row ids. On the user's yes (25 Dec), the
+  monitor now deletes a round's file as soon as Kaggle has a public score for it. The
+  round keeps its score, the file's path and when it was deleted.
+  - **Code competitions keep no copy at all.** Kaggle submits the notebook version
+    itself, and only the file's name is needed, so the file is deleted the moment a
+    round is collected. The round stays submittable.
+  - **Rounds never submitted keep their file**, so they can still be offered.
+  - On the user's machine this clears 237 files (2.3 GB, 2.15 GB of it quantum's
+    zipped submissions) on the first monitor cycle after the upgrade. 55 unsubmitted
+    rounds keep theirs.
+
 ## 0.4.34 — Colab rounds get the vault score too (2026-12-25)
 
 - **Colab rounds get a vault score (roadmap 1.5c).** Since 0.4.31 only Kaggle notebook

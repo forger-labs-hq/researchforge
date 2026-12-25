@@ -794,6 +794,17 @@ class BenchmarkRunner:
             "kernel_version": kernel_version,
             "submission_file": str(written[0]) if written else "",
         }
+        if written and self._code_competition():
+            # Kaggle submits the notebook itself here: only the file's name is needed,
+            # so no copy stays on this machine (the user's rule, 25 Dec).
+            from researchforge.kaggle.submission import table_rows
+
+            rows = table_rows(written[0])
+            if rows is not None:
+                outputs["submission_rows"] = rows
+            for p in written:
+                p.unlink(missing_ok=True)
+            outputs["submission_file_deleted"] = time.strftime("%Y-%m-%dT%H:%M:%S")
         if check:
             outputs["fix_check"] = check
         if vault_result:
@@ -911,6 +922,15 @@ class BenchmarkRunner:
         #    output once counted, so a notebook's timing or loss read as its score.
         bare = re.findall(r"(?m)^[ \t]*(-?[0-9]+\.[0-9]+)[ \t]*$", stdout_text)
         return float(bare[-1]) if bare else None
+
+    def _code_competition(self) -> bool:
+        meta = getattr(self.setup, "competition_metadata", None)
+        if meta is not None and getattr(meta, "is_code_competition", None) is not None:
+            return bool(meta.is_code_competition)
+        from researchforge.kaggle.workspace import read_json
+
+        saved = read_json(self.setup.artifacts_dir / "competition_metadata.json", {}) or {}
+        return bool(saved.get("is_code_competition")) if isinstance(saved, dict) else False
 
     def _maximize(self) -> bool:
         from researchforge.domain.contract import MetricDirection

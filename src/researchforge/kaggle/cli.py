@@ -603,6 +603,7 @@ def _round_followups(artifacts_dir: Path) -> None:
         blocked_inputs.withdraw_and_fix,  # offers Kaggle would refuse: datasets it won't take
         calibration.apply,  # local scores that stopped predicting the leaderboard
         vault_gate.apply,  # local scores drifting from the vault's (roadmap 1.5b)
+        submission.forget_scored_files,  # no local copy once Kaggle has scored it
         close_report.apply,  # ended, private scores out: what the competition taught
         fixes.answered,  # "try another fix" answers: one more fix round
         fixes.queue_fixes,  # Kaggle failed a submission, or a fix did not fix it
