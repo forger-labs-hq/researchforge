@@ -1227,9 +1227,15 @@ def pull_kernel_cmd(
     competition: SlugArg,
     ref: Annotated[str, typer.Argument(help="Public notebook, owner/notebook-slug")],
     outputs: Annotated[
-        bool,
-        typer.Option("--outputs/--no-outputs", help="Also download the notebook's output files"),
-    ] = True,
+        bool | None,
+        typer.Option(
+            "--outputs/--no-outputs",
+            help=(
+                "Also download the notebook's output files. Only where the data policy "
+                "allows local copies (local compute); never for Kaggle or Colab compute"
+            ),
+        ),
+    ] = None,
     datasets: Annotated[
         bool,
         typer.Option(
@@ -1239,10 +1245,14 @@ def pull_kernel_cmd(
 ) -> None:
     """Download a public notebook into reference_kernels/<name>/ to read or port from.
 
-    Gets the source and kernel-metadata.json, and by default its output files. The
-    datasets it attaches are listed so a proposal can attach them to a Kaggle GPU
-    run (`dataset_sources`); --datasets downloads them here when the data policy
-    allows local copies.
+    Gets the source and kernel-metadata.json. Its output files come too only when the
+    data policy allows local copies (local compute): for Kaggle or Colab compute a
+    round attaches them on Kaggle instead (`kernel_sources`), and nothing of the
+    competition lands on this machine. Public notebooks' outputs held installed
+    packages, caches and copies of competition files: 53 GB for Enveda alone, with 30
+    copies of a test.parquet. The datasets it attaches are listed so a proposal can
+    attach them to a Kaggle run (`dataset_sources`); --datasets downloads them here
+    only when the data policy allows local copies.
     """
     import subprocess as _sp
 
@@ -1263,6 +1273,21 @@ def pull_kernel_cmd(
     files = sorted(p.name for p in dest.iterdir() if p.is_file())
     typer.secho(f"✅ {ref} → {dest}", fg=typer.colors.GREEN)
     typer.echo(f"   Files: {', '.join(files)}")
+    policy = ComputePolicy.load(d)
+    # Unknown counts as remote: no competition files on this machine unless allowed.
+    local_ok = policy is not None and policy.data.can_download_locally
+    if outputs and not local_ok:
+        where = policy.data.location if policy is not None else "on Kaggle (no data policy yet)"
+        typer.echo(
+            f"   Outputs not downloaded: the data policy keeps competition data {where}. "
+            "A round built on this notebook attaches its outputs on Kaggle (kernel_sources)."
+        )
+    if outputs is None and not local_ok:
+        typer.echo(
+            "   Outputs left on Kaggle: a round built on this notebook attaches them there "
+            "(kernel_sources)."
+        )
+    outputs = local_ok if outputs is None else outputs and local_ok
     if outputs:
         out_dir = dest / "output"
         out_dir.mkdir(exist_ok=True)
@@ -1294,11 +1319,11 @@ def pull_kernel_cmd(
             "hand names them with the same keys in proposal.json."
         )
     if datasets and attached:
-        policy = ComputePolicy.load(d)
-        if policy is not None and not policy.data.can_download_locally:
+        if not local_ok:
+            where = policy.data.location if policy is not None else "on Kaggle"
             typer.echo(
                 f"   Datasets not downloaded: the data policy keeps data at "
-                f"'{policy.data.location}'. Use dataset_sources on a Kaggle run instead."
+                f"'{where}'. Use dataset_sources on a Kaggle run instead."
             )
         else:
             for ds in attached:
