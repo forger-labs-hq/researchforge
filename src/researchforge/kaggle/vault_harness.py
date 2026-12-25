@@ -421,6 +421,7 @@ def finish(state: dict[str, Any], cfg: dict[str, Any]) -> dict[str, Any]:
         "strategy": state["strategy"],
         "column": state["column"],
         "fraction": state["fraction"],
+        "test_rows": state["n_test"],  # the test set's size: the shake-up meter scales by it
         "rows": state["rows"],
         "metric": (cfg.get("metric") or {}).get("label", ""),
         "metric_source": (cfg.get("metric") or {}).get("source", ""),

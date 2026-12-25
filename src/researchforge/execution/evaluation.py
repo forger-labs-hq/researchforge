@@ -151,9 +151,18 @@ def _run_venv(
         worktree, runner, timeout_seconds=timeout_seconds, log_dir=run_artifacts
     )
     if not outcome.ok:
+        reason = "Failed to create the virtual environment; see venv_create_stderr.log."
+        try:
+            err = (run_artifacts / "venv_create_stderr.log").read_text(errors="replace")
+        except OSError:
+            err = ""
+        if "ensurepip" in err:
+            from researchforge.utils.system_checks import venv_fix_hint
+
+            reason = f"Failed to create the virtual environment. {venv_fix_hint()}"
         return EvaluationOutcome(
             status=EvaluationStatus.FAILED_SETUP,
-            failure_reason="Failed to create the virtual environment; see venv_create_stderr.log.",
+            failure_reason=reason,
             commands=commands,
             fingerprint=fingerprint,
         )

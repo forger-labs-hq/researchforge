@@ -1119,6 +1119,7 @@ def _read_overnight(d: Path, slug: str, sibling_setups: list[str]) -> dict[str, 
         "submissions_snapshot": read_json(d / "submissions.json", None),
         "submissions_daily": _daily_allowance(d),
         "submit_queue": _submit_queue(d),
+        "shakeup": _shakeup(d),
         "token_calls": _read_tokens(d, issues),
         "files": files,
         "last_activity_ts": max(activity) if activity else None,
@@ -1734,6 +1735,16 @@ def _timeline(p: dict[str, Any], notifications: list[dict[str, Any]]) -> list[di
         )
     ev.sort(key=lambda x: x["ts"], reverse=True)
     return ev[:300]
+
+
+def _shakeup(d: Path) -> dict[str, Any] | None:
+    """The shake-up meter (roadmap 1.6): read from saved files only, never Kaggle."""
+    from researchforge.kaggle import shakeup
+
+    try:
+        return shakeup.meter(d)
+    except Exception:  # a view, never a reason for the page to fail
+        return None
 
 
 def read_notifications(limit: int = 500) -> list[dict[str, Any]]:

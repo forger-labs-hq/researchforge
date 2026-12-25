@@ -336,7 +336,9 @@ DATA = pathlib.Path("/content/rf_data")
 if not any(DATA.glob("*")):
     DATA.mkdir(parents=True, exist_ok=True)
     print("[researchforge] downloading competition data on the VM", flush=True)
-    subprocess.run([sys.executable, "-m", "pip", "install", "-q", "kaggle"], check=True)
+    # -U: a fresh VM can carry an old kaggle (2.0.2 on 25 Dec) that the current download
+    # service refuses with 401; the token in KAGGLE_API_TOKEN needs a recent one.
+    subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-U", "kaggle>=2.2"], check=True)
     got = subprocess.run(["kaggle", "competitions", "download", "-c", {slug!r}, "-p", str(DATA)],
                          capture_output=True, text=True)
     if got.returncode != 0:

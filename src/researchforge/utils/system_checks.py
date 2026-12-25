@@ -32,6 +32,44 @@ def check_python(minimum: tuple[int, int] = PYTHON_MINIMUM) -> CheckResult:
     )
 
 
+def venv_fix_hint() -> str:
+    """What to install when Python can't make virtual environments (Debian/Ubuntu/WSL)."""
+    version = f"{sys.version_info.major}.{sys.version_info.minor}"
+    return (
+        f"Python's venv has no pip here (ensurepip is missing). On Debian, Ubuntu or WSL: "
+        f"sudo apt install python{version}-venv, then run the command again."
+    )
+
+
+def check_venv() -> CheckResult:
+    """Repository projects (and `researchforge demo`) run each benchmark in a fresh venv.
+
+    Debian and Ubuntu ship Python without ensurepip unless python3.X-venv is installed,
+    so `python -m venv` fails with "ensurepip is not available" and the baseline never
+    freezes: the first command a new user runs stopped there (benchmarks, 25 Dec).
+    """
+    try:
+        got = subprocess.run(
+            [sys.executable, "-m", "ensurepip", "--version"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        ok = got.returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        ok = False
+    return CheckResult(
+        name="venv",
+        ok=ok,
+        required=True,
+        detail="python -m venv can create environments with pip"
+        if ok
+        else "python -m venv can't create environments with pip",
+        hint=None if ok else venv_fix_hint(),
+    )
+
+
 def _check_tool_version(
     name: str, *, required: bool, hint: str, version_args: tuple[str, ...] = ("--version",)
 ) -> CheckResult:
@@ -137,6 +175,7 @@ def check_cursor_rules() -> CheckResult:
 def run_all_checks() -> list[CheckResult]:
     return [
         check_python(),
+        check_venv(),
         check_git(),
         check_docker(),
         check_gh(),

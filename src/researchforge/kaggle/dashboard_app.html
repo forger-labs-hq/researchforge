@@ -1105,6 +1105,8 @@ function bestCell(p) {
   let h = lb && typeof lb.value === "number"
     ? `<b class="mono" style="color:var(--accent)">${fmtM(lb.value)}</b> <span class="sub">on Kaggle${lb.round ? ` · R${esc(lb.round)}` : ""}</span>`
     : p.best ? `<b class="mono" style="color:var(--accent)">${fmtM(p.best.metric)}</b> <span class="sub">local · ${esc(p.best.id)}</span>` : `<span class="dim">no score yet</span>`;
+  const sk = (p.overnight || {}).shakeup;
+  if (sk && sk.verdict) h += `<div class="sub" title="${esc(shakeTitle(sk))}" style="${sk.level === "movement" ? "color:var(--amber)" : ""}">${sk.level === "movement" ? "⚠ " : ""}shake-up: ${esc(sk.verdict)}</div>`;
   const vlast = [...p.experiments].reverse().find(e => e.vault && e.vault.status === "measured");
   if (vlast) h += `<div class="sub">vault ${vaultCell(vlast)} · ${esc(vlast.id)}</div>`;
   if (last) {
@@ -1689,6 +1691,18 @@ function kernelBoard(p) {
 }
 
 // ── Submissions ────────────────────────────────────────────────────────────
+// The shake-up meter (roadmap 1.6): the public board's top 10 against a public score's noise.
+function shakeTitle(sk) {
+  const n = sk.noise || {};
+  return [`Public board's top ${sk.teams} read ${sk.fetched_at || "?"}: best ${fmtM(sk.top)}, lead ${fmtM(sk.lead)}, spread ${fmtM(sk.spread)}.`,
+    n.value != null ? `Noise of a public score: ${fmtM(n.value)} (${n.kind}) from ${n.source}.` : "No noise measure yet: it comes from a vault score or the same round submitted twice."].join("\n");
+}
+function shakeCard(ps) {
+  const p = ps.find(x => x.overnight && x.overnight.shakeup), sk = p && p.overnight.shakeup;
+  if (!sk) return "";
+  const color = sk.level === "movement" ? "var(--amber)" : sk.level === "stable" ? "var(--green)" : "var(--muted)";
+  return `<div class="bd" style="border-bottom:1px solid var(--border)"><b style="color:${color}">Shake-up meter</b> <span class="sub">${esc(sk.verdict)}</span><div class="dim" style="font-size:11px;white-space:pre-line">${esc(shakeTitle(sk))}</div></div>`;
+}
 function vSubs() {
   const bySlug = new Map();
   projects().filter(p => p.slug).forEach(p => { if (!bySlug.has(p.slug)) bySlug.set(p.slug, []); bySlug.get(p.slug).push(p); });
@@ -1702,6 +1716,7 @@ function vSubs() {
     const left = daily ? ` · ${daily.remaining} left today (resets ${esc(new Date(daily.resets_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }))})` : "";
     h += `<details class="card mb" ${det(k, true)}><summary><span class="title">${esc(slug)}</span><span class="sub">${best.items.length} submissions${left}</span>
       <span class="right flex sub">${best.status === "pending" ? "not fetched yet" : `${esc(best.source || "")} · ${when(best.fetched_at)}`} <button data-act="subs" data-id="${ps[0].id}" ${S.busy.has(k) ? "disabled" : ""}>${S.busy.has(k) ? "Fetching…" : "Refresh"}</button></span></summary>`;
+    h += shakeCard(ps);
     if (best.error) h += `<div class="bd">${issues([{ level: "error", message: "Kaggle CLI: " + best.error, hint: best.items.length ? "showing the last good listing" : "" }])}</div>`;
     h += items.length ? `<div class="tbl"><table><thead><tr><th>Ref</th><th>File</th><th>Description</th><th>Date</th><th>Status</th><th>Public</th><th>Private</th></tr></thead><tbody>${items.map(s =>
       `<tr><td class="mono">${esc(s.ref)}</td><td class="trunc">${esc(s.file)}</td><td class="trunc sub" title="${esc(s.description)}">${esc(s.description)}</td><td class="sub" style="white-space:nowrap">${esc((s.date || "").replace("T", " ").slice(0, 16))}</td>
