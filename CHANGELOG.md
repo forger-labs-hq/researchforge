@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+## 0.4.30 — A paused loop says why and offers Resume where you start it (2026-12-25)
+
+- **A paused loop offers Resume where you start it.** Resume was only on the Steer
+  page. On Automation, Start now answered just "not starting: the loop is paused",
+  and Home said "Paused" with no way to continue. On 25 Dec, name-that-llm (paused by
+  the calibration gate) and the gaming agent (held since 3 Dec) could not be started
+  from either page. Now the Automation card opens with why the loop is paused, since
+  when, and a Resume button. The auto-run panel shows Resume in place of Start now, and
+  the Home row has Resume under the reason.
+- **The refusal says why and how to resume.** "Not starting" now gives the pause
+  reason, and says to press Resume on the dashboard or run
+  `researchforge kaggle resume <competition>`.
+
 ## 0.4.29 — Home shows what each live competition is doing; the bell shows every competition's updates (2026-12-25)
 
 - **Home has one row per live competition.** Home used to open with five counters, a

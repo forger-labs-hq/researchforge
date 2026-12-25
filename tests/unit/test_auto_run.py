@@ -106,7 +106,10 @@ class TestGates:
         assert ar.gates(d, cfg) == []
 
         control.pause(d, "checking")
-        assert "the loop is paused" in ar.gates(d, cfg)
+        (why,) = ar.gates(d, cfg)
+        # Why it is paused, and how to resume: a bare "paused" left people stuck.
+        assert why.startswith("the loop is paused (checking)")
+        assert "Resume" in why and f"researchforge kaggle resume {d.name[11:]}" in why
         control.resume(d)
 
         control.request_interaction(d, "Use external data?")  # blocks nothing
