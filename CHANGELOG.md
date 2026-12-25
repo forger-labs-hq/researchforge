@@ -2,6 +2,39 @@
 
 ## Unreleased
 
+## 0.4.37 — A final-pick assistant suggests which two submissions to select (2026-12-25)
+
+- **Which two submissions to select as finals (roadmap 1.7).** Kaggle scores the
+  finals on the private set, and the public best is often a lucky draw. Our ARC-AGI-3
+  finals were picked by public score: 32.51 public, 25.02 private. Every new public
+  best after a baseline reproduction (21.06 public, 29.18 private) had beaten the
+  previous one by less than the leaderboard's own noise, which was sd 4.27 from the
+  same configuration submitted five times.
+  - **Pick 1, best first:**
+    1. the best vault score, keeping the least tuned among ties within the vault's
+       noise;
+    2. otherwise, with the leaderboard's noise known (repeat submissions, or the
+       shake-up meter's vault-scaled measure), the last new public best whose gain
+       beat that noise; every later "best" is flagged as a public-only gain;
+    3. otherwise the best public score, saying the noise isn't measured.
+  - **Pick 2** is the same choice among the other families (a round's lineage in the
+    experiment log, else the description's version tag or words), so one wrong idea
+    can't sink both finals. When every submission is one family, it says there is
+    nothing to hedge with.
+  - **Where it shows:** the Submissions page (Suggested finals), the new
+    `researchforge kaggle final-picks <competition>` command, and one alert 48 hours
+    before the deadline. It only suggests: you select the finals on Kaggle.
+  - **Replayed on real submissions lists:**
+    - **ARC:** pick 1 is the baseline reproduction, 29.18 private (the real finals:
+      25.02). The four later bests, 22.91 to 32.51, are flagged as luck.
+    - **Enveda:** with a noise of 0.01–0.02 (the roadmap's estimate is ~0.02), the
+      picks are R80 and R184. That's 0.370 for the finals and 0.367 for the hedge:
+      the hedge costs 0.003.
+    - **Enveda, smaller noise:** at 0.005 the 0.509 to 0.524 jump counts as real, and
+      the hedge (R172) costs 0.006.
+    - **Enveda, historical data:** it has no noise measure (no repeats, no vault), so
+      the rule falls back to the public best and says so.
+
 ## 0.4.36 — A shake-up meter for each live competition (2026-12-25)
 
 - **A clear fix when Python can't make virtual environments.** On Debian, Ubuntu
