@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+## 0.4.34 — Colab rounds get the vault score too (2026-12-25)
+
+- **Colab rounds get a vault score (roadmap 1.5c).** Since 0.4.31 only Kaggle notebook
+  rounds had one. A Colab round downloads the competition into `/content/rf_data` on
+  the VM and runs there, reading files by name.
+  - **How it works there.** The vault moves the competition's own train, test and
+    sample files aside, out of the round's folder, and puts its versions in their
+    place: the training file without the vault rows, and the test file with them,
+    without labels. However the round reads the files, it gets the vault's versions.
+    Afterwards the vault rows come out of the submission, are scored, and the
+    originals go back. Only the score line leaves the VM, as on Kaggle.
+  - **The same rules as Kaggle rounds:** the same seed, so the same rows are held back
+    whichever compute a round runs on; the same metric routes; the same "didn't hold"
+    keep rule and gap pause. A round that reads the set-aside originals is marked
+    "contaminated" and decides nothing.
+  - **Safety.** If a Colab round crashes, the vault rows still come out of its
+    submission and the originals still go back.
+  - Tested with the real Colab wrapper over made-up data in a local process (only the
+    VM replaced). A run on a real Colab VM is still to do: it spends Colab units, so
+    it waits for the user's yes.
+
 ## 0.4.33 — The loop's decisions use the vault score (2026-12-25)
 
 - **A new best has to hold up on the vault (roadmap 1.5b).** Since 0.4.31 every Kaggle
