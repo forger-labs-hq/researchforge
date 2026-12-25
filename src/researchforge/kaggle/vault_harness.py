@@ -186,8 +186,12 @@ def prepare(cfg: dict[str, Any]) -> dict[str, Any] | None:
         # nothing is held back and nothing is rewritten.
         emit("off", reason="Kaggle's rerun on the hidden test set")
         return None
-    comp = find_comp_dir(slug, Path(cfg.get("input_root") or INPUT))
-    if comp is None:
+    comp = (
+        Path(cfg["comp_dir"])
+        if cfg.get("comp_dir")
+        else find_comp_dir(slug, Path(cfg.get("input_root") or INPUT))
+    )
+    if comp is None or not comp.is_dir():
         emit("unavailable", reason=f"the competition's files aren't in /kaggle/input/{slug}")
         return None
     files = find_files(comp)
@@ -233,11 +237,23 @@ def prepare(cfg: dict[str, Any]) -> dict[str, Any] | None:
         emit("unavailable", reason=f"`{id_col}` values repeat, so vault rows can't be told apart")
         return None
 
-    out = Path(cfg.get("work_root") or "/kaggle/working/rf_vault_input") / slug
-    out.mkdir(parents=True, exist_ok=True)
-    for p in comp.iterdir():
-        if p not in files.values() and not (out / p.name).exists():
-            (out / p.name).symlink_to(p, target_is_directory=p.is_dir())
+    hidden: dict[str, Path] = {}
+    if cfg.get("in_place"):
+        # A writable folder (Colab's /content/rf_data): the originals move aside, out of
+        # the round's folder, and the vault's versions take their place. Every way the
+        # round reads them then gets the vault's version; run() puts them back.
+        out = comp
+        aside = Path(cfg.get("hidden_root") or "/content/rf_vault_originals")
+        aside.mkdir(parents=True, exist_ok=True)
+        for key in ("train", "test", "sample"):
+            hidden[key] = aside / files[key].name
+            files[key].replace(hidden[key])
+    else:
+        out = Path(cfg.get("work_root") or "/kaggle/working/rf_vault_input") / slug
+        out.mkdir(parents=True, exist_ok=True)
+        for p in comp.iterdir():
+            if p not in files.values() and not (out / p.name).exists():
+                (out / p.name).symlink_to(p, target_is_directory=p.is_dir())
     write(train[keep], out / files["train"].name)
     write(pd.concat([test, vault[list(test.columns)]], ignore_index=True), out / files["test"].name)
     filler = sample.iloc[[0] * len(vault)].copy()
@@ -269,6 +285,8 @@ def prepare(cfg: dict[str, Any]) -> dict[str, Any] | None:
         "fraction": round(len(vault) / len(train), 4),
         "started": time.time(),
         "touched_original": [],
+        "hidden": hidden,  # in place: where the originals wait, by file kind
+        "prepared": {str(out / files[k].name) for k in ("train", "test", "sample")},
     }
 
 
@@ -278,6 +296,8 @@ def prepare(cfg: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def rewrite(code: str, state: dict[str, Any]) -> str:
+    if state["hidden"]:
+        return code  # in place: the round's own paths already lead to the vault's files
     out = str(state["out"])
     for original in sorted(
         {
@@ -296,6 +316,17 @@ def redirect(state: dict[str, Any]) -> None:
     """Paths under the competition folder go to the copy; reading the original is noted."""
     comp, out = str(state["comp"]), str(state["out"])
     guarded = {str(p) for k, p in state["files"].items() if k in ("train", "test")}
+    if state["hidden"]:
+        # In place there is nothing to point elsewhere; only reading the originals,
+        # set aside, would be contamination.
+        guarded = {str(p) for k, p in state["hidden"].items() if k in ("train", "test")}
+
+        def audit_only(event: str, args: tuple[Any, ...]) -> None:
+            if event == "open" and args and isinstance(args[0], str) and args[0] in guarded:
+                state["touched_original"].append(args[0])
+
+        sys.addaudithook(audit_only)
+        return
 
     def mapped(path: Any) -> Any:
         try:
@@ -358,6 +389,8 @@ def finish(state: dict[str, Any], cfg: dict[str, Any]) -> dict[str, Any]:
     scored: Any = None
     removed: list[str] = []
     for path in written_tables(state["started"], where):
+        if str(path) in state.get("prepared", ()):
+            continue  # the vault's own versions of the competition's files
         try:
             df = read(path)
         except Exception:
@@ -761,5 +794,13 @@ def run(round_code_b64: str, cfg: dict[str, Any] | None = None) -> None:
                 ):
                     path.unlink(missing_ok=True)
                 emit("failed", reason=f"taking the vault back out failed: {exc}"[:300])
+            restore(state)
     if error is not None:
         raise error
+
+
+def restore(state: dict[str, Any]) -> None:
+    """In place: the competition's own files back where they were."""
+    for key, original in state.get("hidden", {}).items():
+        if original.exists():
+            original.replace(state["files"][key])

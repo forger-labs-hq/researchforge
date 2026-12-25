@@ -293,6 +293,17 @@ class BenchmarkRunner:
         start = time.monotonic()
         with tempfile.TemporaryDirectory() as tmpdir:
             script = self._write_patched_script(patch_code, Path(tmpdir))
+            # The vault (roadmap 1.5c): on the VM, in the folder the data was downloaded to.
+            self._add_vault(
+                script,
+                None,
+                {
+                    "comp_dir": colab.REMOTE_DATA,
+                    "in_place": True,
+                    "hidden_root": colab.REMOTE_VAULT_ASIDE,
+                    "output_dir": colab.REMOTE_DATA,
+                },
+            )
             result = colab.run_round(
                 script.read_text(),
                 self.setup.competition_slug,
@@ -302,6 +313,14 @@ class BenchmarkRunner:
             )
             kept = self._keep_file(str(result.get("submission_file") or ""))
         duration = time.monotonic() - start
+        from researchforge.kaggle import vault
+
+        vault_result = vault.parse(str(result.get("stdout_text") or ""))
+        # The round's own score, never the vault's line.
+        result = {
+            **result,
+            "stdout_text": vault.without_vault_lines(str(result.get("stdout_text") or "")),
+        }
         metric = self._parse_metric(result) if result["ok"] else None
         if metric is None:
             err = (result.get("stderr_text") or "").strip()
@@ -330,6 +349,12 @@ class BenchmarkRunner:
             f"{result.get('stdout_text') or ''}\n{result.get('stderr_text') or ''}",
             {"submission_file": kept} if kept else None,
         )
+        if vault_result:
+            outputs = {**(outputs or {}), "vault": vault_result}
+            held = vault.judge(self.setup.artifacts_dir, metric, vault_result, self._maximize())
+            outputs.update(held)
+            if held.get("vault_held") is False:
+                improved = False
         return BenchmarkResult(
             passed=True,
             metric_value=metric,
@@ -803,7 +828,12 @@ class BenchmarkRunner:
     # Patch application
     # ------------------------------------------------------------------
 
-    def _add_vault(self, script: Path, inputs: dict[str, Any] | None) -> None:
+    def _add_vault(
+        self,
+        script: Path,
+        inputs: dict[str, Any] | None,
+        extra: dict[str, Any] | None = None,
+    ) -> None:
         """Wrap the round's script with the vault (roadmap 1.5); without it on any error."""
         from researchforge.kaggle import vault
 
@@ -811,7 +841,7 @@ class BenchmarkRunner:
             cfg = vault.ensure(self.setup.artifacts_dir, self.setup.competition_slug)
             if cfg.enabled:
                 script.write_text(
-                    vault.wrap(script.read_text(), cfg, self.setup.competition_slug, inputs)
+                    vault.wrap(script.read_text(), cfg, self.setup.competition_slug, inputs, extra)
                 )
         except Exception as exc:  # the round runs as before, only without a vault score
             print(f"  (vault skipped: {type(exc).__name__}: {exc})", flush=True)

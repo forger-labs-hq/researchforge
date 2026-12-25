@@ -391,6 +391,9 @@ def kaggle_env() -> dict[str, str]:
 REMOTE_SCRIPT = "/content/rf_round.py"
 REMOTE_DIR = "/content/rf_round"
 REMOTE_DATA = "/content/rf_data"  # the wrapper's working folder (see _WRAPPER)
+# The vault (kaggle/vault_harness.py) moves the competition's own train/test/sample here
+# while a round runs, and back afterwards: outside the round's folder.
+REMOTE_VAULT_ASIDE = "/content/rf_vault_originals"
 POLL_SECONDS = 60.0
 # Checks that may fail in a row (a dropped connection, a slow VM) before the round is
 # given up as lost: about a quarter of an hour without contact.
