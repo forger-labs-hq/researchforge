@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+## 0.4.33 — The loop's decisions use the vault score (2026-12-25)
+
+- **A new best has to hold up on the vault (roadmap 1.5b).** Since 0.4.31 every Kaggle
+  round gets a vault score: training rows no round trained on, scored inside the
+  notebook. Now the loop acts on it.
+  - **Not kept when the vault contradicts it.** Say a round beats the current best
+    round locally, but its vault score is lower than that round's by more than the
+    noise. Then its gain didn't hold. The round isn't kept, can't become the best
+    round, and isn't offered for submission. The dashboard shows "didn't hold" next
+    to its vault score, with the numbers.
+  - **A tie is not a contradiction.** A gain too small for the vault to tell apart is
+    kept on its local score, marked "within vault noise". Otherwise a competition
+    where gains are a few ten-thousandths (S6E12) could never move.
+  - **The loop pauses when the gap grows.** Say the gap between the local and vault
+    scores grows over the last three rounds measured on the vault, by more than twice
+    the vault's noise in all. Then the local validation is drifting. Auto-run pauses,
+    "fix the local validation" goes to #1 in Up next with the numbers, and one alert
+    is sent. It's the vault's counterpart of the calibration gate, without spending a
+    submission to find out.
+  - A contaminated or unmeasured vault never drives any of these decisions.
+  - Checked on copies of the user's 7 Kaggle projects: with no vault history yet, the
+    best round is identical to 0.4.32's in every one, and the gap gate stays quiet.
+
 ## 0.4.32 — Public notebooks' outputs stay on Kaggle (2026-12-25)
 
 - **Public notebooks' outputs stay on Kaggle.** `pull-kernel`, which the loop uses to
