@@ -957,11 +957,13 @@ def offer_submission(
     Nothing is submitted until the person answers "yes" (kaggle.submission does it then).
     """
     from researchforge.kaggle.fixes import unproven
-    from researchforge.kaggle.submission import submittable_or_recovered
+    from researchforge.kaggle.submission import round_outputs, submittable_or_recovered
 
     policy = LoopControl.load(artifacts_dir).submission_policy
     if policy == "conservative":
         return None
+    if round_outputs(artifacts_dir, round_num).get("vault_held") is False:
+        return None  # its local gain didn't hold on the vault (roadmap 1.5b)
     if unproven(artifacts_dir, round_num):
         return None  # a fix round that has not shown the error is gone would fail again
     if policy == "balanced" and not submittable_or_recovered(artifacts_dir, round_num):

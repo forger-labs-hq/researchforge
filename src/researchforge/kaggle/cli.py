@@ -594,6 +594,7 @@ def _round_followups(artifacts_dir: Path) -> None:
         late_rounds,
         submission,
         submit_queue,
+        vault_gate,
     )
 
     steps = (
@@ -601,6 +602,7 @@ def _round_followups(artifacts_dir: Path) -> None:
         submit_queue.process,  # rounds the person approved while Kaggle couldn't take them
         blocked_inputs.withdraw_and_fix,  # offers Kaggle would refuse: datasets it won't take
         calibration.apply,  # local scores that stopped predicting the leaderboard
+        vault_gate.apply,  # local scores drifting from the vault's (roadmap 1.5b)
         close_report.apply,  # ended, private scores out: what the competition taught
         fixes.answered,  # "try another fix" answers: one more fix round
         fixes.queue_fixes,  # Kaggle failed a submission, or a fix did not fix it
@@ -2353,11 +2355,20 @@ def _mark_hypothesis_tested_locked(
 
 
 def _noise_fields(rnd: Any) -> dict[str, Any]:
-    """The spread a round printed with its score, and whether its gain was inside it."""
+    """The spread a round printed with its score, whether its gain was inside it, and
+    what the vault said (roadmap 1.5)."""
     out = (rnd.full_result.outputs if rnd.full_result else None) or {}
-    if not out.get("metric_spread"):
-        return {}
-    return {"metric_spread": out["metric_spread"], "within_noise": bool(out.get("within_noise"))}
+    fields: dict[str, Any] = {}
+    if out.get("metric_spread"):
+        fields["metric_spread"] = out["metric_spread"]
+        fields["within_noise"] = bool(out.get("within_noise"))
+    v = out.get("vault")
+    if isinstance(v, dict):
+        fields["vault"] = {k: v[k] for k in ("status", "vault", "noise") if k in v}
+        if "vault_held" in out:
+            fields["vault_held"] = out["vault_held"]
+            fields["vault_note"] = out.get("vault_note", "")
+    return fields
 
 
 def _star_prompt() -> None:

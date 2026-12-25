@@ -314,3 +314,118 @@ def parse(text: str) -> dict[str, Any] | None:
 def without_vault_lines(text: str) -> str:
     """The log without RF_VAULT lines, so the round's own score is read from its output."""
     return LINE.sub("", text or "")
+
+
+# ---------------------------------------------------------------------------
+# Decisions (roadmap 1.5b): a new best must hold up on the vault
+# ---------------------------------------------------------------------------
+
+
+def maximize_of(artifacts_dir: Path) -> bool:
+    meta = read_json(artifacts_dir / "competition_metadata.json", {}) or {}
+    direction = str(meta.get("metric_direction", "")).lower() if isinstance(meta, dict) else ""
+    return direction != "minimize"
+
+
+def measured_rounds(artifacts_dir: Path) -> list[dict[str, Any]]:
+    """Rounds with a local score and an honest vault score, in round order.
+
+    Contaminated, unmeasured and vault-less rounds are left out: they never drive a
+    decision. Archived rounds are left out too.
+    """
+    import sqlite3
+
+    from researchforge.kaggle.experiment_loop import archived_rounds
+    from researchforge.storage.db import db_connection
+
+    db = artifacts_dir / "experiment_log.db"
+    outputs = read_json(artifacts_dir / "round_outputs.json", {}) or {}
+    if not db.exists() or not isinstance(outputs, dict):
+        return []
+    try:
+        with db_connection(db) as conn:
+            rows = conn.execute(
+                "SELECT round_num, full_metric, full_improved FROM experiments "
+                "WHERE full_passed = 1 AND full_metric IS NOT NULL ORDER BY round_num"
+            ).fetchall()
+    except sqlite3.Error:
+        return []
+    hidden = archived_rounds(artifacts_dir)
+    out = []
+    for num, metric, improved in rows:
+        o = outputs.get(str(num))
+        v = o.get("vault") if isinstance(o, dict) else None
+        if int(num) in hidden or not isinstance(v, dict) or v.get("status") != "measured":
+            continue
+        if not isinstance(v.get("vault"), int | float):
+            continue
+        out.append(
+            {
+                "round": int(num),
+                "dev": float(metric),
+                "improved": bool(improved),
+                "vault": float(v["vault"]),
+                "noise": float(v["noise"]) if isinstance(v.get("noise"), int | float) else 0.0,
+                "held": o.get("vault_held") if isinstance(o, dict) else None,
+            }
+        )
+    return out
+
+
+def reference(artifacts_dir: Path, maximize: bool) -> dict[str, Any] | None:
+    """The best kept round with an honest vault score: what a new best must hold up against."""
+    kept = [r for r in measured_rounds(artifacts_dir) if r["improved"] and r["held"] is not False]
+    if not kept:
+        return None
+    return (max if maximize else min)(kept, key=lambda r: r["dev"])
+
+
+def _n(v: float) -> str:
+    return f"{v:.4f}" if abs(v) < 1000 else f"{v:.1f}"
+
+
+def judge(
+    artifacts_dir: Path, dev: float, result: dict[str, Any] | None, maximize: bool
+) -> dict[str, Any]:
+    """What the vault says about a round that claims a new best: fields for its outputs.
+
+    ``vault_held`` False only when the round beats the reference round locally but its
+    vault score is lower by more than the noise: a clear contradiction, not a tie. A
+    gain too small for the vault to tell apart counts as holding ("within vault
+    noise"). A contaminated or unmeasured vault never decides anything.
+    """
+    if not result or result.get("status") != "measured":
+        return {}
+    value = result.get("vault")
+    if not isinstance(value, int | float):
+        return {}
+    ref = reference(artifacts_dir, maximize)
+    if ref is None:
+        return {
+            "vault_held": True,
+            "vault_note": "the first vault score here: later rounds are checked against it",
+        }
+    claims = dev > ref["dev"] if maximize else dev < ref["dev"]
+    if not claims:
+        return {}
+    noise = max(float(result.get("noise") or 0.0), ref["noise"])
+    drop = ref["vault"] - value if maximize else value - ref["vault"]
+    gain = -drop
+    if drop > noise:
+        return {
+            "vault_held": False,
+            "vault_note": (
+                f"locally {_n(dev)} beats R{ref['round']}'s {_n(ref['dev'])}, but on the vault "
+                f"it scored {_n(value)} against R{ref['round']}'s {_n(ref['vault'])}, worse by "
+                f"more than the noise (±{_n(noise)}): the gain didn't hold, so it isn't kept "
+                "or offered"
+            ),
+        }
+    if gain > noise:
+        note = f"vault {_n(value)} beats R{ref['round']}'s {_n(ref['vault'])} beyond the noise"
+    else:
+        note = (
+            f"vault {_n(value)} against R{ref['round']}'s {_n(ref['vault'])}: within vault "
+            f"noise (±{_n(noise)}), kept on its local score"
+        )
+    return {"vault_held": True, "vault_note": note}
