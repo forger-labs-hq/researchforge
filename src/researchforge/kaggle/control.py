@@ -1044,6 +1044,23 @@ def ask_submission(
     return item
 
 
+def _reviewer_keeps(artifacts_dir: Path, round_num: int) -> bool:
+    """Run the reviewer on the round's gain and record its verdict; never blocks on error."""
+    from researchforge.kaggle import reviewer
+    from researchforge.kaggle.submission import record_round_outputs, round_outputs
+
+    try:
+        verdict = reviewer.review_round(artifacts_dir, round_num)
+    except Exception:  # the reviewer only argues from records; a failure is no verdict
+        return True
+    if verdict is None:
+        return True
+    out = dict(round_outputs(artifacts_dir, round_num))
+    out["reviewer"] = reviewer.as_record(verdict)
+    record_round_outputs(artifacts_dir, round_num, out)
+    return verdict.kept
+
+
 def offer_submission(
     artifacts_dir: Path,
     round_num: int,
@@ -1073,6 +1090,8 @@ def offer_submission(
         return None
     if round_outputs(artifacts_dir, round_num).get("vault_held") is False:
         return None  # its local gain didn't hold on the vault (roadmap 1.5b)
+    if not _reviewer_keeps(artifacts_dir, round_num):
+        return None  # the reviewer explained the gain away (roadmap 4.1)
     if unproven(artifacts_dir, round_num):
         return None  # a fix round that has not shown the error is gone would fail again
     if policy == "balanced" and not submittable_or_recovered(artifacts_dir, round_num):

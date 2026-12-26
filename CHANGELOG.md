@@ -2,6 +2,48 @@
 
 ## Unreleased
 
+## 0.4.50 — A reviewer tries to explain each gain away before it is offered (2026-12-27)
+
+- **The reviewer (roadmap 4.1): before a round is offered for submission, it tries to
+  explain the gain away.** The gain survives only if no explanation holds up on what
+  ResearchForge already measured:
+  - a tampered grader (the vault saw the round read its held-back rows);
+  - a leak (the local score stopped predicting the leaderboard, and the leaderboard or
+    the vault doesn't show the gain beyond its noise);
+  - noise (the gain is within 2 sd of the measured noise, scaled to the gain's score
+    level);
+  - a lucky seed (repeats spread wider than the gain).
+
+  Missing evidence doesn't reject, with one exception: when the local score is known to
+  be unreliable, a local gain counts only once the leaderboard or the vault confirms it.
+  The verdict and the check go into the round's record and the Runs detail.
+  `researchforge kaggle review <competition> [round]` prints them. On real records:
+  - Enveda's own line (R62–R87, 0.92 → 0.936 locally, flat 0.20 public) is rejected.
+  - S6E12's 0.8366 → 0.8379 (R8) is kept.
+  - ARC's big jumps are kept and its late public gains are noise. One of them, 22.91 →
+    32.51, scored 25.02 on the private board.
+  - Not caught: Quantum R8, whose salt noise shows only in a later round's
+    competition-specific log lines.
+- **Attribution reads the round's own split when its log prints one.** Santa's rounds
+  print what each public program pool filled ("source …: improved/filled N puzzles")
+  and what their own search saved ("… saved N"). Each round's side now comes from those
+  numbers. Without them, a credit naming "pools by …" counts as at least mixed, because
+  public pools are read again every round and improve in between. Santa's own searches
+  all saved 0 (R6, R9, R11, R12, R14): its gain is now 100% public work, in the
+  diagnosis and the credit split alike. Reported by the Kaggle chat from the kernel
+  logs; 0.4.45's diagnosis and 0.4.47's split had credited RF with 4 and 2 of those
+  instructions.
+- **A round's split can be recorded exactly, and it wins over every rule.**
+  `researchforge kaggle split <competition> <round> --public X --own Y` records it, or a
+  round prints `RF_SPLIT {"public": …, "own": …}`. A mixed round adds each part to the
+  right total. This is for rounds whose split lives only in notes. Checked on a copy of
+  Squares' records with the Kaggle chat's split for R313–R339: public 0.00354 and own
+  6.0e-5, against the rules' guess of own 3.3e-5. Credit text can't tell "Merge Hopper
+  08318" (the merge added 0; RF's hop won 2.75e-5) from a merge that gained.
+- **An open-source tool run on our own targets is our search.** Ross Wade's sq_engine
+  (CC BY 4.0) counts as a tool, like a library. Someone's code run unchanged, or
+  re-run, is still public work.
+
 ## 0.4.49 — researchforge health: score a repository on what's lacking, after every pull (2026-12-27)
 
 - **`researchforge health` (roadmap 8.1): score a repository on what's lacking.** No
