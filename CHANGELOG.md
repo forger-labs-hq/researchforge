@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+## 0.4.47 — One sentence says whose work the best score is (credit split) (2026-12-27)
+
+- **The credit split (roadmap 2.2): one sentence says whose work the best score is.**
+  ResearchForge takes the best trusted score (a private score once Kaggle shows them,
+  else the vault's, else the public score with its noise) and walks that round's line
+  back through its parents. Each step is public work, RF's own change, or mixed. RF's
+  own part is the sum of its own steps that beat the noise. The sentence goes on the
+  dashboard (an "ⓘ whose work?" under Best), into the close report and into the
+  diagnosis. It is the only wording used for this (decision G2-B). On the real projects:
+  - Enveda: "Best 0.3700 private (R184): public work. RF's own changes on its line
+    added +0.0000."
+  - Santa: own +2 (R11's closure model), and +2 from rounds that also refreshed public
+    pools (R12, R14).
+  - Squares: an exact score, public work except +2.7e-06 from RF's own hop rounds and
+    +0.0016 from rounds that mixed public outputs with them.
+
+  "RF's best own change" is the own round that added most over its parent, not the best
+  absolute score: every own round on Squares sits on public packings, so its absolute
+  score mostly measures the public base.
+- **Sharper attribution, shared with the diagnosis.** A credit that leads with "own" or
+  "our" is RF's own change; its "pools by …" and "built on R1 …" parts are what every
+  round inherits. Newer outputs of public work already used ("pre-pulled Hopper LB
+  22.08321") are public work, and outside code under a licence ("sq_engine, CC BY 4.0")
+  is too. Santa's diagnosis now credits R11 alone as own (+2), with R12 and R14 mixed;
+  R6 (an LNS idea credited to a public notebook) and R9 (a public C++ solver) are public.
+
 ## 0.4.46 — Ended competitions stop, a close report button, a news sensor, clickable links (2026-12-27)
 
 - **Ended competitions stop for real.** Weeks after their deadlines, Enveda and Gemma

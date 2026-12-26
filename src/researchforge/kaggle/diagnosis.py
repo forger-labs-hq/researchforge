@@ -159,19 +159,62 @@ def new_public_sources(art: Path, rows: list[dict[str, Any]]) -> dict[int, list[
 _REFRESH = re.compile(r"\b(pools?\s+refresh|refresh(?:ed|es)?|re-?merge|merges?|merged)\b", re.I)
 
 
+_INHERITED = re.compile(
+    r"\bbuilt on (?:R\d+\s*)?(?:[\w.-]+/[\w.-]+)?(?:\s*via R\d+)?"
+    r"|\b(?:program\s+)?pools?\s+by\b[^;]*"
+    r"|\b(?:from|on)\s+our\b[^;]*"
+    r"|\bown\b[^;]*",
+    re.I,
+)
+_OWN = re.compile(r"\b(?:our|own)\b", re.I)
+_OUTSIDE_CODE = re.compile(
+    r"\bCC[ -]BY\b|\bMIT\b|\bApache\b|\bGPL\b|licen[cs]e|code and data", re.I
+)
+
+
 def round_side(r: dict[str, Any], fresh: dict[int, list[str]]) -> str:
-    """Whose work a round is: "public" (brings in a notebook no ancestor used), "mixed"
-    (refreshes or merges public outputs it already had, alongside its own change: the
-    two can't be told apart within one round), or "own"."""
+    """Whose work a round is: "public" (brings in a notebook no ancestor used, takes newer
+    outputs of public work its credit names beyond the line it builds on, or uses outside
+    code under a licence), "mixed" (public outputs refreshed or merged alongside its own
+    change: one round's gain can't be split), or "own"."""
+    from researchforge.kaggle.provenance import is_public_adoption
+
+    credit = str(r.get("source_credit") or "")
+    refreshed = bool(_REFRESH.search(f"{r.get('patch_description') or ''} {credit}"))
+    if credit.strip().lower().startswith(("own", "our")):
+        # The credit leads with RF's own method; what it names after is what it aimed at
+        # or ran on ("Own slp.hop …; per-N gap targeting from <notebook>").
+        return "mixed" if refreshed else "own"
     if fresh.get(r["round_num"]):
         return "public"
-    text = f"{r.get('patch_description') or ''} {r.get('source_credit') or ''}"
-    return "mixed" if _REFRESH.search(text) else "own"
+    if _OUTSIDE_CODE.search(credit):
+        return "public"  # outside code under a licence, e.g. "(sq_engine, CC BY 4.0)"
+    own = bool(_OWN.search(credit))
+    # What the credit names beyond what every round inherits: the line it builds on
+    # ("Built on R1 <notebook> via R5"), the program pools it searches, its own earlier work.
+    rest = _INHERITED.sub(" ", credit)
+    rest = re.sub(r"\S+\.(?:py|csv|json|txt|parquet|sh|md|cpp)\b\)?", " ", rest).strip(" ;,.")
+    names_public = bool(rest) and is_public_adoption(rest, "")
+    if own:
+        return "mixed" if names_public or refreshed else "own"
+    if names_public:  # a public idea, tool or newer outputs of public work
+        return "public"
+    return "mixed" if refreshed else "own"
 
 
 # ---------------------------------------------------------------------------
 # 1. Starting point
 # ---------------------------------------------------------------------------
+
+
+def _credit_sentence(art: Path) -> str:
+    from researchforge.kaggle import credit
+
+    try:
+        split = credit.split(art)
+    except Exception:  # context, never a reason for the diagnosis to fail
+        return ""
+    return split["sentence"] if split else ""
 
 
 def starting_point(art: Path, rows: list[dict[str, Any]], minimize: bool) -> dict[str, Any]:
@@ -223,6 +266,7 @@ def starting_point(art: Path, rows: list[dict[str, Any]], minimize: bool) -> dic
         "steps": step_rows,
         "rounds": {"total": len(rows), "scored": len(scored)},
         "provenance": provenance.summary(art),
+        "credit": _credit_sentence(art),
     }
 
 
@@ -660,6 +704,7 @@ def render(d: dict[str, Any]) -> str:
             f"- Best: R{b['round']}, {_num(b['local'])}{lb}: {b['title']}",
             f"- How it was made: {b['provenance']} (lineage: {b['lineage']})"
             + (f"; credit: {b['credit']}" if b["credit"] else ""),
+            *([f"- Credit split: {s['credit']}"] if s.get("credit") else []),
             f"- Rounds: {s['rounds']['total']} run, {s['rounds']['scored']} scored; "
             f"{len(d['public']['adopted'])} brought in new public work",
         ]

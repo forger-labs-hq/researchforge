@@ -1138,6 +1138,7 @@ def _read_overnight(d: Path, slug: str, sibling_setups: list[str]) -> dict[str, 
         "submit_queue": _submit_queue(d),
         "shakeup": _shakeup(d),
         "final_picks": _final_picks(d),
+        "credit": _credit(d),
         "close_report": _close_report(d),
         "token_calls": _read_tokens(d, issues),
         "files": files,
@@ -1770,6 +1771,19 @@ def _close_report(d: Path) -> dict[str, Any] | None:
     except OSError:
         return None
     return {"md": text, "lessons": notes, "path": str(md), "written_at": _iso(_mtime(md))}
+
+
+def _credit(d: Path) -> dict[str, Any] | None:
+    """The credit split of the best score (roadmap 2.2): its one sentence and numbers."""
+    from researchforge.kaggle import credit
+
+    try:
+        s = credit.split(d)
+    except Exception:  # a view, never a reason for the page to fail
+        return None
+    if s is None:
+        return None
+    return {k: s[k] for k in ("sentence", "own_added", "mixed_added", "public_work", "best")}
 
 
 def _final_picks(d: Path) -> dict[str, Any] | None:
