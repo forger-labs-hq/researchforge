@@ -29,6 +29,7 @@ from researchforge.domain.project import Project, ProjectMode, ProjectStatus
 from researchforge.execution.cli import baseline_app
 from researchforge.experiments.cli import experiment_app, results_app, validate_command
 from researchforge.generate import generate_app
+from researchforge.health.cli import health_command
 from researchforge.hypotheses.cli import hypotheses_app
 from researchforge.kaggle.cli import kaggle_app
 from researchforge.notifications.cli import notify_app
@@ -249,6 +250,7 @@ app.command(
     rich_help_panel=RESULTS,
     context_settings={"allow_extra_args": True, "ignore_unknown_options": True},
 )(audit_command)
+app.command("health", rich_help_panel=RESULTS)(health_command)
 app.add_typer(compliance_app, name="compliance", rich_help_panel=RESULTS)
 app.add_typer(claude_app, name="claude", rich_help_panel=INTEGRATIONS)
 app.add_typer(cursor_app, name="cursor", rich_help_panel=INTEGRATIONS)
