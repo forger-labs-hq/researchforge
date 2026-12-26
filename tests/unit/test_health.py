@@ -94,3 +94,54 @@ def test_the_command(tmp_path: Path) -> None:
     )
     assert out.returncode == 0, out.stderr
     assert '"name": "tests"' in out.stdout and '"status": "passed"' in out.stdout
+
+
+def test_the_hook_keeps_an_existing_hook_and_uninstalls_cleanly(tmp_path: Path) -> None:
+    from researchforge.health import hooks
+
+    root = _repo(tmp_path)
+    hook = hooks.hooks_dir(root) / "post-merge"
+    hook.write_text("#!/bin/sh\necho theirs\n")
+    hooks.install(root)
+    hooks.install(root)  # twice: still one block
+    text = hook.read_text()
+    assert "echo theirs" in text and text.count(hooks.BEGIN) == 1
+    assert "researchforge health" in text and "--hook" in text and "&" in text  # detached
+    assert hook.stat().st_mode & 0o111
+    assert hooks.installed(root)
+    assert hooks.uninstall(root) and hook.read_text().strip() == "#!/bin/sh\necho theirs"
+    assert not hooks.uninstall(root)
+
+
+def test_below_the_threshold_one_ranked_proposal_and_one_notification(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from researchforge.health import hooks
+
+    root = _repo(tmp_path)
+    (root / ".researchforge").mkdir()
+    (root / ".researchforge" / "health.yaml").write_text("threshold: 99\n")
+    sent: list[str] = []
+    monkeypatch.setattr(hooks, "_notify", sent.append)
+    report = checks.Report(
+        str(root),
+        "tree-a",
+        [
+            checks.Check("ruff", "hygiene", "failed", "1 error", ["x.py:1:1: F401 unused"]),
+            checks.Check(
+                "tests",
+                "correctness",
+                "failed",
+                "2 passed",
+                ["12 ResourceWarning(s): unclosed database — close every SQLite connection"],
+            ),
+            checks.Check("eval integrity", "eval integrity", "passed", "clean"),
+        ],
+        "2026-12-27T03:00:00",
+    )
+    assert "proposal written (2 tasks)" in hooks.below_threshold(root, report)
+    proposal = (checks.cache_dir(root) / hooks.PROPOSAL).read_text()
+    assert proposal.index("unclosed database") < proposal.index("F401")  # the leak first
+    assert len(sent) == 1 and "top task: 12 ResourceWarning(s): unclosed database" in sent[0]
+    assert hooks.below_threshold(root, report) == ""  # the same tree: not again
+    assert len(sent) == 1

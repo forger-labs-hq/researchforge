@@ -19,6 +19,17 @@
   untracked files. Everything but a large test suite takes seconds, and an unchanged
   tree costs nothing. `--json` prints it all; `--no-tests` and `--fresh` do what they
   say. The output also shows the change since the last run.
+- **`researchforge hooks install` (roadmap 8.2): health after every pull.** A
+  `post-merge` git hook starts `researchforge health` detached, so the pull isn't
+  slowed. When it ends, it prints "ResearchForge health 72 (−4 since last run): 2 new
+  finding(s)" to the terminal, and to a log when there's no terminal. An existing hook
+  is kept: ours is a marked block, and `researchforge hooks uninstall` removes only that.
+  `researchforge hooks status` shows the last line.
+- **Below a threshold (roadmap 8.3), a ranked maintenance proposal.** Set
+  `threshold: 80` in `.researchforge/health.yaml`. A run below it writes a ranked task
+  list (failing tests, then resource leaks, eval integrity, vulnerable dependencies,
+  then lint and types) and sends one notification for that drop. Nothing runs without
+  a yes.
 
 ## 0.4.48 — Re-running a public notebook is rationed and earned (copy budget) (2026-12-27)
 
