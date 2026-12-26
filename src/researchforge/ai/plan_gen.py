@@ -17,6 +17,7 @@ from pathlib import Path
 
 import yaml
 
+from researchforge.ai import tolerant_yaml
 from researchforge.ai.file_diff import PatchSynthesisError, synthesize_patch
 from researchforge.ai.providers import AiProvider
 from researchforge.ai.usage import purpose
@@ -327,7 +328,7 @@ def generate_experiment_plan(
         raise ValueError("AI response missing <plan>…</plan>. Try again.")
 
     try:
-        parsed = yaml.safe_load(plan_raw)
+        parsed = tolerant_yaml.load(plan_raw)
     except yaml.YAMLError as exc:
         raise ValueError(f"plan.yaml YAML parse error: {exc}") from exc
 

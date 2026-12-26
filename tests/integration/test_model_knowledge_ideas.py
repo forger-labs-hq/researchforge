@@ -145,6 +145,40 @@ class TestReSynthesisWithoutPapers:
         assert "No papers were retrieved" in provider.systems[0]
         assert "<landscape>" not in provider.systems[0]
 
+    def test_a_small_local_models_unquoted_colon_still_gives_ideas(
+        self, funnel_project: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """qwen3:8b on Kaggle (benchmarks, 26 Dec) left the label's colon unquoted."""
+        reply = (
+            "<hypotheses>\n"
+            "hypotheses:\n"
+            "  - hypothesis_id: hyp-001\n"
+            "    title: Quantize the classifier to int8\n"
+            "    claim: Int8 weights keep F1 and cut latency.\n"
+            f"    rationale: {MODEL_KNOWLEDGE_LABEL} Quantization reduces computation: "
+            "fewer bits per weight, faster matmuls\n"
+            "    supporting_paper_ids: []\n"
+            "    feasibility: high\n"
+            "    estimated_effort: low\n"
+            "    expected_gain: medium\n"
+            "    novelty_confidence: low\n"
+            "    status: speculative\n"
+            "    proposed_experiment: Quantize with torch.ao and compare F1 and p95 latency.\n"
+            "</hypotheses>"
+        )
+        with pytest.raises(yaml.YAMLError):  # the strict parse rejects it
+            yaml.safe_load(reply.split("<hypotheses>\n")[1].split("</hypotheses>")[0])
+        monkeypatch.setattr(ai_service, "resolve_provider", lambda **kwargs: StubProvider(reply))
+        messages: list[str] = []
+        with closing(open_project_db()) as conn:
+            added = engine.resynthesize_hypotheses(conn, None, None, "", messages.append)
+            stored = {h.hypothesis_id: h for h in list_hypotheses(conn)}
+        assert len(added) == 1
+        assert stored[added[0]].rationale == (
+            f"{MODEL_KNOWLEDGE_LABEL} Quantization reduces computation: fewer bits per weight, "
+            "faster matmuls"
+        )
+
     def test_with_the_option_off_nothing_is_asked(
         self, funnel_project: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

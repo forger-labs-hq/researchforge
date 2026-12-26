@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+## 0.4.38 — A local model's hypotheses no longer fail on one unquoted colon (2026-12-26)
+
+- **Small local models can drive a round.** In YAML, a plain value can't contain
+  ": ". Large models quote such values; 8–14B local models often don't. On a free
+  Kaggle run with `RESEARCHFORGE_LLM=ollama/qwen3:8b`, the model wrote
+  `rationale: From the model's own knowledge, not a retrieved paper: Quantization
+  reduces …` unquoted. The strict parser rejected the whole batch, so the round got
+  no hypotheses (found by benchmarks, 26 Dec). The colon was ResearchForge's own: the
+  prompt asks every idea without a paper to start with that label.
+  - **The fix.** The model's YAML for the landscape, the hypotheses and experiment
+    plans is still parsed strictly first. Only if that fails, every plain `key: value`
+    line whose value holds a ": " (or a " #", which YAML reads as a comment) is quoted,
+    and the YAML is parsed again. Anything it can't repair fails with the original
+    error.
+
 ## 0.4.37 — A final-pick assistant suggests which two submissions to select (2026-12-25)
 
 - **Which two submissions to select as finals (roadmap 1.7).** Kaggle scores the
