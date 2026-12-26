@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.44 — Remote competitions get the split checked on their data, inside the notebook (2026-12-27)
+
 - **The leak scan checks remote competitions on their data, inside the notebook
   (roadmap 1.2b, the user's yes on 27 Dec).** Until now `researchforge audit` on a
   Kaggle project said "split data: unknown". Nothing writes a split manifest there, and
