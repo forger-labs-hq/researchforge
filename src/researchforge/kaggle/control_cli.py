@@ -1237,6 +1237,47 @@ def final_picks_cmd(competition: SlugArg) -> None:
         typer.echo(line)
 
 
+@kaggle_app.command("review")
+def review_cmd(
+    competition: SlugArg,
+    round_num: Annotated[
+        str | None, typer.Argument(help="The round, e.g. 21; default: every improved round")
+    ] = None,
+) -> None:
+    """Try to explain a round's gain away: tampered grader, leak, noise, lucky seed.
+
+    The gain survives only if none holds up on the records (roadmap 4.1). Runs on its
+    own before a round is offered for submission; this prints the verdict and the check.
+    """
+    from researchforge.kaggle import reviewer
+
+    d = _artifacts(competition)
+    if round_num:
+        rounds = [_round_number(round_num)]
+    else:
+        import contextlib
+        import sqlite3
+
+        with contextlib.closing(
+            sqlite3.connect(f"file:{d / 'experiment_log.db'}?mode=ro", uri=True)
+        ) as conn:
+            rounds = [
+                r[0]
+                for r in conn.execute(
+                    "select round_num from experiments where full_improved = 1 order by round_num"
+                )
+            ]
+    for n in rounds:
+        v = reviewer.review_round(d, n)
+        if v is None:
+            typer.echo(f"R{n}: nothing to review (no scored parent)")
+            continue
+        mark = "✅ kept" if v.kept else f"❌ {v.explanation}"
+        typer.echo(f"R{n}: {mark} — {v.check}")
+        for u in v.unchecked:
+            typer.echo(f"     not checked: {u}")
+
+
 @kaggle_app.command("diagnose")
 def diagnose_cmd(competition: SlugArg) -> None:
     """Write a sealed diagnosis: where the project stands, why, and what it tests next.

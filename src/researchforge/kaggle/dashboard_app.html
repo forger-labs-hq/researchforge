@@ -1608,6 +1608,7 @@ function nodeDetail(p, e) {
     <div>Completed</div><div>${esc(e.completed_at || "—")}</div>
     <div>Duration</div><div>${dur(e.duration_s)}</div>
     ${e.reason ? `<div>Decision</div><div>${esc(e.reason)}</div>` : ""}
+    ${e.reviewer ? `<div>Reviewer</div><div>${e.reviewer.kept ? '<span class="badge b-green">kept</span>' : `<span class="badge b-red">${esc(e.reviewer.explanation)}</span>`} ${esc(e.reviewer.check)}${(e.reviewer.unchecked || []).length ? `<div class="sub">not checked: ${esc(e.reviewer.unchecked.join("; "))}</div>` : ""}</div>` : ""}
     ${e.vault ? `<div>Vault</div><div class="mono">${vaultCell(e)} <span class="dim">(local ${fmtM(e.metric)}${e.vault.metric ? ` · ${esc(e.vault.metric)}, ${esc(VAULT_SOURCE[e.vault.metric_source] || e.vault.metric_source || "")}` : ""})</span>${e.vault.reason ? `<div class="sub">${esc(e.vault.reason)}</div>` : ""}${e.vault.note ? `<div class="sub" style="${e.vault.held === false ? "color:var(--red)" : ""}">${esc(e.vault.note)}</div>` : ""}</div>` : ""}
     ${e.lb ? `<div>Kaggle LB</div><div class="mono">${lbCell(e)} <span class="dim">(local ${fmtM(e.metric)})</span></div>` : ""}
     ${e.lb && e.lb.error ? `<div>Kaggle said</div><div style="color:var(--red)">${esc(e.lb.error)}</div>` : ""}

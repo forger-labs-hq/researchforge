@@ -837,6 +837,7 @@ def _read_overnight(d: Path, slug: str, sibling_setups: list[str]) -> dict[str, 
         v = out.get("vault") if isinstance(out, dict) else None
         # The vault's score for the round (roadmap 1.5): measured in the notebook, and
         # whether a new best held up on it (1.5b).
+        e["reviewer"] = out.get("reviewer") if isinstance(out, dict) else None
         e["vault"] = None
         if isinstance(v, dict):
             keys = (

@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+- **The reviewer (roadmap 4.1): before a round is offered for submission, it tries to
+  explain the gain away.** The gain survives only if no explanation holds up on what
+  ResearchForge already measured:
+  - a tampered grader (the vault saw the round read its held-back rows);
+  - a leak (the local score stopped predicting the leaderboard, and the leaderboard or
+    the vault doesn't show the gain beyond its noise);
+  - noise (the gain is within 2 sd of the measured noise, scaled to the gain's score
+    level);
+  - a lucky seed (repeats spread wider than the gain).
+
+  Missing evidence doesn't reject, with one exception: when the local score is known to
+  be unreliable, a local gain counts only once the leaderboard or the vault confirms it.
+  The verdict and the check go into the round's record and the Runs detail.
+  `researchforge kaggle review <competition> [round]` prints them. On real records:
+  - Enveda's own line (R62–R87, 0.92 → 0.936 locally, flat 0.20 public) is rejected.
+  - S6E12's 0.8366 → 0.8379 (R8) is kept.
+  - ARC's big jumps are kept and its late public gains are noise. One of them, 22.91 →
+    32.51, scored 25.02 on the private board.
+  - Not caught: Quantum R8, whose salt noise shows only in a later round's
+    competition-specific log lines.
+
 ## 0.4.49 — researchforge health: score a repository on what's lacking, after every pull (2026-12-27)
 
 - **`researchforge health` (roadmap 8.1): score a repository on what's lacking.** No
