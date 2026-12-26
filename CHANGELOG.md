@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 0.4.41 — A bare list of hypotheses from a local model is taken as the list (2026-12-26)
+
+- **One more shape a small local model writes.** On the own-knowledge path (no papers,
+  no API key), qwen3:8b answered with the list of hypotheses itself
+  (`- hypothesis_id: …`) instead of `hypotheses:` above it. The reply was refused with
+  "hypotheses YAML must be a mapping at the top level" (benchmarks, 26 Dec). A list of
+  mappings is now taken as that list, on both synthesis paths. Prose or anything else
+  is still refused with the same message.
+
 ## 0.4.40 — Unquoted arXiv ids no longer block a local model's hypotheses (2026-12-26)
 
 - **Paper ids stay exactly as written.** With 0.4.38's colon fix in place, benchmarks'
