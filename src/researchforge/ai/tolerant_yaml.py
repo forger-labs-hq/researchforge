@@ -44,15 +44,57 @@ def repair(text: str) -> str:
     return "\n".join(out) + ("\n" if text.endswith("\n") else "")
 
 
+# Paper ids stay text exactly as written. An arXiv id left unquoted (1907.02046) is a
+# float to YAML, and turning it back loses trailing zeros (2401.00010 -> 2401.0001), so
+# the value is taken from the source text instead (benchmarks, qwen3:8b, 26 Dec).
+ID_KEYS = frozenset(
+    {"paper_id", "paper_ids", "supporting_paper_ids", "contradicting_paper_ids", "arxiv_id"}
+)
+
+
+class TextIdLoader(yaml.SafeLoader):
+    """``SafeLoader``, except that values under ``ID_KEYS`` are text as written."""
+
+
+def _as_text(loader: yaml.SafeLoader, node: yaml.Node) -> Any:
+    if isinstance(node, yaml.ScalarNode):
+        if node.tag == "tag:yaml.org,2002:null":
+            return None
+        return str(node.value)
+    if isinstance(node, yaml.SequenceNode):
+        return [_as_text(loader, item) for item in node.value]
+    return loader.construct_object(node, deep=True)
+
+
+def _mapping(loader: yaml.SafeLoader, node: yaml.MappingNode) -> dict[Any, Any]:
+    loader.flatten_mapping(node)
+    out: dict[Any, Any] = {}
+    for key_node, value_node in node.value:
+        key = loader.construct_object(key_node, deep=True)
+        if isinstance(key, str) and key in ID_KEYS:
+            out[key] = _as_text(loader, value_node)
+        else:
+            out[key] = loader.construct_object(value_node, deep=True)
+    return out
+
+
+TextIdLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _mapping)
+
+
+def safe_load(text: str) -> Any:
+    """``yaml.safe_load`` with paper ids kept as text."""
+    return yaml.load(text, Loader=TextIdLoader)  # noqa: S506 - a SafeLoader subclass
+
+
 def load(text: str) -> Any:
-    """``yaml.safe_load``, retried once on the repaired text; the first error if both fail."""
+    """``safe_load``, retried once on the repaired text; the first error if both fail."""
     try:
-        return yaml.safe_load(text)
+        return safe_load(text)
     except yaml.YAMLError as first:
         fixed = repair(text)
         if fixed == text:
             raise
         try:
-            return yaml.safe_load(fixed)
+            return safe_load(fixed)
         except yaml.YAMLError:
             raise first from None
