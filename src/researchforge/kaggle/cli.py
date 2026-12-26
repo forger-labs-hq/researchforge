@@ -293,6 +293,13 @@ def monitor_cmd(
         if wr.better_kernel:
             better = wr.better_kernel
             detail += f"; ahead of us: {better['title'][:60]} (claims {better['lb_score']})"
+        elif wr.new_kernels_found or wr.updated_kernels_found or wr.new_ideas_extracted:
+            ideas = [str(i)[:60] for i in wr.new_ideas_extracted[:2]]
+            _control_mod.feed_update(
+                artifacts_dir,
+                "public notebooks checked",
+                f"{detail}" + (f": {'; '.join(ideas)}" if ideas else ""),
+            )
         return "ok", detail
 
     def _run_one_cycle() -> dict[str, Any]:
@@ -413,9 +420,22 @@ def monitor_cmd(
             state["last_arxiv_at"] = datetime.now().isoformat()
             if ideas_added:
                 _notify_arxiv_scan(slug, ideas_added, artifacts_dir)
-            return "ok", f"{len(ideas_added)} arXiv ideas in pool"
+            from researchforge.kaggle.run_config import arxiv_query
+
+            return (
+                "ok",
+                f"{len(ideas_added)} new arXiv ideas (searched: {arxiv_query(artifacts_dir)!r})",
+            )
 
         _sensor("arxiv_scanner_sensor", _arxiv)
+
+        # ── 5b. News: the competition's Kaggle discussions and Hacker News ─────
+        def _news() -> tuple[str, str]:
+            from researchforge.kaggle import news
+
+            return news.run(artifacts_dir, slug)
+
+        _sensor("news_sensor", _news)
 
         # ── 6. Morning briefing (once per day at configured time) ───────────
         def _briefing() -> tuple[str, str]:
@@ -547,6 +567,13 @@ def monitor_cmd(
             )
         except Exception as exc:
             typer.echo(f"[monitor] error: {exc}", err=True)
+        # An ended competition with nothing left to score: stop for good, not every 6 h
+        # ("Scheduler: running, next sensor cycle in 1h" on a card closed for weeks).
+        done = _control_mod.watcher_done(artifacts_dir)
+        if done:
+            typer.echo(f"[monitor] stopping for good: {done}")
+            typer.echo(f"[monitor] {_control_mod.retire_watcher(artifacts_dir, slug, done)}")
+            return
         due = datetime.now() + _td(hours=poll_hours)
         fast = min(submission_minutes, SUBMISSION_PENDING_POLL_MINUTES)
         steps = [m for m in (submission_minutes, kernel_minutes, AUTO_RUN_POLL_MINUTES) if m > 0]
@@ -848,22 +875,27 @@ def _run_arxiv_scan(slug: str, artifacts_dir: Path) -> list[str]:
         _run_arxiv_cycle,
         inject_arxiv_ideas_into_hypothesis_pool,
     )
+    from researchforge.kaggle.run_config import arxiv_query
 
     intel_dir = artifacts_dir / "intelligence"
     intel_dir.mkdir(exist_ok=True)
-    meta = read_json(artifacts_dir / "competition_metadata.json", {}) or {}
-    # Same query the arxiv-scan command builds: task + metric, else the slug.
-    topic = " ".join(str(meta.get(k) or "") for k in ("task_type", "metric_name")).strip()
-    query = f"{topic or 'kaggle ' + slug.replace('-', ' ')} machine learning"
+    query = arxiv_query(artifacts_dir)
+
+    def arxiv_ideas() -> list[str]:
+        pool = read_json(artifacts_dir / "pending_hypotheses.json", []) or []
+        return [
+            str(h.get("idea", ""))
+            for h in pool
+            if isinstance(h, dict) and str(h.get("source", "")).startswith("arxiv")
+        ]
+
+    before = set(arxiv_ideas())
     ai_provider = _project_provider(artifacts_dir, "arxiv_scan")
     _run_arxiv_cycle(query, intel_dir, ai_provider, 10)
     inject_arxiv_ideas_into_hypothesis_pool(intel_dir, artifacts_dir)
-    pool = read_json(artifacts_dir / "pending_hypotheses.json", []) or []
-    return [
-        str(h.get("idea", ""))[:50]
-        for h in pool
-        if isinstance(h, dict) and str(h.get("source", "")).startswith("arxiv")
-    ][:5]
+    # Only the ideas this scan added: it used to return the first five arXiv ideas ever
+    # pooled, so every day said "5 arXiv ideas" and repeated the same five.
+    return [i[:80] for i in arxiv_ideas() if i not in before]
 
 
 def _notify_arxiv_scan(slug: str, ideas: list[str], artifacts_dir: Path) -> None:
@@ -871,6 +903,13 @@ def _notify_arxiv_scan(slug: str, ideas: list[str], artifacts_dir: Path) -> None
     from researchforge.kaggle.control import should_notify
 
     if not should_notify(artifacts_dir, "ideas"):
+        from researchforge.kaggle.control import feed_update
+
+        feed_update(
+            artifacts_dir,
+            "arXiv scan",
+            f"{len(ideas)} technique(s) from arXiv in the idea pool: " + "; ".join(ideas[:3]),
+        )
         return
     try:
         import os as _os
@@ -1236,7 +1275,7 @@ def overnight(
     max_experiments: Annotated[
         int,
         typer.Option("--max-experiments", help="Max experiments to run"),
-    ] = 20,
+    ] = 70,
     watch_interval: Annotated[
         float | None,
         typer.Option(
@@ -1865,6 +1904,10 @@ def scheduler_install(
     artifacts_dir = resolve_artifacts_dir(slug)
     label = f"com.researchforge.watcher.{slug}"
     plist_path = Path.home() / "Library" / "LaunchAgents" / f"{label}.plist"
+    from researchforge.kaggle.control import RETIRED_FILE
+
+    # Installed again by hand: a watcher that had stopped for good runs again.
+    (artifacts_dir / RETIRED_FILE).unlink(missing_ok=True)
 
     # ── Uninstall path ────────────────────────────────────────────────────
     if uninstall and _sys.platform != "darwin":
@@ -3063,19 +3106,11 @@ def arxiv_scan(
     intelligence_dir.mkdir(parents=True, exist_ok=True)
     ai_provider = _project_provider(artifacts_dir, "arxiv_scan")
 
-    # Build query from competition metadata if not provided
+    # The project's own search (Run configs), else the competition's task and metric.
     if not query:
-        meta_path = artifacts_dir / "competition_metadata.json"
-        if meta_path.exists():
-            try:
-                meta = _json.loads(meta_path.read_text())
-                task = meta.get("task_type", "")
-                metric = meta.get("metric_name", "")
-                query = f"{task} {metric} machine learning"
-            except Exception:
-                pass
-        if not query:
-            query = f"kaggle {slug.replace('-', ' ')} machine learning"
+        from researchforge.kaggle.run_config import arxiv_query
+
+        query = arxiv_query(artifacts_dir)
 
     typer.echo(f"Scanning arXiv: {query!r}", err=True)
 

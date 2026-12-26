@@ -2,6 +2,54 @@
 
 ## Unreleased
 
+## 0.4.46 — Ended competitions stop, a close report button, a news sensor, clickable links (2026-12-27)
+
+- **Ended competitions stop for real.** Weeks after their deadlines, Enveda and Gemma
+  still said "Scheduler: running, next sensor cycle in 1h" and "2 question(s) wait for
+  your answer". Now:
+  - After the deadline every open question closes, each with its reason ("the
+    competition ended …, so the answer would change nothing"), not only submission
+    offers.
+  - The background watcher stops for good once nothing is left to score (the close
+    report is written, or 3 days have passed with no submission being scored). It
+    records why and removes its launchd job; `scheduler-install` starts it again.
+  - Ended cards say "finishing" or "stopped", never "running", and show no next
+    cycle.
+  - A copy folder that holds only watcher state says where the project is, instead
+    of "no overnight_setup.json".
+- **A Close report button** on each ended card opens the report in the dashboard, with
+  its proposed lessons.
+- **Suggested finals** is a highlighted card at the top of each competition's
+  submissions.
+- **"Shake-up" explains itself:** an "ⓘ what's this?" beside it says, in plain words,
+  how much the leaderboard order may change on the private board and how to read "top
+  10 within 0.0015".
+- **Everything clickable looks clickable:** links in accent colour (muted ones read as
+  plain text before), underline on hover, a pointer, and hover states on buttons, the
+  bell and expandable cards. "all updates →" is bold.
+- **The dashboard shows what the watchers find.** New public notebooks, ideas taken
+  from them, and arXiv ideas go to Updates and the card's Latest even when the
+  notification level keeps them off your phone. At the default level they were never
+  logged, so Santa showed only its morning briefing while its watcher found 8 new
+  notebooks and 8 ideas.
+- **The arXiv sensor reports what a scan added.** It returned the first five arXiv
+  ideas ever pooled, so every day said "5 arXiv ideas" and repeated the same five. Its
+  detail now shows the search it ran, and a new Run configs setting, "arXiv search",
+  replaces the default built from the competition's task and metric. For Santa that
+  default was "classification score machine learning".
+- **A new competition's round budget is 70** (was 20). Existing projects keep theirs.
+- **A news sensor.** Every monitor cycle, for each live competition, it reads the
+  competition's Kaggle discussion topics (through Kaggle's own API, the account
+  ResearchForge already uses) and matching Hacker News stories (its free public
+  search). New items go to Updates. A pinned host announcement also reaches your phone.
+  A method thread that people voted up becomes a candidate idea in the pool, credited to
+  its author and linked; team-up, rules and help threads are skipped. On first look,
+  Santa's 20 open topics gave 3 ideas (among them "What did NOT move the frontier:
+  measured null results") and S6E12's gave 1 ("Stacking saturates"). A failing source
+  (rate limit, network) is reported in the sensor's detail and tried again next cycle,
+  and the sensor stops with the competition. Only titles, authors, counts and links are
+  read: no competition data. It shows on Automation with the other sensors.
+
 ## 0.4.45 — A sealed diagnosis to commit to a plan before testing it (2026-12-27)
 
 - **A sealed diagnosis to commit to a plan before testing it.** `researchforge kaggle

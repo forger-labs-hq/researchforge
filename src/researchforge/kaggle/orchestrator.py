@@ -71,6 +71,10 @@ class OvernightError(Exception):
     """Overnight flow error; message is user-facing."""
 
 
+# A new competition's round budget (Run configs changes it). 20, then 30, ran out in days.
+DEFAULT_MAX_EXPERIMENTS = 70
+
+
 @dataclass
 class OvernightSetup:
     """Configuration for one overnight run — fully serialisable to JSON."""
@@ -96,7 +100,7 @@ class OvernightSetup:
     ai_model: str = ""  # e.g. claude-opus-4-5, gemini-2.5-pro, gpt-4o
     # The agent setup ran inside ("claude" | "cursor" | ""), so auto-run can offer it.
     agent_host: str = ""
-    max_experiments: int = 20
+    max_experiments: int = DEFAULT_MAX_EXPERIMENTS
     ntfy_topic: str = ""  # ntfy topic for push notifications (from NTFY_TOPIC env)
 
     # ------------------------------------------------------------------
@@ -394,7 +398,7 @@ class OvernightOrchestrator:
         self,
         gpu_preference: str | None = None,
         time_budget_hours: int = 8,
-        max_experiments: int = 20,
+        max_experiments: int = DEFAULT_MAX_EXPERIMENTS,
         target_improvement_pct: float = 0.03,
     ) -> OvernightSetup:
         """Execute full setup phase and return an OvernightSetup."""
@@ -654,7 +658,7 @@ class OvernightOrchestrator:
         self,
         gpu_preference: str | None = None,
         time_budget_hours: int = 8,
-        max_experiments: int = 20,
+        max_experiments: int = DEFAULT_MAX_EXPERIMENTS,
     ) -> dict[str, Any]:
         """Single entry point: auto-detect the right mode and run end-to-end.
 

@@ -58,6 +58,15 @@ BUILTIN_SENSORS: list[dict[str, str]] = [
         "description": "Scans arXiv for related papers and injects technique ideas",
     },
     {
+        "name": "news_sensor",
+        "kind": "News sensor",
+        "description": (
+            "Every cycle: new Kaggle discussion topics for the competition (pinned host "
+            "announcements alert you) and matching Hacker News stories → Updates; useful "
+            "method threads become credited ideas"
+        ),
+    },
+    {
         "name": "morning_briefing_sensor",
         "kind": "Schedule",
         "description": "Sends the daily summary notification at the briefing time",

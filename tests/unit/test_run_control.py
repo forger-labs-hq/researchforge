@@ -372,3 +372,27 @@ def test_pull_kernel_leaves_a_notebooks_outputs_on_kaggle_for_remote_compute(
 
     again = CliRunner().invoke(app, ["kaggle", "pull-kernel", SLUG, "owner/nb-one", "--outputs"])
     assert "Outputs not downloaded" in again.output and not (dest / "output").exists()
+
+
+class TestEndedCards:
+    def test_an_ended_competition_shows_its_close_report_and_asks_nothing(
+        self, tmp_path: Path
+    ) -> None:
+        from researchforge.kaggle import control
+
+        d = _project(tmp_path, [(1, 22.30)])
+        control.request_interaction(d, "Wait for the quota, or Colab?", kind="other")
+        p = dashboard_state.build_state(tmp_path)["projects"][0]
+        assert len(p["questions"]) == 1  # open competition: asked
+
+        (d / "competition_metadata.json").write_text(json.dumps({"deadline": "2026-12-02"}))
+        (d / "close_report.md").write_text("# Close report: x\n\n## Headline\n")
+        (d / "proposed_lessons.yaml").write_text("id: L-NEW-1\n")
+        p = dashboard_state.build_state(tmp_path)["projects"][0]
+        assert p["questions"] == [] and p["overnight"]["waiting_input"] is None
+        report = p["overnight"]["close_report"]
+        assert report["md"].startswith("# Close report") and report["lessons"] == "id: L-NEW-1\n"
+        assert p["overnight"]["competition"]["retired"] is None
+        (d / control.RETIRED_FILE).write_text(json.dumps({"at": "2026-12-27T02:00", "reason": "r"}))
+        p = dashboard_state.build_state(tmp_path)["projects"][0]
+        assert p["overnight"]["competition"]["retired"]["reason"] == "r"
