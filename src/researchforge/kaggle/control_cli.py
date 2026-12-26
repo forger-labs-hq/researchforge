@@ -1237,6 +1237,26 @@ def final_picks_cmd(competition: SlugArg) -> None:
         typer.echo(line)
 
 
+@kaggle_app.command("diagnose")
+def diagnose_cmd(competition: SlugArg) -> None:
+    """Write a sealed diagnosis: where the project stands, why, and what it tests next.
+
+    From ResearchForge's own records only: the best score and how it was reached, 3-5
+    bottlenecks with estimated gains and how each was derived, at most two proposed
+    changes with their cheapest decisive experiment and kill criterion, and the
+    sources used. Writes diagnosis-vN.md and .json into the project folder and prints
+    the .md's sha256 (also kept in diagnoses.jsonl). A version is never written over:
+    run it again for the next one. Share the hash first and the file later to show
+    the plan was fixed before it was tested.
+    """
+    from researchforge.kaggle import diagnosis
+
+    sealed = diagnosis.seal(_artifacts(competition), competition)
+    typer.echo(f"Wrote {sealed['path']} (version {sealed['version']})")
+    typer.echo(f"sha256 {sealed['sha256']}")
+    typer.echo(f"Check it: shasum -a 256 {sealed['path']}")
+
+
 @kaggle_app.command("pull-kernel")
 def pull_kernel_cmd(
     competition: SlugArg,

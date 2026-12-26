@@ -2,6 +2,35 @@
 
 ## Unreleased
 
+## 0.4.45 — A sealed diagnosis to commit to a plan before testing it (2026-12-27)
+
+- **A sealed diagnosis to commit to a plan before testing it.** `researchforge kaggle
+  diagnose <competition>` writes `diagnosis-vN.md` and `.json` into the project folder
+  from ResearchForge's own records. It prints the sha256 of the .md and appends it to
+  `diagnoses.jsonl`. A version is never written over; running it again makes the next
+  one. Share the hash first and the file later, and anyone can check it with
+  `shasum -a 256`. It has four parts:
+  - **Starting point:** the best score and how it was reached, plus the gain split
+    between public work and RF's own changes. A round counts as public work only when
+    it brings in a notebook none of its ancestors used: a credit that names the base
+    notebook ("Built on R1 …") is lineage. A round that refreshes or merges public
+    outputs it already had alongside its own change counts as "mixed", shown apart:
+    one round's gain can't be split between the two.
+  - **3–5 bottlenecks:** each with an estimated gain (point and range), how it was
+    derived, a confidence, and whether a fix is a new capability or more of the same.
+    Estimates come from the leaderboard (what others reached), the project's per-round
+    yield over the rounds left before the deadline, public notebooks ahead of it, and
+    bounds its rounds printed, citing the log and round.
+  - **At most 2 proposed changes:** from RF's ranked idea pool, skipping ideas a later
+    round took up or whose promised score is already passed. Each has a cheapest
+    decisive experiment, a budget and a kill criterion.
+  - **The sources used.**
+
+  Only derived records are read (the experiment log read-only); no competition rows.
+  On Santa 2026's records, it finds 253,546 of the gain came from public work, 4 from
+  RF's own changes (R6, R9, R11) and 2 from mixed rounds (R12, R14). The search-depth estimate traces to the logged slack: 97,424
+  over a floor of 26,898, p90 174 per puzzle. The printed hash matches the file.
+
 ## 0.4.44 — Remote competitions get the split checked on their data, inside the notebook (2026-12-27)
 
 - **The leak scan checks remote competitions on their data, inside the notebook
