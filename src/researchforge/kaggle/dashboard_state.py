@@ -814,7 +814,11 @@ def _read_overnight(d: Path, slug: str, sibling_setups: list[str]) -> dict[str, 
 
     sent, lb = submitted_rounds(d), leaderboard_by_round(d)
     ended = _ended_at(d) is not None
+    from researchforge.kaggle import provenance as _provenance
+
+    prov = _provenance.table(d)  # copied / blend / own, and lineage (roadmap 2.1)
     for e in experiments:
+        e["provenance"] = prov.get(int(e["num"]))
         ran = drivers.get(str(e["num"]), {})
         e["driver"] = ran.get("driver", "")
         e["auto_run"] = bool(ran.get("auto_run"))

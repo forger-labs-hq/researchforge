@@ -2,6 +2,33 @@
 
 ## Unreleased
 
+- **Provenance (roadmap 2.1).** Until now, where a round came from was free text the
+  proposer wrote (`source_credit`). Only a script outside ResearchForge read it.
+  ResearchForge now records it itself, from the path that made the round:
+  - `public_rerun` for a public notebook run through `propose-from-kernel`;
+  - `public_blend` for a round that attaches other public notebooks' outputs;
+  - `own_change` for everything else.
+  This applies to `execute-round`, `run-parallel` and the autonomous loop. Each round
+  also gets a lineage: clean own, or building on public work through any parent or a
+  round it names ("on R128"). A hand-written patch whose credit names a public
+  notebook still counts as building on it.
+- **Older rounds are tagged from their credit text.** These are the rules benchmarks
+  corrected on real logs in early December, moved into ResearchForge. Replayed
+  read-only on all 11 projects in the workspace, they give that script's numbers
+  exactly. Enveda: 188 rounds, 161 credit public work directly, 181 build on it, 7 are
+  clean own. Squares: 339 / 271 / 339 / 0. R184 is a copy of cosmorin's notebook; R62
+  is an own change on public lineage.
+- **On the dashboard,** each round in Runs carries a badge: `copied`, `blend`,
+  `credits public`, `own · on public` or `own`. The round's detail spells it out and
+  says whether it was recorded when the round was made or read from older credit text.
+  Text can't tell a copy from an adaptation, so backfilled rounds say "credits public".
+- **Repository mode: outside code and its licence go in the PR.** A plan entry can set
+  `source:` (a PR, a library, a paper's code) and `licence:` (or `license:`). A source
+  without a licence is refused at import; write `unknown` when the licence isn't
+  stated. An experiment that edits an evaluation file the contract unlocked (4.2) is
+  recorded as a `validation_fix`. `ship` adds a "Where the change came from" section
+  to the PR body for the winner and every experiment it builds on.
+
 ## 0.4.41 — A bare list of hypotheses from a local model is taken as the list (2026-12-26)
 
 - **One more shape a small local model writes.** On the own-knowledge path (no papers,

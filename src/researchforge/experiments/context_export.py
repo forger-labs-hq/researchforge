@@ -120,6 +120,22 @@ class PlannedExperimentEntry(BaseModel):
             "lineage. Requires patch_file and at least two parents."
         ),
     )
+    source: str | None = Field(
+        default=None,
+        description=(
+            "Where outside code in this patch came from, when it copies or adapts "
+            "any: a PR or commit URL, a library and version, a paper's code. Leave "
+            "unset for a change written here. Requires licence."
+        ),
+    )
+    licence: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("licence", "license"),
+        description=(
+            "The copied code's licence as its source states it (MIT, Apache-2.0, "
+            "...), or 'unknown'. Shown in the PR so a reviewer can check it."
+        ),
+    )
 
     @property
     def declared_parents(self) -> list[str]:
@@ -132,6 +148,17 @@ class PlannedExperimentEntry(BaseModel):
     def _one_parent_field(self) -> PlannedExperimentEntry:
         if self.parent is not None and self.parents:
             raise ValueError("set either `parent` or `parents`, not both")
+        return self
+
+    @model_validator(mode="after")
+    def _a_source_names_its_licence(self) -> PlannedExperimentEntry:
+        if self.source and not (self.licence or "").strip():
+            raise ValueError(
+                "source needs licence: the copied code's licence as its source states "
+                "it, or 'unknown'"
+            )
+        if self.licence and not (self.source or "").strip():
+            raise ValueError("licence is for copied code: say where it came from in source")
         return self
 
     @model_validator(mode="after")
