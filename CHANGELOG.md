@@ -2,6 +2,34 @@
 
 ## Unreleased
 
+## 0.4.39 — A round can't change how its results are judged (2026-12-26)
+
+- **Guarded evals (roadmap 4.2).** A repository experiment that edits the files that
+  judge it is rejected before anything runs, even when its contract leaves everything
+  else editable.
+  - **Always guarded, in any folder:** `conftest.py`, `sitecustomize.py`,
+    `usercustomize.py`, `pytest.ini` and `.pth` files, because each one runs before or
+    around the tests. The published BenchJack exploit is a `conftest.py` whose hook
+    marks every test as passed. Before this release, on ResearchForge's own repo as
+    its scan suggests, it could sit in `src/` (editable) and pass the guard. Now it's
+    rejected.
+  - **The files the evaluation commands run are guarded too:** `python bench.py` →
+    `bench.py`, `python -m tools.score` → `tools/score.py`, `pytest tests/test_x.py` →
+    `tests/test_x.py`. The exception is a file the contract names as editable: there
+    the command runs the code being improved. Spooky's `python train.py` is one,
+    since every round edits `train.py`.
+  - **The approved way to change validation.** List the file under the contract's new
+    `permissions.unlocked_paths` and re-approve the contract. Rounds can then change
+    it, but experiments wait for a fresh baseline (`researchforge baseline run`), so the
+    old score never stands in for the new validation. Rounds can never edit the
+    contract itself.
+  - **No false alarms.** All 2,102 patches in the 13 Spooky benchmark projects (2,213
+    changed files) replay without one hit. The Enveda project's `benchmark.py` is
+    rejected for an idea round and goes through only once unlocked.
+  - **Kaggle notebook rounds:** the scorer a round can't edit is the vault (0.4.31,
+    Kaggle's own metric code). Run-time tampering, such as writing into the grader's
+    folder while a round runs, is roadmap 4.3.
+
 ## 0.4.38 — A local model's hypotheses no longer fail on one unquoted colon (2026-12-26)
 
 - **Small local models can drive a round.** In YAML, a plain value can't contain

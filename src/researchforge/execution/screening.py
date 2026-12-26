@@ -42,7 +42,7 @@ from researchforge.domain.baseline import EnvironmentFingerprint
 from researchforge.domain.contract import ContractSpec
 from researchforge.execution import venv_exec
 from researchforge.execution.evaluation import EvaluationStatus, run_evaluation
-from researchforge.execution.path_guard import check_changed_paths
+from researchforge.execution.path_guard import check_changed_paths, evaluation_files
 from researchforge.execution.runner import CommandRunner, SubprocessRunner
 from researchforge.execution.worktrees import WorktreeError, WorktreeManager
 
@@ -286,7 +286,9 @@ def check_screen(
                 reasons.append(f"the screening patch does not apply to the baseline: {failed}")
             else:
                 # A screen may touch only what a variant may: editable, unprotected paths.
-                guard = check_changed_paths(manager.changed_paths(worktree), spec.permissions)
+                guard = check_changed_paths(
+                    manager.changed_paths(worktree), spec.permissions, evaluation_files(spec)
+                )
                 if not guard.allowed:
                     touched = ", ".join(v.path for v in guard.violations)
                     reasons.append(
