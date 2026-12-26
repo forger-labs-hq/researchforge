@@ -435,3 +435,69 @@ class TestEndedCompetition:
         (overnight / "proposal.json").write_text(json.dumps({"title": "x", "code_changes": ""}))
         code, out = _run("execute-round", SLUG)
         assert code == 1 and "The competition ended" in out
+
+
+class TestAfterTheEndNothingLooksActive:
+    """The ended cards said "Scheduler: running, next sensor cycle in 1h" and "2
+    question(s) wait for your answer" weeks after the deadline (Enveda, Gemma)."""
+
+    def test_every_open_question_is_closed_with_the_reason(self, overnight: Path) -> None:
+        ask = control.request_interaction(overnight, "Wait for the quota, or Colab?", kind="other")
+        _deadline(overnight, "2026-12-02 23:59:00")
+        assert control.withdraw_offers_after_end(overnight) == [ask.id]
+        closed = next(i for i in control.load_interactions(overnight) if i.id == ask.id)
+        assert closed.status == "dismissed" and "the competition ended" in closed.answer
+
+    def test_the_watcher_stops_once_nothing_is_left_to_score(self, overnight: Path) -> None:
+        from datetime import UTC, datetime, timedelta
+
+        assert control.watcher_done(overnight) == ""  # open
+        _deadline(overnight, (datetime.now(UTC) - timedelta(days=1)).isoformat())
+        assert control.watcher_done(overnight) == ""  # inside the scoring grace
+        (overnight / "close_report.json").write_text("{}")
+        assert "close report is written" in control.watcher_done(overnight)
+        (overnight / "submissions.json").write_text(
+            json.dumps({"submissions": [{"description": "RF R9: x", "status": "PENDING"}]})
+        )
+        assert control.watcher_done(overnight) == ""  # a score still to come
+        (overnight / "submissions.json").unlink()
+        (overnight / "close_report.json").unlink()
+        _deadline(overnight, (datetime.now(UTC) - timedelta(days=4)).isoformat())
+        assert "nothing has been left to score" in control.watcher_done(overnight)
+
+    def test_retiring_records_why_and_removes_the_service(
+        self, overnight: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import subprocess
+        import sys
+
+        calls: list[list[str]] = []
+        monkeypatch.setattr(sys, "platform", "darwin")
+        monkeypatch.setattr(subprocess, "run", lambda cmd, **k: calls.append(cmd))
+        agents = Path.home() / "Library" / "LaunchAgents"
+        agents.mkdir(parents=True)
+        plist = agents / f"com.researchforge.watcher.{SLUG}.plist"
+        plist.write_text("<plist/>")
+        done = control.retire_watcher(overnight, SLUG, "the competition ended 2 Dec 2026")
+        assert done.startswith("removed") and not plist.exists()
+        assert calls == [["launchctl", "remove", f"com.researchforge.watcher.{SLUG}"]]
+        assert control.retired(overnight)["reason"] == "the competition ended 2 Dec 2026"
+
+    def test_feed_updates_reach_the_dashboard_without_a_push(
+        self, overnight: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from researchforge.notifications import service
+
+        log = overnight.parent / "log.jsonl"
+        monkeypatch.setattr(service, "_NOTIFICATION_LOG", log)
+        control.feed_update(overnight, "public notebooks checked", "8 new, 9 re-run notebooks")
+        entry = json.loads(log.read_text())
+        assert entry["title"] == f"ResearchForge: public notebooks checked ({SLUG})"
+        assert entry["sent"] is False and entry["priority"] == "low"
+
+
+def test_a_new_competition_gets_70_rounds() -> None:
+    from researchforge.kaggle.orchestrator import DEFAULT_MAX_EXPERIMENTS, OvernightSetup
+
+    assert DEFAULT_MAX_EXPERIMENTS == 70
+    assert OvernightSetup.__dataclass_fields__["max_experiments"].default == 70

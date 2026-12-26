@@ -92,7 +92,7 @@ def default_form(facts: dict[str, Any]) -> dict[str, Any]:
         "ssh": {"host": "", "key": ""},
         "cloud": {"provider": "runpod", "gpu_type": "", "max_price": ""},
         "time_hours": 8,
-        "max_experiments": 20,
+        "max_experiments": 70,
         "sensors": {s["name"]: s["name"] not in DEFAULT_OFF for s in BUILTIN_SENSORS},
         "auto_run": {
             "driver": str(facts.get("auto_run_driver") or "claude"),

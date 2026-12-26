@@ -15,7 +15,27 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
   font: 13px/1.45 Inter, ui-sans-serif, system-ui, -apple-system, sans-serif; }
-a { color: var(--accent); text-decoration: none; }
+a { color: var(--accent); text-decoration: none; cursor: pointer; }
+/* Everything clickable looks it: pointer, and a visible change on hover. */
+a:hover { text-decoration: underline; text-underline-offset: 2px; }
+[data-act], summary, label[for] { cursor: pointer; }
+details.card > summary:hover, .qhead:hover { background: var(--panel2); }
+.link { color: var(--accent); font-weight: 600; }
+a.sub, a.dim { color: var(--accent); }  /* a muted link read as plain text */
+.bell:hover { background: #1e2f4d; }
+.link::after { content: " →"; }
+.btn { display: inline-block; border: 1px solid #2563eb; color: var(--accent); background: #172554;
+  border-radius: 6px; padding: 3px 10px; font-weight: 600; white-space: nowrap; }
+.btn:hover { background: #1e3a8a; color: #fff; text-decoration: none; }
+.feature { border: 1px solid #2563eb; border-left: 4px solid var(--accent); background: #0f1b33; border-radius: 8px; }
+details.info { display: inline; }
+details.info > summary { display: inline; list-style: none; color: var(--accent); font-size: 11px; margin-left: 4px; }
+details.info > summary::-webkit-details-marker { display: none; }
+details.info > summary:hover { text-decoration: underline; }
+details.info[open] > div { display: block; margin: 4px 0 2px; padding: 6px 8px; background: var(--panel2); border-radius: 6px; color: var(--text); white-space: normal; }
+.md h1 { font-size: 18px; margin: 4px 0 8px; } .md h2 { font-size: 14px; margin: 16px 0 6px; color: var(--accent); }
+.md table { border-collapse: collapse; margin: 6px 0; } .md td, .md th { border: 1px solid var(--border); padding: 3px 8px; text-align: left; }
+.md li { margin: 2px 0; }
 code, .mono { font-family: var(--mono); font-size: 12px; }
 code { background: #0b0e14; border: 1px solid var(--border); padding: 0 4px; border-radius: 4px; word-break: break-all; }
 button { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--border);
@@ -231,7 +251,7 @@ function parseHash() {
   const h = location.hash.replace(/^#\/?/, "");
   const [view, qs] = h.split("?");
   const p = new URLSearchParams(qs || "");
-  return { view: VIEWS.some(v => v[0] === view) || view.startsWith("plugin/") ? view : "home", p: p.get("p") || "all", n: p.get("n") || "", q: p.get("q") || "" };
+  return { view: VIEWS.some(v => v[0] === view) || view === "report" || view.startsWith("plugin/") ? view : "home", p: p.get("p") || "all", n: p.get("n") || "", q: p.get("q") || "" };
 }
 function hashOf(r) {
   const p = new URLSearchParams();
@@ -464,7 +484,7 @@ function render(viewChanged) {
   if (!S.data) return;
   const keep = viewChanged ? (S.scroll[S.route.view] || 0) : el.scrollTop;
   if (S.route.view.startsWith("plugin/")) { vPlugin(el); tick(); return; }
-  const fn = { home: vHome, steer: vSteer, new: vNew, keys: vKeys, configs: vConfigs, automation: vAutomation, runs: vRuns, dag: vDag, hypotheses: vHyp, submissions: vSubs, timeline: vTimeline, insights: vInsights }[S.route.view];
+  const fn = { report: vReport, home: vHome, steer: vSteer, new: vNew, keys: vKeys, configs: vConfigs, automation: vAutomation, runs: vRuns, dag: vDag, hypotheses: vHyp, submissions: vSubs, timeline: vTimeline, insights: vInsights }[S.route.view];
   let html;
   try { html = fn(); } catch (e) { html = `<div class="issue error">Render error in ${esc(S.route.view)}: ${esc(e.message)}</div>`; console.error(e); }
   el.innerHTML = html;
@@ -854,6 +874,7 @@ function configCard(p) {
   h += sec("Budget");
   h += row("Time budget (hours)", cfgInput(p, "time_budget_hours", c.time_budget_hours, 'type="number" min="1" max="168" style="width:90px"'));
   h += row("Max experiments", cfgInput(p, "max_experiments", c.max_experiments, 'type="number" min="1" max="1000" style="width:90px"'));
+  if (c.arxiv_query_default !== undefined) h += row("arXiv search", cfgInput(p, "arxiv_query", c.arxiv_query, `type="text" placeholder="${esc(c.arxiv_query_default)}" style="width:320px"`), "What the daily arXiv scan looks for. Blank uses the competition's task and metric (shown greyed); say what the competition is really about when that's off, e.g. \"large neighborhood search program synthesis\".");
   h += row("Round time limit (min)", cfgInput(p, "round_time_limit_minutes", c.round_time_limit_minutes, 'type="number" min="5" max="1440" style="width:90px"'),
     "How long one round's full run may take before it is stopped. Colab rounds keep running on the VM through a dropped connection until this limit.");
   h += sec("What you told setup");
@@ -1106,7 +1127,7 @@ function bestCell(p) {
     ? `<b class="mono" style="color:var(--accent)">${fmtM(lb.value)}</b> <span class="sub">on Kaggle${lb.round ? ` · R${esc(lb.round)}` : ""}</span>`
     : p.best ? `<b class="mono" style="color:var(--accent)">${fmtM(p.best.metric)}</b> <span class="sub">local · ${esc(p.best.id)}</span>` : `<span class="dim">no score yet</span>`;
   const sk = (p.overnight || {}).shakeup;
-  if (sk && sk.verdict) h += `<div class="sub" title="${esc(shakeTitle(sk))}" style="${sk.level === "movement" ? "color:var(--amber)" : ""}">${sk.level === "movement" ? "⚠ " : ""}shake-up: ${esc(sk.verdict)}</div>`;
+  if (sk && sk.verdict) h += `<div class="sub" title="${esc(shakeTitle(sk))}" style="${sk.level === "movement" ? "color:var(--amber)" : ""}">${sk.level === "movement" ? "⚠ " : ""}shake-up: ${esc(sk.verdict)}${shakeInfo("shake:" + p.id)}</div>`;
   const vlast = [...p.experiments].reverse().find(e => e.vault && e.vault.status === "measured");
   if (vlast) h += `<div class="sub">vault ${vaultCell(vlast)} · ${esc(vlast.id)}</div>`;
   if (last) {
@@ -1134,7 +1155,7 @@ function latestCell(p) {
   const u = headline(p);
   const e = u || (p.timeline || []).find(x => ["submission", "experiment", "claude"].includes(x.kind));
   if (!e) return `<span class="dim">nothing yet</span>`;
-  return `<div>${u && isNewU(u.ts) ? '<span class="new" style="display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--red);margin-right:4px"></span>' : ""}<b>${esc(u ? updTitle(u, p) : e.title)}</b> <span class="dim">${when(e.ts)}</span></div><div class="sub" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">${esc(e.detail)}</div>${u ? `<a class="sub" href="#" data-act="bell-open" data-val="updates" data-key="upd:${esc(p.id)}">all updates →</a>` : ""}`;
+  return `<div>${u && isNewU(u.ts) ? '<span class="new" style="display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--red);margin-right:4px"></span>' : ""}<b>${esc(u ? updTitle(u, p) : e.title)}</b> <span class="dim">${when(e.ts)}</span></div><div class="sub" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">${esc(e.detail)}</div>${u ? `<a class="sub link" href="#" data-act="bell-open" data-val="updates" data-key="upd:${esc(p.id)}" title="Every update for this competition, newest first">all updates</a>` : ""}`;
 }
 function nextCell(p) {
   const o = p.overnight || {}, err = p.issues.find(i => i.level === "error");
@@ -1171,9 +1192,14 @@ function endedBadge(p) { return ended(p) ? `<span class="badge" title="Kaggle's 
 function projectCard(p) {
   const exps = p.experiments, imp = exps.filter(e => e.status === "improved").length;
   const untested = p.hypotheses.filter(h => !h.tested && h.status !== "rejected").length;
-  const s = p.scheduler;
-  const sched = s ? `${badge(s.state)}${s.installed && !s.targets_this_dir ? ' <span class="dim">(other dir)</span>' : ""}` : '<span class="dim">no scheduler (repo project)</span>';
+  const s = p.scheduler, end = ended(p), comp = (p.overnight && p.overnight.competition) || {};
+  const otherDir = s && s.installed && !s.targets_this_dir ? ' <span class="dim" title="The background watcher for this competition runs for another folder with the same competition, not this one.">(for another folder)</span>' : "";
+  let sched = s ? `${badge(s.state)}${otherDir}` : '<span class="dim">no scheduler (repo project)</span>';
+  if (end && comp.retired) sched = `<span class="badge b-gray" title="${esc(comp.retired.reason)}">stopped</span> <span class="dim">${esc(comp.retired.at.slice(0, 10))}: nothing left to do</span>`;
+  else if (end && s && s.installed && s.targets_this_dir) sched = `<span class="badge b-gray" title="It checks the last submission scores and writes the close report, then stops by itself.">finishing</span> <span class="dim">stops once the last scores are in</span>`;
+  else if (end) sched = `<span class="dim">not running: the competition ended</span>`;
   const dl = p.overnight && p.overnight.competition.deadline;
+  const report = p.overnight && p.overnight.close_report;
   return `<div class="card"><div class="hd">${badge(p.state)}<a class="title trunc" href="${hashOf({ view: S.route.view, p: p.id })}">${esc(p.name)}</a><span class="right">${endedBadge(p)}${kindBadges(p)}</span></div>
     <div class="bd"><div class="sub mono trunc" title="${esc(p.location)}">${shortPath(p.location)}</div>
     <div class="grid g4 mt" style="grid-template-columns:repeat(4,1fr);gap:6px;text-align:center">
@@ -1183,8 +1209,9 @@ function projectCard(p) {
       <div><div class="v mono" style="font-size:14px;font-weight:700;color:var(--accent);padding-top:3px">${p.best ? fmtM(p.best.metric) : "—"}</div><div class="dim">best${p.best ? " " + esc(p.best.id) : ""}</div>${dirTag(p)}</div>
     </div>
     <div class="flex mt sub">Scheduler: ${sched}<span class="right">active ${when(p.last_activity_at)}</span></div>
-    ${p.overnight && p.overnight.sensors && p.overnight.sensors.next_cycle_at ? `<div class="sub">Next sensor cycle: ${when(p.overnight.sensors.next_cycle_at)}${p.overnight.sensors.monitor_alive ? "" : ' <span class="dim">(monitor not running)</span>'}</div>` : ""}
+    ${!end && p.overnight && p.overnight.sensors && p.overnight.sensors.next_cycle_at ? `<div class="sub">Next sensor cycle: ${when(p.overnight.sensors.next_cycle_at)}${p.overnight.sensors.monitor_alive ? "" : ' <span class="dim">(monitor not running)</span>'}</div>` : ""}
     ${dl ? `<div class="sub">⏳ Deadline: <b>${esc(countdown(dl))}</b> <span class="dim">(${esc(dl.slice(0, 10))})</span></div>` : ""}
+    ${report ? `<div class="mt"><a class="btn" href="${hashOf({ view: "report", p: p.id })}" title="What the competition taught: finals, public vs private, whose work the score was, proposed lessons">📄 Close report</a> <span class="dim">written ${when(report.written_at)}</span></div>` : end ? '<div class="sub mt dim">No close report: it is written once Kaggle shows private scores for this project\'s submissions.</div>' : ""}
     ${p.temp_demo ? `<div class="sub mt">🧪 The demo, in a temporary folder: open its runs here, or <code>cd ${shortPath(p.root)}</code> for <code>researchforge validate run-001</code>. The system deletes the folder sooner or later.</div>` : ""}
     ${issues(p.issues, ["error", "warn"])}</div></div>`;
 }
@@ -1715,11 +1742,13 @@ function shakeTitle(sk) {
   return [`Public board's top ${sk.teams} read ${sk.fetched_at || "?"}: best ${fmtM(sk.top)}, lead ${fmtM(sk.lead)}, spread ${fmtM(sk.spread)}.`,
     n.value != null ? `Noise of a public score: ${fmtM(n.value)} (${n.kind}) from ${n.source}.` : "No noise measure yet: it comes from a vault score or the same round submitted twice."].join("\n");
 }
+// What "shake-up" means, for someone who hasn't met the word.
+const shakeInfo = key => `<details class="info" ${det("info:" + key, false)}><summary>ⓘ what's this?</summary><div><b>Shake-up</b> is how much the leaderboard order may change when the competition ends. The public board is scored on part of the test set; the final (private) ranking uses the rest, so teams close together on the public board can swap places.<br><b>"top 10 within 0.0015"</b>: the ten best public scores are no more than 0.0015 apart. <b>"lead"</b>: the gap between 1st and 2nd. When those gaps are smaller than a score's noise (how much it moves from chance alone), the final order among those teams is close to luck, so expect movement. "no private split" means the public score is the final one.</div></details>`;
 function shakeCard(ps) {
   const p = ps.find(x => x.overnight && x.overnight.shakeup), sk = p && p.overnight.shakeup;
   if (!sk) return "";
   const color = sk.level === "movement" ? "var(--amber)" : sk.level === "stable" ? "var(--green)" : "var(--muted)";
-  return `<div class="bd" style="border-bottom:1px solid var(--border)"><b style="color:${color}">Shake-up meter</b> <span class="sub">${esc(sk.verdict)}</span><div class="dim" style="font-size:11px;white-space:pre-line">${esc(shakeTitle(sk))}</div></div>`;
+  return `<div class="bd" style="border-bottom:1px solid var(--border)"><b style="color:${color}">Shake-up meter</b> <span class="sub">${esc(sk.verdict)}</span>${shakeInfo("shakecard:" + p.id)}<div class="dim" style="font-size:11px;white-space:pre-line">${esc(shakeTitle(sk))}</div></div>`;
 }
 // The final-pick assistant (roadmap 1.7): the trusted best, and a hedge from another family.
 function picksCard(ps) {
@@ -1727,7 +1756,7 @@ function picksCard(ps) {
   if (!fp) return "";
   const name = e => e ? `<b>${e.round != null ? "R" + e.round : esc(e.description.slice(0, 50))}</b> <span class="sub">public ${fmtM(e.public)}${e.vault != null ? ` · vault ${fmtM(e.vault)}` : ""} · family ${esc(e.family)}</span>` : '<span class="dim">none</span>';
   const luck = fp.public_only.length ? `<div class="sub" style="color:var(--amber)">Public-only gains, inside the noise: ${fp.public_only.map(e => esc(e.round != null ? "R" + e.round : e.description.slice(0, 30)) + " " + fmtM(e.public)).join(", ")}</div>` : "";
-  return `<div class="bd" style="border-bottom:1px solid var(--border)"><b>Suggested finals</b> <span class="sub">chosen by ${esc(fp.basis)}; you select them on Kaggle</span>
+  return `<div class="bd feature" style="margin:8px 12px"><div class="title" style="color:var(--accent)">★ Suggested finals <span class="sub">the two submissions to select as your finals on Kaggle · chosen by ${esc(fp.basis)}</span></div>
     <div>1. ${name(fp.first)}</div><div>2. ${name(fp.second)} <span class="dim">(hedge: another family)</span></div>${luck}${fp.notes.filter(n => !/public-only/.test(n)).map(n => `<div class="dim" style="font-size:11px">${esc(n)}</div>`).join("")}</div>`;
 }
 function vSubs() {
@@ -1743,7 +1772,7 @@ function vSubs() {
     const left = daily ? ` · ${daily.remaining} left today (resets ${esc(new Date(daily.resets_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }))})` : "";
     h += `<details class="card mb" ${det(k, true)}><summary><span class="title">${esc(slug)}</span><span class="sub">${best.items.length} submissions${left}</span>
       <span class="right flex sub">${best.status === "pending" ? "not fetched yet" : `${esc(best.source || "")} · ${when(best.fetched_at)}`} <button data-act="subs" data-id="${ps[0].id}" ${S.busy.has(k) ? "disabled" : ""}>${S.busy.has(k) ? "Fetching…" : "Refresh"}</button></span></summary>`;
-    h += shakeCard(ps) + picksCard(ps);
+    h += picksCard(ps) + shakeCard(ps);
     if (best.error) h += `<div class="bd">${issues([{ level: "error", message: "Kaggle CLI: " + best.error, hint: best.items.length ? "showing the last good listing" : "" }])}</div>`;
     h += items.length ? `<div class="tbl"><table><thead><tr><th>Ref</th><th>File</th><th>Description</th><th>Date</th><th>Status</th><th>Public</th><th>Private</th></tr></thead><tbody>${items.map(s =>
       `<tr><td class="mono">${esc(s.ref)}</td><td class="trunc">${esc(s.file)}</td><td class="trunc sub" title="${esc(s.description)}">${esc(s.description)}</td><td class="sub" style="white-space:nowrap">${esc((s.date || "").replace("T", " ").slice(0, 16))}</td>
@@ -1752,6 +1781,41 @@ function vSubs() {
     h += `</details>`;
   }
   return h;
+}
+
+// ── Close report ───────────────────────────────────────────────────────────
+// Just enough Markdown for the close report: headings, lists, tables, bold, code.
+function mdInline(t) { return esc(t).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/`([^`]+)`/g, "<code>$1</code>"); }
+function mdHtml(src) {
+  const out = []; let list = "", rows = [];
+  const flush = () => {
+    if (list) { out.push(`</${list}>`); list = ""; }
+    if (rows.length) {
+      const cells = r => r.replace(/^\||\|$/g, "").split("|").map(c => c.trim());
+      const body = rows.filter(r => !/^\|[\s|:-]+\|$/.test(r));
+      out.push(`<div class="tbl"><table><thead><tr>${cells(body[0]).map(c => `<th>${mdInline(c)}</th>`).join("")}</tr></thead><tbody>${body.slice(1).map(r => `<tr>${cells(r).map(c => `<td>${mdInline(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`);
+      rows = [];
+    }
+  };
+  for (const line of String(src || "").split("\n")) {
+    let m;
+    if (/^\|/.test(line)) { if (list) { out.push(`</${list}>`); list = ""; } rows.push(line.trim()); continue; }
+    if (rows.length) flush();
+    if ((m = line.match(/^(#{1,3})\s+(.*)/))) { flush(); out.push(`<h${m[1].length}>${mdInline(m[2])}</h${m[1].length}>`); }
+    else if ((m = line.match(/^\s*(?:[-*]|\d+\.)\s+(.*)/))) { const kind = /^\s*\d+\./.test(line) ? "ol" : "ul"; if (list !== kind) { flush(); out.push(`<${kind}>`); list = kind; } out.push(`<li>${mdInline(m[1])}</li>`); }
+    else if (!line.trim()) flush();
+    else { flush(); out.push(`<p>${mdInline(line)}</p>`); }
+  }
+  flush();
+  return out.join("");
+}
+function vReport() {
+  const p = projects().find(x => x.id === S.route.p) || allProjects().find(x => x.id === S.route.p);
+  const r = p && p.overnight && p.overnight.close_report;
+  if (!r) return `<div class="empty">No close report for this project. It is written once the competition has ended and Kaggle shows private scores. <a href="${hashOf({ view: "home" })}">Back to Home</a></div>`;
+  return `<div class="sub mb"><a href="${hashOf({ view: "home" })}" class="link" style="font-weight:400">Back to Home</a> · <code>${esc(r.path)}</code> · written ${when(r.written_at)}</div>
+    <div class="card mb"><div class="bd md">${mdHtml(r.md)}</div></div>
+    ${r.lessons ? `<div class="card feature mb"><div class="hd title">Proposed lessons <span class="sub">status: proposed; they go into the lessons ledger only on your yes</span></div><div class="bd"><pre class="mono" style="white-space:pre-wrap;margin:0">${esc(r.lessons)}</pre></div></div>` : ""}`;
 }
 
 // ── Timeline ───────────────────────────────────────────────────────────────

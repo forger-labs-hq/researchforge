@@ -317,6 +317,13 @@ def _ended_at(d: Path) -> str | None:
     return ended.isoformat() if ended else None
 
 
+def _retired(d: Path) -> dict[str, Any] | None:
+    """When the watcher of an ended competition stopped for good, and why."""
+    from researchforge.kaggle.control import retired
+
+    return retired(d)
+
+
 def _kernel_board_view(d: Path) -> dict[str, Any] | None:
     """The public-notebook board the kernel watcher keeps (kernel_board), trimmed."""
     from researchforge.kaggle.kernel_board import load_board
@@ -947,6 +954,9 @@ def _read_overnight(d: Path, slug: str, sibling_setups: list[str]) -> dict[str, 
     except Exception as exc:  # a hand-edited file must not blank the dashboard
         control, open_qs = None, []
         _issue(issues, "warn", f"loop control unreadable: {type(exc).__name__}: {exc}")
+    if _ended_at(d) is not None:
+        # Nothing can be answered usefully after the deadline; the monitor closes them.
+        waiting_input, open_qs = None, []
     if open_qs:
         waiting_input = {
             "written_at": open_qs[0].created_at,
@@ -1018,11 +1028,13 @@ def _read_overnight(d: Path, slug: str, sibling_setups: list[str]) -> dict[str, 
             f"{slug} in Claude Code or Cursor",
         )
     elif not setup:
-        msg = "no overnight_setup.json — this directory only holds watcher/monitor state"
-        hint = ""
         if sibling_setups:
-            hint = f"The set-up project for {slug} is at {sibling_setups[0]}"
-        _issue(issues, "warn" if sibling_setups else "info", msg, hint)
+            msg = "a copy holding only watcher state: the project itself is elsewhere"
+            hint = f"Open the project at {sibling_setups[0]}"
+        else:
+            msg = "only watcher state here: this competition was never set up in this folder"
+            hint = f"Set it up with /overnight {slug} in Claude Code or Cursor"
+        _issue(issues, "info", msg, hint)
     if not pool and (d / "pending_hypotheses.json").exists() is False:
         _issue(
             issues,
@@ -1074,6 +1086,7 @@ def _read_overnight(d: Path, slug: str, sibling_setups: list[str]) -> dict[str, 
             "deadline": _norm_ts(meta.get("deadline")),
             # Set once the deadline has passed: no more rounds or submissions.
             "ended": _ended_at(d),
+            "retired": _retired(d),
             "is_code_competition": bool(meta.get("is_code_competition")),
             "url": f"https://www.kaggle.com/competitions/{slug}",
         },
@@ -1125,6 +1138,7 @@ def _read_overnight(d: Path, slug: str, sibling_setups: list[str]) -> dict[str, 
         "submit_queue": _submit_queue(d),
         "shakeup": _shakeup(d),
         "final_picks": _final_picks(d),
+        "close_report": _close_report(d),
         "token_calls": _read_tokens(d, issues),
         "files": files,
         "last_activity_ts": max(activity) if activity else None,
@@ -1742,6 +1756,22 @@ def _timeline(p: dict[str, Any], notifications: list[dict[str, Any]]) -> list[di
     return ev[:300]
 
 
+def _close_report(d: Path) -> dict[str, Any] | None:
+    """The close report and its proposed lessons, for the dashboard's Close report page."""
+    from researchforge.kaggle.close_report import LESSONS_FILE, REPORT_MD
+
+    md = d / REPORT_MD
+    if not md.is_file():
+        return None
+    try:
+        text = md.read_text(encoding="utf-8")[:60_000]
+        lessons = d / LESSONS_FILE
+        notes = lessons.read_text(encoding="utf-8")[:30_000] if lessons.is_file() else ""
+    except OSError:
+        return None
+    return {"md": text, "lessons": notes, "path": str(md), "written_at": _iso(_mtime(md))}
+
+
 def _final_picks(d: Path) -> dict[str, Any] | None:
     """The final-pick suggestion (roadmap 1.7), from saved files only."""
     from researchforge.kaggle import final_picks
@@ -2112,9 +2142,9 @@ def _build_project(
         category = "research"
     else:
         category = "repository"
-    questions = _questions(
-        od if o else None, loc.repo_dir if r else None, experiments, slug or name
-    )
+    # An ended competition asks nothing more: its questions are closed by the monitor.
+    live_od = od if o and not (o.get("competition") or {}).get("ended") else None
+    questions = _questions(live_od, loc.repo_dir if r else None, experiments, slug or name)
     proj: dict[str, Any] = {
         "id": pid,
         "name": name,

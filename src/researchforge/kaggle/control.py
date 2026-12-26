@@ -115,6 +115,24 @@ def resume(artifacts_dir: Path) -> LoopControl:
     return ctl
 
 
+def feed_update(artifacts_dir: Path, title: str, message: str) -> None:
+    """Put an update on the dashboard (Updates, the card's Latest) without a phone push.
+
+    The notification level decides what reaches the phone; the dashboard shows all of
+    it. At the default level "ideas" were never logged at all, so a competition whose
+    watcher found 8 new notebooks and 8 ideas showed only its morning briefing (Santa).
+    """
+    from researchforge.notifications.service import Notification, _append_notification_log
+
+    slug = artifacts_dir.name.removeprefix(".overnight_")
+    _append_notification_log(
+        Notification(
+            title=f"ResearchForge: {title} ({slug})", message=message[:300], priority="low"
+        ),
+        False,
+    )
+
+
 def should_notify(artifacts_dir: Path | None, category: str) -> bool:
     """True if this competition's notification level lets ``category`` through."""
     level: NotificationLevel = (
@@ -669,25 +687,86 @@ def competition_ended(artifacts_dir: Path, now: datetime | None = None) -> datet
 
 
 def withdraw_offers_after_end(artifacts_dir: Path) -> list[str]:
-    """Close the open submission questions of a competition that has ended.
+    """Close every open question of a competition that has ended. Returns the ids closed.
 
-    Kaggle takes no submissions after the deadline, so a "yes" could only fail.
-    Returns the ids closed.
+    Kaggle takes no submissions after the deadline, so a "yes" could only fail, and no
+    other answer (a compute choice, a next step) changes anything either: ended cards
+    still said "2 question(s) wait for your answer" weeks after the end (Gemma).
     """
     ended = competition_ended(artifacts_dir)
     if ended is None:
         return []
     closed = []
     for item in open_interactions(artifacts_dir):
-        if item.kind == "submission_approval":
-            dismiss(
-                artifacts_dir,
-                item.id,
-                f"withdrawn: the competition ended {ended.astimezone():%d %b %Y}, so Kaggle "
-                "takes no more submissions",
-            )
-            closed.append(item.id)
+        why = (
+            "so Kaggle takes no more submissions"
+            if item.kind == "submission_approval"
+            else "so the answer would change nothing"
+        )
+        dismiss(
+            artifacts_dir,
+            item.id,
+            f"withdrawn: the competition ended {ended.astimezone():%d %b %Y}, {why}",
+        )
+        closed.append(item.id)
     return closed
+
+
+RETIRED_FILE = "watcher_retired.json"
+
+
+def watcher_done(artifacts_dir: Path) -> str:
+    """Why the background watcher of an ended competition can stop now, or "".
+
+    After the deadline it only waits for the last scores: until the close report is
+    written, or SCORING_GRACE_DAYS have passed with no submission still being scored.
+    """
+    from datetime import UTC, timedelta
+
+    ended = competition_ended(artifacts_dir)
+    if ended is None:
+        return ""
+    from researchforge.kaggle.submission import leaderboard_by_round
+
+    if any(v.get("status") == "pending" for v in leaderboard_by_round(artifacts_dir).values()):
+        return ""
+    when = f"the competition ended {ended.astimezone():%d %b %Y}"
+    if (artifacts_dir / "close_report.json").exists():
+        return f"{when} and its close report is written"
+    if datetime.now(UTC) - ended >= timedelta(days=SCORING_GRACE_DAYS):
+        return f"{when}; nothing has been left to score for {SCORING_GRACE_DAYS} days"
+    return ""
+
+
+def retired(artifacts_dir: Path) -> dict[str, Any] | None:
+    """When and why the watcher stopped for good, if it did."""
+    data = read_json(artifacts_dir / RETIRED_FILE, None)
+    return data if isinstance(data, dict) and data.get("at") else None
+
+
+def retire_watcher(artifacts_dir: Path, slug: str, why: str) -> str:
+    """Record that the watcher stopped for good and remove its background service.
+
+    On macOS removing the launchd job ends this very process, so the record is written
+    first. Returns what was done.
+    """
+    import subprocess
+    import sys
+
+    atomic_write_json(
+        artifacts_dir / RETIRED_FILE,
+        {"at": datetime.now().isoformat(timespec="seconds"), "reason": why},
+    )
+    if sys.platform == "darwin":
+        label = f"com.researchforge.watcher.{slug}"
+        plist = Path.home() / "Library" / "LaunchAgents" / f"{label}.plist"
+        plist.unlink(missing_ok=True)
+        subprocess.run(["launchctl", "remove", label], capture_output=True, check=False)
+        return f"removed {label}"
+    from researchforge.kaggle import service_install
+
+    _, detail = service_install.uninstall(sys.platform, slug)
+    return f"removed {detail}"
 
 
 # Sensors that only make sense while a competition takes rounds and submissions.

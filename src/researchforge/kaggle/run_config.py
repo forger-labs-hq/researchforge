@@ -33,6 +33,7 @@ EDITABLE = (
     "ntfy_topic",
     "ntfy_machine_topic",
     "round_time_limit_minutes",
+    "arxiv_query",
 )
 # How long one round's full run may take; the old fixed limit was 30 minutes.
 DEFAULT_ROUND_MINUTES = 30
@@ -49,6 +50,20 @@ ALERT_LABELS = {
     "briefing": "the morning briefing",
     "alert": "failures that need you",
 }
+
+
+def arxiv_query(d: Path, own: bool = True) -> str:
+    """The daily arXiv scan's search: the project's own (Run configs), else built from
+    the competition's task and metric, else its name."""
+    if own:
+        mine = str(_setup(d).get("arxiv_query") or "").strip()
+        if mine:
+            return mine
+    meta = read_json(d / "competition_metadata.json", {}) or {}
+    meta = meta if isinstance(meta, dict) else {}
+    topic = " ".join(str(meta.get(k) or "") for k in ("task_type", "metric_name")).strip()
+    slug = d.name.removeprefix(".overnight_")
+    return f"{topic or 'kaggle ' + slug.replace('-', ' ')} machine learning"
 
 
 def change_via() -> str:
@@ -217,6 +232,16 @@ def set_ntfy_topic(d: Path, topic: str, via: str = "") -> tuple[str, str]:
     return before, topic.strip()
 
 
+def set_arxiv_query(d: Path, query: str, via: str = "") -> tuple[str, str]:
+    """What the daily arXiv scan searches for; blank = built from the competition's facts."""
+    setup = _setup(d)
+    before = str(setup.get("arxiv_query") or "")
+    setup["arxiv_query"] = " ".join(query.split())[:200]
+    atomic_write_json(d / "overnight_setup.json", setup)
+    record_change(d, "arxiv_query", before, setup["arxiv_query"], via)
+    return before, setup["arxiv_query"]
+
+
 def set_control(d: Path, field: str, value: Any, via: str = "") -> tuple[Any, Any]:
     from researchforge.kaggle import control
 
@@ -320,6 +345,8 @@ def set_field(d: Path, field: str, value: Any, via: str = "") -> tuple[Any, Any]
         return set_setup_number(d, field, value, via)
     if field == "ntfy_topic":
         return set_ntfy_topic(d, str(value), via)
+    if field == "arxiv_query":
+        return set_arxiv_query(d, str(value), via)
     if field == "ntfy_machine_topic":
         return set_machine_topic(d, str(value), via)
     if field == "round_time_limit_minutes":
@@ -398,6 +425,8 @@ def config_view(d: Path) -> dict[str, Any]:
         "submission_policy": ctl.submission_policy,
         "submission_policies": list(control.SUBMISSION_POLICIES),
         "ntfy_topic": str(setup.get("ntfy_topic") or ""),
+        "arxiv_query": str(setup.get("arxiv_query") or ""),
+        "arxiv_query_default": arxiv_query(d, own=False),
         "notify": notify_view(d),
         "round_time_limit_minutes": int(round_time_limit_seconds(d) // 60),
         "answers": [
