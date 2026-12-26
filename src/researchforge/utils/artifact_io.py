@@ -13,6 +13,8 @@ from typing import Any
 
 import yaml
 
+from researchforge.ai import tolerant_yaml
+
 MAX_ARTIFACT_BYTES = 2_000_000
 
 
@@ -30,7 +32,7 @@ def load_artifact(path: Path, max_bytes: int = MAX_ARTIFACT_BYTES) -> dict[str, 
     is_json = path.suffix.lower() == ".json"
     try:
         # YAML is a JSON superset, so non-.json files go through safe_load.
-        data = json.loads(text) if is_json else yaml.safe_load(text)
+        data = json.loads(text) if is_json else tolerant_yaml.safe_load(text)
     except (json.JSONDecodeError, yaml.YAMLError) as exc:
         raise ArtifactLoadError(f"Could not parse {path.name}: {exc}") from exc
 

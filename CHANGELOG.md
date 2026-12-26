@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+## 0.4.40 — Unquoted arXiv ids no longer block a local model's hypotheses (2026-12-26)
+
+- **Paper ids stay exactly as written.** With 0.4.38's colon fix in place, benchmarks'
+  real qwen3:8b run (26 Dec) parsed the YAML but still imported no hypotheses. The
+  model wrote arXiv ids unquoted (`1907.02046`), so YAML read them as numbers and
+  `supporting_paper_ids` refused them. That happened on both the grounded
+  (`synthesize --from-results`) and the own-knowledge paths, so 0 rounds ran.
+  Converting the number back can't work: `2401.00010` would come back as
+  `2401.0001`. Now the values under `paper_id`, `paper_ids`, `supporting_paper_ids`,
+  `contradicting_paper_ids` and `arxiv_id` are read as the text written, trailing zeros
+  and version suffixes included. This applies to the model's replies and to every
+  imported artifact. Every other field keeps YAML's own types.
+
 ## 0.4.39 — A round can't change how its results are judged (2026-12-26)
 
 - **Guarded evals (roadmap 4.2).** A repository experiment that edits the files that
