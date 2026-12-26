@@ -105,7 +105,7 @@ def _exact(scores: dict[str, dict[int, float]]) -> bool:
 
 def split(art: Path) -> dict[str, Any] | None:
     """The credit split of the best trusted score, or None with nothing scored."""
-    from researchforge.kaggle.diagnosis import new_public_sources, side_of
+    from researchforge.kaggle.diagnosis import new_public_sources, recorded_split, side_of
 
     minimize = _minimize(art)
     rounds = _rounds(art)
@@ -139,7 +139,11 @@ def split(art: Path) -> dict[str, Any] | None:
         side = side_of(art, rounds[cur], fresh, logs)
         gain = gain_of(cur)
         beats = gain is not None and gain > (noise or 0.0)
-        if beats and gain is not None:
+        split = recorded_split(art, cur)
+        if beats and split is not None:  # recorded amounts: exact, a mixed round split too
+            added["public"] += split["public"]
+            added["own"] += split["own"]
+        elif beats and gain is not None:
             added[side] += gain
         steps.append({"round": cur, "side": side, "gain": gain, "beats_noise": beats})
     # RF's best own change anywhere: the own round that added most over its parent.

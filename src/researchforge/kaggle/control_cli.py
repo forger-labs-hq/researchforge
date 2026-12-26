@@ -1237,6 +1237,34 @@ def final_picks_cmd(competition: SlugArg) -> None:
         typer.echo(line)
 
 
+@kaggle_app.command("split")
+def split_cmd(
+    competition: SlugArg,
+    round_num: Annotated[str, typer.Argument(help="The round, e.g. 336")],
+    public: Annotated[
+        float, typer.Option("--public", help="Gain from public work (an improvement, ≥ 0)")
+    ] = 0.0,
+    own: Annotated[float, typer.Option("--own", help="Gain from RF's own change (≥ 0)")] = 0.0,
+    note: Annotated[str, typer.Option("--note", help="Where the numbers come from")] = "",
+) -> None:
+    """Record how a round's gain splits between public work and RF's own change.
+
+    For a round whose log doesn't print the split: e.g. a merge that added 0 and a
+    search that won 2.75e-5 (--own 2.75e-5). The credit split and the diagnosis read
+    it before anything else. A round can also print `RF_SPLIT {"public": …, "own": …}`.
+    """
+    from researchforge.kaggle import diagnosis
+
+    if public < 0 or own < 0:
+        typer.secho(
+            "❌ Gains are improvements: give them as numbers ≥ 0", fg=typer.colors.RED, err=True
+        )
+        raise typer.Exit(1)
+    n = _round_number(round_num)
+    diagnosis.record_split(_artifacts(competition), n, public, own, note)
+    typer.secho(f"✅ R{n}: public {public:g}, own {own:g}", fg=typer.colors.GREEN)
+
+
 @kaggle_app.command("review")
 def review_cmd(
     competition: SlugArg,

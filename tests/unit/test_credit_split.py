@@ -118,7 +118,6 @@ def test_a_private_score_wins_and_a_public_rerun_is_all_public(tmp_path: Path) -
     [
         # Squares: newer outputs of public work already used are still public work.
         ("goodpjw2008 Hopper Records LB 22.08321; kozykappa LP Polish", "Pre-pulled", "public"),
-        ("Ross Wade, Growing Packings Code and Data (sq_engine, CC BY 4.0)", "hop", "public"),
         ("Own slp.hop (R100/R102 recipe); per-N gap targeting from inversion/x-per-puzzle-lb",
          "Micro-delta re-hop", "own"),
         ("penguin069 / nilanjansaha123 public notebook outputs; own slp.hop", "Pool", "mixed"),
@@ -151,3 +150,32 @@ def test_an_unmeasured_noise_is_said_out_loud(tmp_path: Path) -> None:
     assert s is not None and s["best"]["basis"] == "public" and not s["exact"]
     assert "noise not measured" in s["sentence"]
     assert "those gains can't be told from luck" in s["sentence"]
+
+
+def test_a_recorded_split_wins_over_every_rule(tmp_path: Path) -> None:
+    """Squares R338: titled "Merge Hopper 08318", but the merge added 0 and the hop won."""
+    from researchforge.kaggle import diagnosis
+
+    rows = [
+        (1, None, "own baseline", "base", 22.0832),
+        (2, 1, "goodpjw2008 Hopper Records LB 22.08318", "Merge Hopper 08318 + hop n=935", 22.0831),
+        (3, 2, "own hop", "hop + new union-register download", 22.0830),
+    ]  # fmt: skip
+    d = _project(tmp_path, rows, [_sub(1, 22.0832), _sub(3, 22.0830)])
+    assert credit.split(d)["line"][1]["side"] == "public"  # the credit rule alone
+    diagnosis.record_split(d, 2, public=0.0, own=1e-4, note="the merge added nothing")
+    diagnosis.record_split(d, 3, public=6e-5, own=4e-5, note="part each")
+    s = credit.split(d)
+    assert {x["round"]: x["side"] for x in s["line"]}[2] == "own"
+    assert s["own_added"] == pytest.approx(1.4e-4) and s["mixed_added"] == 0.0
+
+
+def test_an_open_source_tool_is_our_search_unless_run_unchanged() -> None:
+    tool = {
+        "round_num": 5,
+        "patch_description": "sq_engine plain hop",
+        "source_credit": "Ross Wade, Growing Packings Code and Data (sq_engine, CC BY 4.0)",
+    }
+    assert round_side(tool, {5: []}) == "own"
+    rerun = {**tool, "source_credit": "lns.cpp by prvsiyan (MIT), run unchanged from its output"}
+    assert round_side(rerun, {5: []}) == "public"  # fmt: skip

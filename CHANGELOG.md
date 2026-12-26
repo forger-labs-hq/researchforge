@@ -33,6 +33,16 @@
   diagnosis and the credit split alike. Reported by the Kaggle chat from the kernel
   logs; 0.4.45's diagnosis and 0.4.47's split had credited RF with 4 and 2 of those
   instructions.
+- **A round's split can be recorded exactly, and it wins over every rule.**
+  `researchforge kaggle split <competition> <round> --public X --own Y` records it, or a
+  round prints `RF_SPLIT {"public": …, "own": …}`. A mixed round adds each part to the
+  right total. This is for rounds whose split lives only in notes. Checked on a copy of
+  Squares' records with the Kaggle chat's split for R313–R339: public 0.00354 and own
+  6.0e-5, against the rules' guess of own 3.3e-5. Credit text can't tell "Merge Hopper
+  08318" (the merge added 0; RF's hop won 2.75e-5) from a merge that gained.
+- **An open-source tool run on our own targets is our search.** Ross Wade's sq_engine
+  (CC BY 4.0) counts as a tool, like a library. Someone's code run unchanged, or
+  re-run, is still public work.
 
 ## 0.4.49 — researchforge health: score a repository on what's lacking, after every pull (2026-12-27)
 

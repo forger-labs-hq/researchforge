@@ -187,8 +187,12 @@ def round_side(r: dict[str, Any], fresh: dict[int, list[str]]) -> str:
         return "mixed" if refreshed else "own"
     if fresh.get(r["round_num"]):
         return "public"
+    if _OUTSIDE_CODE.search(credit) and _UNCHANGED.search(credit):
+        return "public"  # someone's code run as published ("run unchanged", "re-run")
     if _OUTSIDE_CODE.search(credit):
-        return "public"  # outside code under a licence, e.g. "(sq_engine, CC BY 4.0)"
+        # An open-source tool (Ross Wade's sq_engine, CC BY 4.0) run on our own targets is
+        # our search, like a library; its licence goes in the credit, not the split.
+        credit = _OUTSIDE_CODE_PART.sub(" ", credit)
     own = bool(_OWN.search(credit))
     # Public pools are read again every round, and they improve between rounds: a round
     # that searches them can gain from them alone (Santa R11: our search saved 0, the
@@ -207,6 +211,62 @@ def round_side(r: dict[str, Any], fresh: dict[int, list[str]]) -> str:
 
 
 _POOLS = re.compile(r"\b(?:program\s+)?pools?\s+by\b", re.I)
+_UNCHANGED = re.compile(r"\bunchanged\b|\bre-?run\b|\bverbatim\b", re.I)
+_OUTSIDE_CODE_PART = re.compile(
+    r"[^;]*(?:CC[ -]BY|MIT|Apache|GPL|licen[cs]e|code and data)[^;]*", re.I
+)
+SPLIT_FILE = "round_split.json"
+_SPLIT_LINE = re.compile(r"^RF_SPLIT (\{.*\})\s*$", re.M)
+
+
+def recorded_split(art: Path, n: int) -> dict[str, float] | None:
+    """A round's split as recorded: ``round_split.json`` (``kaggle split``), else an
+    ``RF_SPLIT {"public": …, "own": …}`` line its log printed. Gains are improvements
+    (positive = better), in the metric's own units."""
+    import json
+
+    from researchforge.kaggle.workspace import read_json
+
+    saved = read_json(art / SPLIT_FILE, {}) or {}
+    entry = saved.get(str(n)) if isinstance(saved, dict) else None
+    if isinstance(entry, dict):
+        return {k: float(entry.get(k) or 0.0) for k in ("public", "own")}
+    from researchforge.kaggle.benchmark_runner import kernel_log_text
+    from researchforge.kaggle.submission import round_outputs
+
+    ref = str(round_outputs(art, n).get("kernel_ref") or "").split("/")[-1]
+    for log in sorted((art / "kernel_outputs" / ref).glob("*.log")) if ref else []:
+        found = _SPLIT_LINE.findall(kernel_log_text(log))
+        if found:
+            try:
+                data = json.loads(found[-1])
+                return {k: float(data.get(k) or 0.0) for k in ("public", "own")}
+            except (ValueError, TypeError, AttributeError):
+                return None
+    return None
+
+
+def record_split(art: Path, n: int, public: float, own: float, note: str = "") -> None:
+    from datetime import datetime
+
+    from researchforge.kaggle.workspace import atomic_write_json, read_json
+
+    saved = read_json(art / SPLIT_FILE, {}) or {}
+    saved = saved if isinstance(saved, dict) else {}
+    saved[str(n)] = {
+        "public": public,
+        "own": own,
+        "note": note,
+        "at": datetime.now().isoformat(timespec="seconds"),
+    }
+    atomic_write_json(art / SPLIT_FILE, saved)
+
+
+def _side_from(split: dict[str, float]) -> str | None:
+    pub, own = split["public"] > 0, split["own"] > 0
+    return "mixed" if pub and own else "public" if pub else "own" if own else None
+
+
 _SOURCE_LINE = re.compile(r"^\s*(?:frontier\s+)?source (\S+): improved/filled (\d+) puzzles", re.M)
 _SAVED = re.compile(r"\bsaved (\d+)\b")
 
@@ -224,6 +284,12 @@ def log_side(art: Path, n: int, cache: dict[int, str | None] | None = None) -> s
     from researchforge.kaggle.benchmark_runner import kernel_log_text
     from researchforge.kaggle.submission import round_outputs
 
+    recorded = recorded_split(art, n)
+    if recorded is not None:
+        side_rec = _side_from(recorded)
+        if cache is not None:
+            cache[n] = side_rec
+        return side_rec
     side: str | None = None
     ref = str(round_outputs(art, n).get("kernel_ref") or "").split("/")[-1]
     logs = sorted((art / "kernel_outputs" / ref).glob("*.log")) if ref else []
@@ -296,7 +362,12 @@ def starting_point(art: Path, rows: list[dict[str, Any]], minimize: bool) -> dic
         if _better(m, record, minimize):
             g = _gain(record, m, minimize)
             side = side_of(art, r, fresh, logs)
-            steps[side] += g
+            split = recorded_split(art, r["round_num"])
+            if split is not None:
+                steps["public"] += split["public"]
+                steps["own"] += split["own"]
+            else:
+                steps[side] += g
             step_rows.append({"round": r["round_num"], "gain": g, "by": side})
             record = m
     p = prov.get(best["round_num"], {})
