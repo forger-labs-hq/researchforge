@@ -194,7 +194,13 @@ def sentence(s: dict[str, Any]) -> str:
         bar = f" ± {_fmt(b['noise'])}"
     else:
         bar = ", noise not measured"
-    who = "public work" if s["public_work"] else "public work plus RF's own changes"
+    who = (
+        "public work plus RF's own changes"
+        if s["own_added"] > 0
+        else "public work, with some rounds mixing in RF's own"
+        if s["mixed_added"] > 0
+        else "public work"
+    )
     text = (
         f"Best {_fmt(b['score'])} {b['basis']}{bar} (R{b['round']}): {who}. RF's own changes "
         f"on its line added {_delta(s['own_added'], b['score'])}"
