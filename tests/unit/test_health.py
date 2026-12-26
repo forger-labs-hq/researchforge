@@ -42,7 +42,28 @@ def _repo(tmp_path: Path, test_body: str = LEAKY_TEST, ruff: bool = True) -> Pat
     return root
 
 
-def test_an_unclosed_sqlite_connection_is_a_finding_even_when_tests_pass(tmp_path: Path) -> None:
+LEAKY_FILE = """
+def test_opens_a_file_and_never_closes_it(tmp_path):
+    f = open(tmp_path / "x.txt", "w")
+    f.write("x")
+    del f  # dropped, not closed
+
+def test_fine():
+    assert 1 + 1 == 2
+"""
+
+
+def test_an_unclosed_file_is_a_finding_even_when_tests_pass(tmp_path: Path) -> None:
+    root = _repo(tmp_path, LEAKY_FILE)
+    c = checks.check_tests(root, seconds=120)
+    assert c.status == "failed" and "2 passed" in c.summary
+    assert any("unclosed file" in f for f in c.findings)
+
+
+@pytest.mark.skipif(
+    sys.version_info < (3, 13), reason="sqlite3 warns about unclosed connections from 3.13"
+)
+def test_an_unclosed_sqlite_connection_is_a_finding(tmp_path: Path) -> None:
     root = _repo(tmp_path)
     c = checks.check_tests(root, seconds=120)
     assert c.status == "failed" and "2 passed" in c.summary
