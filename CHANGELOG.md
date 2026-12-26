@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.47 — One sentence says whose work the best score is (credit split) (2026-12-27)
+
 - **The credit split (roadmap 2.2): one sentence says whose work the best score is.**
   ResearchForge takes the best trusted score (a private score once Kaggle shows them,
   else the vault's, else the public score with its noise) and walks that round's line
