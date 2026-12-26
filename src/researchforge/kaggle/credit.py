@@ -105,7 +105,7 @@ def _exact(scores: dict[str, dict[int, float]]) -> bool:
 
 def split(art: Path) -> dict[str, Any] | None:
     """The credit split of the best trusted score, or None with nothing scored."""
-    from researchforge.kaggle.diagnosis import new_public_sources, round_side
+    from researchforge.kaggle.diagnosis import new_public_sources, side_of
 
     minimize = _minimize(art)
     rounds = _rounds(art)
@@ -118,6 +118,7 @@ def split(art: Path) -> dict[str, Any] | None:
     exact = _exact(scores)
     noise = 0.0 if exact else noise_of(art, basis)
     fresh = new_public_sources(art, list(rounds.values()))
+    logs: dict[int, str | None] = {}
     local = scores["local"]
 
     def gain_of(n: int) -> float | None:
@@ -135,7 +136,7 @@ def split(art: Path) -> dict[str, Any] | None:
     line.reverse()
     steps, added = [], {"own": 0.0, "mixed": 0.0, "public": 0.0}
     for cur in line:
-        side = round_side(rounds[cur], fresh)
+        side = side_of(art, rounds[cur], fresh, logs)
         gain = gain_of(cur)
         beats = gain is not None and gain > (noise or 0.0)
         if beats and gain is not None:
@@ -145,7 +146,7 @@ def split(art: Path) -> dict[str, Any] | None:
     own_gains = {
         m: g
         for m in rounds
-        if round_side(rounds[m], fresh) == "own" and (g := gain_of(m)) is not None and g > 0
+        if side_of(art, rounds[m], fresh, logs) == "own" and (g := gain_of(m)) is not None and g > 0
     }
     best_own = None
     if own_gains:

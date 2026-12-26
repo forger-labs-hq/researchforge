@@ -190,16 +190,65 @@ def round_side(r: dict[str, Any], fresh: dict[int, list[str]]) -> str:
     if _OUTSIDE_CODE.search(credit):
         return "public"  # outside code under a licence, e.g. "(sq_engine, CC BY 4.0)"
     own = bool(_OWN.search(credit))
+    # Public pools are read again every round, and they improve between rounds: a round
+    # that searches them can gain from them alone (Santa R11: our search saved 0, the
+    # goodpjw2008 pool filled 2 puzzles). Without the log's split, that's at least mixed.
+    pools = bool(_POOLS.search(credit))
     # What the credit names beyond what every round inherits: the line it builds on
     # ("Built on R1 <notebook> via R5"), the program pools it searches, its own earlier work.
     rest = _INHERITED.sub(" ", credit)
     rest = re.sub(r"\S+\.(?:py|csv|json|txt|parquet|sh|md|cpp)\b\)?", " ", rest).strip(" ;,.")
     names_public = bool(rest) and is_public_adoption(rest, "")
     if own:
-        return "mixed" if names_public or refreshed else "own"
+        return "mixed" if names_public or refreshed or pools else "own"
     if names_public:  # a public idea, tool or newer outputs of public work
         return "public"
-    return "mixed" if refreshed else "own"
+    return "mixed" if refreshed or pools else "own"
+
+
+_POOLS = re.compile(r"\b(?:program\s+)?pools?\s+by\b", re.I)
+_SOURCE_LINE = re.compile(r"^\s*(?:frontier\s+)?source (\S+): improved/filled (\d+) puzzles", re.M)
+_SAVED = re.compile(r"\bsaved (\d+)\b")
+
+
+def log_side(art: Path, n: int, cache: dict[int, str | None] | None = None) -> str | None:
+    """Whose work a round's gain was, from the split its own log prints, when it does.
+
+    Santa's rounds print what each program pool filled ("source <pool>: improved/filled N
+    puzzles") and what their own search saved ("… saved N"). The base fill (the first
+    source, the parent's own output or the sample) isn't a gain. Public when only the
+    pools improved, own when only the search did, mixed when both; None without the lines.
+    """
+    if cache is not None and n in cache:
+        return cache[n]
+    from researchforge.kaggle.benchmark_runner import kernel_log_text
+    from researchforge.kaggle.submission import round_outputs
+
+    side: str | None = None
+    ref = str(round_outputs(art, n).get("kernel_ref") or "").split("/")[-1]
+    logs = sorted((art / "kernel_outputs" / ref).glob("*.log")) if ref else []
+    if logs:
+        text = kernel_log_text(logs[0])
+        sources = _SOURCE_LINE.findall(text)
+        public = sum(
+            int(k)
+            for path, k in sources[1:]
+            if "/rf-" not in path and "sample_submission" not in path
+        )
+        saved = [int(x) for x in _SAVED.findall(text)]
+        if sources or saved:
+            own = sum(saved)
+            side = "mixed" if public and own else "public" if public else "own" if own else None
+    if cache is not None:
+        cache[n] = side
+    return side
+
+
+def side_of(
+    art: Path, r: dict[str, Any], fresh: dict[int, list[str]], cache: dict[int, str | None]
+) -> str:
+    """The log's split when the round printed one, else the credit-text rule."""
+    return log_side(art, int(r["round_num"]), cache) or round_side(r, fresh)
 
 
 # ---------------------------------------------------------------------------
@@ -234,6 +283,7 @@ def starting_point(art: Path, rows: list[dict[str, Any]], minimize: bool) -> dic
     }
     # Gain attribution: each new best's step, by whether its round brought in public work.
     fresh = new_public_sources(art, rows)
+    logs: dict[int, str | None] = {}
     steps = {"public": 0.0, "mixed": 0.0, "own": 0.0}
     record = None
     first = None
@@ -245,7 +295,7 @@ def starting_point(art: Path, rows: list[dict[str, Any]], minimize: bool) -> dic
             continue
         if _better(m, record, minimize):
             g = _gain(record, m, minimize)
-            side = round_side(r, fresh)
+            side = side_of(art, r, fresh, logs)
             steps[side] += g
             step_rows.append({"round": r["round_num"], "gain": g, "by": side})
             record = m
@@ -353,12 +403,13 @@ def _yield(
 ) -> tuple[list[float], list[int]]:
     """Per-round gain over the parent's score, for own changes or for public work."""
     fresh = new_public_sources(art, rows)
+    logs: dict[int, str | None] = {}
     scored = _scored(rows)
     metric = {r["round_num"]: r["full_metric"] for r in scored}
     first = scored[0]["round_num"] if scored else None
     gains, nums = [], []
     for r in scored:
-        side = round_side(r, fresh)
+        side = side_of(art, r, fresh, logs)
         if side == "mixed":
             continue  # neither line: its gain can't be split
         is_own = side == "own"

@@ -24,6 +24,15 @@
     32.51, scored 25.02 on the private board.
   - Not caught: Quantum R8, whose salt noise shows only in a later round's
     competition-specific log lines.
+- **Attribution reads the round's own split when its log prints one.** Santa's rounds
+  print what each public program pool filled ("source …: improved/filled N puzzles")
+  and what their own search saved ("… saved N"). Each round's side now comes from those
+  numbers. Without them, a credit naming "pools by …" counts as at least mixed, because
+  public pools are read again every round and improve in between. Santa's own searches
+  all saved 0 (R6, R9, R11, R12, R14): its gain is now 100% public work, in the
+  diagnosis and the credit split alike. Reported by the Kaggle chat from the kernel
+  logs; 0.4.45's diagnosis and 0.4.47's split had credited RF with 4 and 2 of those
+  instructions.
 
 ## 0.4.49 — researchforge health: score a repository on what's lacking, after every pull (2026-12-27)
 

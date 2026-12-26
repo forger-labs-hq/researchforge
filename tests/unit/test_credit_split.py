@@ -56,22 +56,46 @@ def _sub(n: int, public: float, private: str = "") -> dict:  # type: ignore[type
     }  # fmt: skip
 
 
-def test_santa_own_mixed_and_public_steps(tmp_path: Path) -> None:
+def test_santa_without_logs_pools_read_again_count_as_mixed(tmp_path: Path) -> None:
     subs = [_sub(12, 124423), _sub(21, 123872)]
     s = credit.split(_project(tmp_path, SANTA, subs))
     assert s is not None
     assert s["exact"] and s["best"]["round"] == 21 and s["best"]["basis"] == "public"
     sides = {x["round"]: x["side"] for x in s["line"]}
-    assert sides == {1: "public", 2: "public", 6: "public", 11: "own", 12: "mixed", 21: "public"}
-    assert (s["own_added"], s["mixed_added"]) == (2.0, 1.0)
-    assert s["sentence"].startswith(
-        "Best 123,872 public, an exact score (R21): public work plus RF's own changes. "
-        "RF's own changes on its line added +2, and rounds that also refreshed public outputs +1."
-    )
+    assert sides == {1: "public", 2: "public", 6: "public", 11: "mixed", 12: "mixed", 21: "public"}
+    assert (s["own_added"], s["mixed_added"]) == (0.0, 3.0)
     assert (
-        "RF's best own change: R11, +2 over its parent (124,426 → 124,424 locally)"
+        "RF's own changes on its line added +0, and rounds that also refreshed public "
         in (s["sentence"])
     )
+
+
+def test_the_rounds_own_log_split_decides(tmp_path: Path) -> None:
+    """Santa R11's log: the goodpjw2008 pool filled 2 puzzles, our search saved 0."""
+    d = _project(tmp_path, SANTA, [_sub(12, 124423), _sub(21, 123872)])
+    logs = {
+        11: ["source /kaggle/input/notebooks/me/rf-santa-2026-6b08c179/submission.csv: "
+             "improved/filled 1000 puzzles",
+             "source /kaggle/input/datasets/goodpjw2008/santa-2026-dag-lns-programs/x.csv: "
+             "improved/filled 2 puzzles",
+             "drop-3 closure LNS: 240/240 finished, saved 0 on 0 puzzles"],
+        12: ["source /kaggle/input/notebooks/me/rf-santa-2026-7a6bdf19/submission.csv: "
+             "improved/filled 1000 puzzles",
+             "drop-3 closure LNS: 360/360 finished, saved 1 on 1 puzzles"],
+    }  # fmt: skip
+    outputs = {}
+    for n, lines in logs.items():
+        ref = f"rf-santa-2026-r{n}"
+        (d / "kernel_outputs" / ref).mkdir(parents=True)
+        chunks = [{"stream_name": "stdout", "data": ln + "\n"} for ln in lines]
+        (d / "kernel_outputs" / ref / f"{ref}.log").write_text(json.dumps(chunks))
+        outputs[str(n)] = {"kernel_ref": f"me/{ref}"}
+    (d / "round_outputs.json").write_text(json.dumps(outputs))
+    s = credit.split(d)
+    assert s is not None
+    sides = {x["round"]: x["side"] for x in s["line"]}
+    assert (sides[11], sides[12]) == ("public", "own")
+    assert s["own_added"] == 1.0 and s["best_own"]["round"] == 12
 
 
 def test_a_private_score_wins_and_a_public_rerun_is_all_public(tmp_path: Path) -> None:
