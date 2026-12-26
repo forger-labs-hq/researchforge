@@ -56,7 +56,7 @@ from researchforge.execution.evaluation import EvaluationOutcome, EvaluationStat
 from researchforge.execution.log_signals import LogSignal, hidden_error, infrastructure_failure
 from researchforge.execution.metrics import MetricResult
 from researchforge.execution.noise import NoiseFloor, noise_floor
-from researchforge.execution.path_guard import check_changed_paths
+from researchforge.execution.path_guard import check_changed_paths, evaluation_files
 from researchforge.execution.runner import CommandRunner, SubprocessRunner
 from researchforge.execution.screening import (
     ScreeningPatchError,
@@ -188,6 +188,16 @@ def prepare_run(
         approved_screening_patch(contract.spec, repo_root)
     except ScreeningPatchError as exc:
         raise ExperimentBlockedError(str(exc)) from None
+    unlocked = contract.spec.permissions.unlocked_paths
+    if unlocked and baseline.fingerprint.contract_version != contract.contract_version:
+        # Guarded evals (4.2): an approved validation change takes effect only against a
+        # baseline measured the new way, so the old score never stands in for it.
+        raise ExperimentBlockedError(
+            f"The contract unlocks evaluation files ({', '.join(unlocked)}) and changed "
+            f"since the baseline was measured (v{baseline.fingerprint.contract_version} → "
+            f"v{contract.contract_version}): re-run the baseline first "
+            "(`researchforge baseline run`), then re-plan."
+        )
     if plan.baseline_id != baseline.baseline_id:
         raise ExperimentBlockedError(
             f"{plan_id} was planned against baseline {plan.baseline_id[:12]} but the "
@@ -789,7 +799,7 @@ def execute_stage(
         # its ancestors', so it must be guarded like any other file change.
         if has_own_patch or ancestor_patches:
             changed_now = manager.changed_paths(worktree)
-            guard = check_changed_paths(changed_now, spec.permissions)
+            guard = check_changed_paths(changed_now, spec.permissions, evaluation_files(spec))
             symlinks = [path for path in changed_now if (worktree / path).is_symlink()]
             if not guard.allowed or symlinks:
                 details = ", ".join(

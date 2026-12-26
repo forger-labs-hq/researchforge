@@ -29,7 +29,7 @@ from researchforge.domain.experiment import (
     ExperimentStatus,
 )
 from researchforge.execution.baseline import BaselineBlockedError, baseline_gate
-from researchforge.execution.path_guard import check_changed_paths
+from researchforge.execution.path_guard import check_changed_paths, evaluation_files
 from researchforge.execution.worktrees import WorktreeError, WorktreeManager
 from researchforge.experiments.context_export import (
     PATCHES_DIR_NAME,
@@ -463,7 +463,9 @@ def import_experiment_plan(
             seen_hashes.setdefault(digest, entry.key)
 
             changed = changed_by_key.get(entry.key, [])
-            guard = check_changed_paths(changed, contract.spec.permissions)
+            guard = check_changed_paths(
+                changed, contract.spec.permissions, evaluation_files(contract.spec)
+            )
             status = ExperimentStatus.PLANNED
             decision = None
             if not guard.allowed:

@@ -18,7 +18,7 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from researchforge.domain.contract import ContractSpec
-from researchforge.execution.path_guard import PathGuardError, check_changed_paths
+from researchforge.execution.path_guard import PathGuardError, check_changed_paths, evaluation_files
 from researchforge.utils.artifact_io import ArtifactLoadError, load_artifact
 
 CONTRACT_FILE = "researchforge.yaml"
@@ -80,7 +80,7 @@ def score_files(spec: ContractSpec, root: Path) -> list[ScoreFile]:
             continue
         seen.add(rel)
         try:
-            editable = check_changed_paths([rel], spec.permissions).allowed
+            editable = check_changed_paths([rel], spec.permissions, evaluation_files(spec)).allowed
         except PathGuardError:
             continue
         out.append(ScoreFile(path=rel, role=role, editable=editable))

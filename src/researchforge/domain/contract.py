@@ -151,6 +151,11 @@ class PermissionsSection(BaseModel):
 
     editable_paths: list[str] = Field(default_factory=list)
     protected_paths: list[str] = Field(default_factory=list)
+    # Guarded evals (roadmap 4.2): the evaluation's own files are protected without being
+    # listed (conftest.py, the benchmark command's script, ...). Listing one here is the
+    # approved way to change validation: it needs the contract re-approved, and
+    # experiments then wait for a fresh baseline.
+    unlocked_paths: list[str] = Field(default_factory=list)
 
 
 class NetworkSection(BaseModel):
