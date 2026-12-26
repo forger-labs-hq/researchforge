@@ -74,6 +74,13 @@ def kaggle(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, FakeK
     return d, fake, alerts
 
 
+def _said_yes(d: Path, num: int) -> str:
+    """An offer the person answered yes (the queue sends only those)."""
+    qid = _offer(d, num)
+    control.respond(d, qid, "yes")
+    return qid
+
+
 def _approve(d: Path, num: int) -> str:
     return submission.answer(
         d, "google-verifiable-quantum-circuit-compilation", _offer(d, num), "yes"
@@ -110,7 +117,7 @@ class TestApproveWhileBusy:
         self, kaggle, monkeypatch
     ) -> None:  # type: ignore[no-untyped-def]
         d, fake, alerts = kaggle
-        submit_queue.enqueue(d, 21, "x", "q-1", "earlier approvals go first")
+        submit_queue.enqueue(d, 21, "x", _said_yes(d, 21), "earlier approvals go first")
         monkeypatch.setattr(
             submission,
             "_send",
@@ -123,7 +130,7 @@ class TestApproveWhileBusy:
 
     def test_daily_limit_waits_without_calling_kaggle(self, kaggle, monkeypatch) -> None:  # type: ignore[no-untyped-def]
         d, fake, _ = kaggle
-        submit_queue.enqueue(d, 21, "x", "q-1", "x")
+        submit_queue.enqueue(d, 21, "x", _said_yes(d, 21), "x")
         reset = (datetime.now() + timedelta(hours=3)).isoformat()
         monkeypatch.setattr(
             submission,
@@ -183,3 +190,75 @@ def test_old_offers_are_declined_in_one_go(tmp_path: Path) -> None:
     control._save_interactions(d, items)
     assert submission.clear_old_offers(d, 7) == [10]
     assert [i.id for i in control.open_interactions(d)] == [new]
+
+
+class TestTheGate:
+    """27 Dec, S6E12: two approvals in the same second lost R15's queue item and R14's
+    recorded yes; the bulk clear then said "no" to R14, and the queue sent it anyway."""
+
+    def test_two_approvals_in_the_same_moment_both_land(self, kaggle, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+        import threading
+        import time
+
+        d, fake, _ = kaggle
+        fake.scoring = True  # Kaggle busy: both approvals go to the queue
+        fake.snapshot()
+        offers = {n: _offer(d, n) for n in (14, 15)}
+        real_load = submit_queue.load
+
+        def slow_load(art: Path) -> list[submit_queue.Item]:
+            items = real_load(art)
+            time.sleep(0.05)  # the window two dashboard threads raced through
+            return items
+
+        monkeypatch.setattr(submit_queue, "load", slow_load)
+        slug = "google-verifiable-quantum-circuit-compilation"
+        threads = [
+            threading.Thread(target=submission.answer, args=(d, slug, offers[n], "yes"))
+            for n in (14, 15)
+        ]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        assert sorted(i.round for i in submit_queue.pending(d)) == [14, 15]
+        answers = {i.id: (i.status, i.answer) for i in control.load_interactions(d)}
+        assert answers[offers[14]] == answers[offers[15]] == ("answered", "yes")
+
+    def test_a_round_whose_offer_is_no_longer_yes_is_never_sent(self, kaggle) -> None:  # type: ignore[no-untyped-def]
+        d, fake, alerts = kaggle
+        qid = _offer(d, 14)
+        # The lost-yes state: queued, but its offer still open; then cleared to "no".
+        submit_queue.enqueue(d, 14, "x", qid, "earlier approvals go first")
+        control.respond(d, qid, "no", "cleared with every offer older than 7 days")
+        out = submit_queue.process(d)
+        assert out.startswith("R14 not sent") and "'no'" in out
+        assert fake.sent == []
+        assert submit_queue.pending(d) == []
+        assert "Approve it again" in alerts[-1]
+
+    def test_an_offer_with_no_yes_recorded_is_not_sent_either(self, kaggle) -> None:  # type: ignore[no-untyped-def]
+        d, fake, _ = kaggle
+        submit_queue.enqueue(d, 14, "x", _offer(d, 14), "x")
+        assert "no yes recorded" in submit_queue.process(d)
+        assert fake.sent == []
+
+    def test_a_no_or_a_bulk_clear_takes_the_round_out_at_once(self, tmp_path: Path) -> None:
+        d = _project(tmp_path)
+        old = _offer(d, 10)
+        submit_queue.enqueue(d, 10, "x", old, "x")
+        items = control.load_interactions(d)
+        for i in items:
+            i.created_at = (datetime.now() - timedelta(days=9)).isoformat(timespec="seconds")
+        control._save_interactions(d, items)
+        assert submission.clear_old_offers(d, 7) == [10]
+        assert submit_queue.pending(d) == []
+        assert "cleared" in submit_queue.view(d)["recent"][0]["detail"]
+
+    def test_the_lock_is_reentrant_in_one_thread(self, tmp_path: Path) -> None:
+        from researchforge.kaggle.workspace import project_lock
+
+        d = _project(tmp_path)
+        with project_lock(d), project_lock(d):
+            submit_queue.enqueue(d, 3, "x", "q-3", "x")  # takes it a third time
+        assert submit_queue.pending(d)[0].round == 3

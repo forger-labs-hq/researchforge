@@ -7,8 +7,10 @@ the question open, so the person had to come back and approve again. Now an appr
 that has to wait goes into this queue: the question closes, and the monitor sends the
 queued rounds in the order they were approved, as soon as Kaggle is ready.
 
-Only the person's own "yes" puts a round here; the queue never adds one. A queued
-round can be cancelled until it's sent. A refusal that waiting won't fix (Kaggle
+Only the person's own "yes" puts a round here; the queue never adds one, and it sends
+a round only while that round's offer is still answered "yes": a later "no", a bulk
+clear or a dismissal takes it out (27 Dec, S6E12 R14 was sent after its offer was
+cleared). A queued round can be cancelled until it's sent. A refusal that waiting won't fix (Kaggle
 refused the notebook itself) takes the round out of the queue and says why in the
 notifications, with what happens next.
 """
@@ -21,7 +23,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from researchforge.kaggle.workspace import atomic_write_json, read_json
+from researchforge.kaggle.workspace import atomic_write_json, project_lock, read_json
 
 FILE = "submit_queue.json"
 _KEEP_DONE = 20  # sent / refused / cancelled items kept for the dashboard's history
@@ -81,9 +83,10 @@ def pending(artifacts_dir: Path) -> list[Item]:
 
 def mark_one_at_a_time(artifacts_dir: Path) -> None:
     """This competition refused a submission while scoring the last: wait for scores first."""
-    raw = _load_raw(artifacts_dir)
-    if not raw.get("one_at_a_time"):
-        _save(artifacts_dir, load(artifacts_dir), one_at_a_time=True)
+    with project_lock(artifacts_dir):
+        raw = _load_raw(artifacts_dir)
+        if not raw.get("one_at_a_time"):
+            _save(artifacts_dir, load(artifacts_dir), one_at_a_time=True)
 
 
 def plain_wait(reason: str) -> str:
@@ -91,14 +94,43 @@ def plain_wait(reason: str) -> str:
 
 
 def enqueue(artifacts_dir: Path, round_num: int, title: str, qid: str, reason: str) -> Item:
-    items = load(artifacts_dir)
-    for i in items:
-        if i.round == round_num and i.state == "queued":
-            return i
-    item = Item(round_num, title, qid, _now(), wait=plain_wait(reason), updated_at=_now())
-    items.append(item)
-    _save(artifacts_dir, items)
-    return item
+    with project_lock(artifacts_dir):
+        items = load(artifacts_dir)
+        for i in items:
+            if i.round == round_num and i.state == "queued":
+                return i
+        item = Item(round_num, title, qid, _now(), wait=plain_wait(reason), updated_at=_now())
+        items.append(item)
+        _save(artifacts_dir, items)
+        return item
+
+
+def withdraw(artifacts_dir: Path, qid: str, why: str) -> list[int]:
+    """Take out the queued rounds a closed offer had put here. Returns their rounds."""
+    with project_lock(artifacts_dir):
+        items = load(artifacts_dir)
+        out = []
+        for i in items:
+            if i.state == "queued" and i.qid == qid:
+                i.state, i.detail, i.updated_at = "cancelled", why, _now()
+                out.append(i.round)
+        if out:
+            _save(artifacts_dir, items)
+        return out
+
+
+def offer_still_yes(artifacts_dir: Path, item: Item) -> str:
+    """ "" when the round's offer is answered "yes"; else why it may not be sent."""
+    from researchforge.kaggle import control
+
+    offer = next((q for q in control.load_interactions(artifacts_dir) if q.id == item.qid), None)
+    if offer is None:
+        return f"its offer {item.qid} can't be found"
+    if offer.status == "answered" and offer.answer.strip().lower() == "yes":
+        return ""
+    if offer.status == "open":
+        return f"its offer {item.qid} has no yes recorded"
+    return f"its offer {item.qid} was {offer.status} {offer.answer!r} at {offer.answered_at[11:16]}"
 
 
 def queued_line(artifacts_dir: Path, round_num: int) -> str:
@@ -112,13 +144,14 @@ def queued_line(artifacts_dir: Path, round_num: int) -> str:
 
 
 def cancel(artifacts_dir: Path, round_num: int) -> Item:
-    items = load(artifacts_dir)
-    hit = next((i for i in items if i.round == round_num and i.state == "queued"), None)
-    if hit is None:
-        raise KeyError(f"R{round_num} isn't in the submission queue")
-    hit.state, hit.detail, hit.updated_at = "cancelled", "cancelled by you", _now()
-    _save(artifacts_dir, items)
-    return hit
+    with project_lock(artifacts_dir):
+        items = load(artifacts_dir)
+        hit = next((i for i in items if i.round == round_num and i.state == "queued"), None)
+        if hit is None:
+            raise KeyError(f"R{round_num} isn't in the submission queue")
+        hit.state, hit.detail, hit.updated_at = "cancelled", "cancelled by you", _now()
+        _save(artifacts_dir, items)
+        return hit
 
 
 def _waiting_for_scores(artifacts_dir: Path) -> str:
@@ -132,6 +165,11 @@ def _waiting_for_scores(artifacts_dir: Path) -> str:
 
 def process(artifacts_dir: Path) -> str:
     """Send the oldest queued round if Kaggle can take it. Returns what it did, or ""."""
+    with project_lock(artifacts_dir):
+        return _process(artifacts_dir)
+
+
+def _process(artifacts_dir: Path) -> str:
     from researchforge.kaggle import control
     from researchforge.kaggle.submission import SubmitWait, _limit_reached, submit_round
 
@@ -154,6 +192,17 @@ def process(artifacts_dir: Path) -> str:
     head = queue[0]
     items = load(artifacts_dir)
     item = next(i for i in items if i.round == head.round and i.state == "queued")
+    # The gate: only the person's standing "yes" sends a round.
+    stale = offer_still_yes(artifacts_dir, item)
+    if stale:
+        item.state, item.detail, item.updated_at = "cancelled", f"not sent: {stale}", _now()
+        _save(artifacts_dir, items)
+        control.notify(
+            artifacts_dir,
+            "alert",
+            f"Queued R{item.round} was not submitted: {stale}. Approve it again to send it.",
+        )
+        return f"R{item.round} not sent: {stale}"
     # Waits that need no call to Kaggle to see.
     wait = _limit_reached(artifacts_dir) or _waiting_for_scores(artifacts_dir)
     if wait:

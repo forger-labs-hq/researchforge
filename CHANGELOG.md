@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+## 0.4.43 — A queued submission goes only while its offer says yes (2026-12-27)
+
+- **The submission queue sends a round only while its offer says yes.** On 27 Dec,
+  S6E12's R14 was submitted to Kaggle 2.5 minutes after its offer had been cleared to
+  "no", and R15, which was approved, was never sent. Two approvals had landed in the
+  same second, and nothing kept their writes apart. Each one read the queue and the
+  questions, added its own change and wrote them back, so the second write dropped the
+  first: R15's queue item and R14's recorded yes were lost. The queue then never looked
+  at R14's offer again before sending it. Now:
+  - Answers, offers and the queue are changed under one project lock (threads and
+    processes). Two approvals in the same moment both land.
+  - Before sending, the queue checks that the round's offer is answered yes. A round
+    whose offer is open, answered no, dismissed or missing is taken out unsent, with an
+    alert saying why and to approve it again.
+  - A "no", or clearing old offers, takes the round out of the queue at once.
+
 ## 0.4.42 — Every round says whether it was copied, blended or our own (2026-12-27)
 
 - **Provenance (roadmap 2.1).** Until now, where a round came from was free text the

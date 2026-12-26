@@ -24,10 +24,13 @@ polling every few seconds never sees a half-written file.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import sys
 import tempfile
+import threading
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -86,6 +89,51 @@ def read_json(path: Path, default: Any = None) -> Any:
         return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return default
+
+
+_LOCKS: dict[str, threading.RLock] = {}
+_LOCKS_GUARD = threading.Lock()
+_HELD = threading.local()
+LOCK_FILE = ".project.lock"
+
+
+@contextlib.contextmanager
+def project_lock(artifacts_dir: Path) -> Iterator[None]:
+    """One project's answers and submission queue, changed by one writer at a time.
+
+    The dashboard answers in parallel threads and the monitor in its own process: two
+    approvals in the same second each read the files, added their change and wrote
+    them back, and the second write dropped the first (27 Dec: R15's queue item and
+    R14's "yes" were both lost). Re-entrant within a thread, exclusive across threads
+    (an RLock) and processes (flock on a lock file in the project folder).
+    """
+    key = str(Path(artifacts_dir).resolve())
+    with _LOCKS_GUARD:
+        rlock = _LOCKS.setdefault(key, threading.RLock())
+    with rlock:
+        held: dict[str, Any] = getattr(_HELD, "files", None) or {}
+        _HELD.files = held
+        if key in held:  # this thread holds it already
+            held[key][1] += 1
+            try:
+                yield
+            finally:
+                held[key][1] -= 1
+            return
+        Path(artifacts_dir).mkdir(parents=True, exist_ok=True)
+        fh = (Path(artifacts_dir) / LOCK_FILE).open("a")
+        try:
+            if sys.platform != "win32":
+                import fcntl
+
+                fcntl.flock(fh, fcntl.LOCK_EX)
+            held[key] = [fh, 1]
+            try:
+                yield
+            finally:
+                del held[key]
+        finally:
+            fh.close()  # closing the file releases the flock
 
 
 # ---------------------------------------------------------------------------
