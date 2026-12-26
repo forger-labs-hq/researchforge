@@ -232,6 +232,7 @@ def parse_synthesis_response(raw: str) -> tuple[dict[str, Any], dict[str, Any]]:
 
     if not isinstance(landscape, dict):
         raise ValueError("landscape YAML must be a mapping at the top level.")
+    hypotheses = _as_hypotheses_mapping(hypotheses)
     if not isinstance(hypotheses, dict):
         raise ValueError("hypotheses YAML must be a mapping at the top level.")
 
@@ -267,6 +268,19 @@ def synthesize(
     return landscape_yaml, hypotheses_yaml
 
 
+def _as_hypotheses_mapping(parsed: Any) -> Any:
+    """A bare list of hypotheses, as small local models often write it, under its key.
+
+    qwen3:8b on the own-knowledge path (benchmarks, 26 Dec) answered with the list
+    itself (``- hypothesis_id: …``) instead of ``hypotheses:`` above it, and the whole
+    reply was refused. A list of mappings is taken as that list; anything else is
+    left for the caller to refuse.
+    """
+    if isinstance(parsed, list) and parsed and all(isinstance(h, dict) for h in parsed):
+        return {"hypotheses": parsed}
+    return parsed
+
+
 def label_model_knowledge(hypotheses: dict[str, Any]) -> dict[str, Any]:
     """Make every hypothesis that cites no paper say so at the start of its rationale.
 
@@ -300,6 +314,7 @@ def synthesize_hypotheses(ctx: SynthesisContext, provider: AiProvider) -> str:
         hypotheses = tolerant_yaml.load(_strip_yaml_fence(found))
     except yaml.YAMLError as exc:
         raise ValueError(f"hypotheses YAML parse error: {exc}") from exc
+    hypotheses = _as_hypotheses_mapping(hypotheses)
     if not isinstance(hypotheses, dict):
         raise ValueError("hypotheses YAML must be a mapping at the top level.")
     label_model_knowledge(hypotheses)

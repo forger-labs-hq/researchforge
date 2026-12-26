@@ -179,6 +179,18 @@ class TestReSynthesisWithoutPapers:
             "faster matmuls"
         )
 
+    def test_a_bare_list_of_ideas_is_taken_as_the_hypotheses(
+        self, funnel_project: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """qwen3:8b (benchmarks, 26 Dec) wrote the list without `hypotheses:` above it."""
+        bare = yaml.safe_dump([_idea("hyp-001", [], "Standard practice.")])
+        reply = f"<hypotheses>\n{bare}</hypotheses>"
+        monkeypatch.setattr(ai_service, "resolve_provider", lambda **kwargs: StubProvider(reply))
+        messages: list[str] = []
+        with closing(open_project_db()) as conn:
+            added = engine.resynthesize_hypotheses(conn, None, None, "", messages.append)
+        assert len(added) == 1
+
     def test_with_the_option_off_nothing_is_asked(
         self, funnel_project: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
