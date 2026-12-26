@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.51 — The credit sentence names the rounds it can't split (2026-12-27)
+
 - **The credit sentence names the rounds it can't split.** Gains from rounds that mixed
   public outputs with RF's own change, and have no recorded split, now read "Earlier on
   the line, rounds that mixed public outputs with RF's own change (R55, R59, R78, R84 and
