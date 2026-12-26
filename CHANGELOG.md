@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.45 — A sealed diagnosis to commit to a plan before testing it (2026-12-27)
+
 - **A sealed diagnosis to commit to a plan before testing it.** `researchforge kaggle
   diagnose <competition>` writes `diagnosis-vN.md` and `.json` into the project folder
   from ResearchForge's own records. It prints the sha256 of the .md and appends it to
