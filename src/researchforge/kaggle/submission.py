@@ -221,26 +221,39 @@ def clear_old_offers(artifacts_dir: Path, days: int) -> list[int]:
     The person's one-click way to clear a long list of stale offers; each is closed as
     declined by them, as a "no" would be.
     """
-    from researchforge.kaggle import control
+    from researchforge.kaggle import control, submit_queue
+    from researchforge.kaggle.workspace import project_lock
 
     cutoff = datetime.now() - timedelta(days=days)
     closed: list[int] = []
-    for item in control.open_interactions(artifacts_dir):
-        if item.kind != "submission_approval":
-            continue
-        try:
-            asked = datetime.fromisoformat(str(item.created_at)[:19])
-        except ValueError:
-            continue
-        if asked >= cutoff:
-            continue
-        control.respond(
-            artifacts_dir, item.id, "no", f"cleared with every offer older than {days} days"
-        )
-        num = round_of(item.answer_key, item.question)
-        if num is not None:
-            closed.append(num)
+    with project_lock(artifacts_dir):
+        for item in control.open_interactions(artifacts_dir):
+            num = _clear_one(artifacts_dir, item, cutoff, days)
+            if num is not None:
+                closed.append(num)
+                submit_queue.withdraw(
+                    artifacts_dir,
+                    item.id,
+                    f"its offer was cleared with every offer older than {days} days",
+                )
     return sorted(closed)
+
+
+def _clear_one(artifacts_dir: Path, item: Any, cutoff: datetime, days: int) -> int | None:
+    from researchforge.kaggle import control
+
+    if item.kind != "submission_approval":
+        return None
+    try:
+        asked = datetime.fromisoformat(str(item.created_at)[:19])
+    except ValueError:
+        return None
+    if asked >= cutoff:
+        return None
+    control.respond(
+        artifacts_dir, item.id, "no", f"cleared with every offer older than {days} days"
+    )
+    return round_of(item.answer_key, item.question)
 
 
 _ROUND_IN_DESCRIPTION = re.compile(r"\bR(\d+)\b|\bround_(\d+)\b")
@@ -894,13 +907,23 @@ def answer(artifacts_dir: Path, slug: str, qid: str, value: str, comment: str = 
     Returns a line for the person. Raises ValueError (question left open) when the
     submission cannot be made, KeyError for an unknown question.
     """
-    from researchforge.kaggle import control
+    from researchforge.kaggle.workspace import project_lock
+
+    # One answer at a time: reading the question, queueing and recording the yes are
+    # one step, so a second approval in the same second can't drop this one.
+    with project_lock(artifacts_dir):
+        return _answer(artifacts_dir, slug, qid, value, comment)
+
+
+def _answer(artifacts_dir: Path, slug: str, qid: str, value: str, comment: str) -> str:
+    from researchforge.kaggle import control, submit_queue
 
     item = next((q for q in control.open_interactions(artifacts_dir) if q.id == qid), None)
     if item is None:
         raise KeyError(f"no open question {qid}")
     if value.strip().lower() != "yes":
         control.respond(artifacts_dir, qid, value, comment)
+        submit_queue.withdraw(artifacts_dir, qid, f"you answered {value!r}")
         return f"{qid} answered: {value} — nothing submitted"
     if os.environ.get("RESEARCHFORGE_AUTO_RUN") == "1":
         raise ValueError("an unattended run may not approve a submission; only the person can")
@@ -909,18 +932,17 @@ def answer(artifacts_dir: Path, slug: str, qid: str, value: str, comment: str = 
         raise ValueError(f"cannot tell which round {qid} is about; nothing was submitted")
     quoted = _QUOTED_TITLE.search(item.question)  # for a round missing from the log
     title = round_title(artifacts_dir, round_num) or (quoted.group(1) if quoted else "")
-    from researchforge.kaggle import submit_queue
-
     if submit_queue.pending(artifacts_dir):
-        # Rounds approved earlier go first: this one waits its turn behind them.
-        submit_queue.enqueue(artifacts_dir, round_num, title, qid, "earlier approvals go first")
+        # Rounds approved earlier go first: this one waits its turn behind them. The
+        # yes is recorded first: the queue sends only a round whose offer says yes.
         control.respond(artifacts_dir, qid, "yes", comment)
+        submit_queue.enqueue(artifacts_dir, round_num, title, qid, "earlier approvals go first")
         return submit_queue.queued_line(artifacts_dir, round_num)
     try:
         reply = submit_round(artifacts_dir, slug, round_num, title)
     except SubmitWait as wait:
-        submit_queue.enqueue(artifacts_dir, round_num, title, qid, str(wait))
         control.respond(artifacts_dir, qid, "yes", comment)
+        submit_queue.enqueue(artifacts_dir, round_num, title, qid, str(wait))
         return submit_queue.queued_line(artifacts_dir, round_num)
     control.respond(artifacts_dir, qid, "yes", comment)
     return f"R{round_num} submitted to Kaggle: {reply}"

@@ -24,7 +24,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
 
-from researchforge.kaggle.workspace import atomic_write_json, read_json
+from researchforge.kaggle.workspace import atomic_write_json, project_lock, read_json
 
 CONTROL_FILE = "loop_control.json"
 INTERACTIONS_FILE = "pending_interaction.json"
@@ -188,6 +188,25 @@ def request_interaction(
 ) -> Interaction:
     """Record a question for the human. Never blocks; an identical open question is reused."""
     actions = check_actions(options or [], actions or {})
+    with project_lock(artifacts_dir):
+        return _request(
+            artifacts_dir, question, kind, options, default, blocks, answer_key, source,
+            holds_loop, actions,
+        )  # fmt: skip
+
+
+def _request(
+    artifacts_dir: Path,
+    question: str,
+    kind: InteractionKind,
+    options: list[str] | None,
+    default: str,
+    blocks: list[str] | None,
+    answer_key: str,
+    source: str,
+    holds_loop: bool,
+    actions: dict[str, dict[str, Any]],
+) -> Interaction:
     items = load_interactions(artifacts_dir)
     for existing in items:
         if existing.status == "open" and existing.question == question:
@@ -401,6 +420,11 @@ def dismiss(
     For questions that no longer matter (the situation changed, or the person is
     fixing it another way). Submission questions dismissed this way mean "not now".
     """
+    with project_lock(artifacts_dir):
+        return _dismiss(artifacts_dir, interaction_id, reason, comment)
+
+
+def _dismiss(artifacts_dir: Path, interaction_id: str, reason: str, comment: str) -> Interaction:
     items = load_interactions(artifacts_dir)
     match = next((i for i in items if i.id == interaction_id), None)
     if match is None:
@@ -419,6 +443,11 @@ def respond(
     artifacts_dir: Path, interaction_id: str, answer: str, comment: str = ""
 ) -> Interaction:
     """Answer an open interaction. Domain answers are merged into user_answers.json."""
+    with project_lock(artifacts_dir):
+        return _respond(artifacts_dir, interaction_id, answer, comment)
+
+
+def _respond(artifacts_dir: Path, interaction_id: str, answer: str, comment: str) -> Interaction:
     items = load_interactions(artifacts_dir)
     match = next((i for i in items if i.id == interaction_id), None)
     if match is None:
