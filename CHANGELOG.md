@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.42 — Every round says whether it was copied, blended or our own (2026-12-27)
+
 - **Provenance (roadmap 2.1).** Until now, where a round came from was free text the
   proposer wrote (`source_credit`). Only a script outside ResearchForge read it.
   ResearchForge now records it itself, from the path that made the round:
