@@ -2,6 +2,37 @@
 
 ## Unreleased
 
+## 0.4.49 — researchforge health: score a repository on what's lacking, after every pull (2026-12-27)
+
+- **`researchforge health` (roadmap 8.1): score a repository on what's lacking.** No
+  AI. It checks:
+  - **Tests:** the repo's own test command, with every `ResourceWarning` shown and
+    grouped. An unclosed SQLite connection or file is a finding with its fix, even
+    when every test passes.
+  - **Eval integrity:** the score audit's grader-safety and split checks.
+  - **Hygiene:** only the tools the repo already configures (ruff and mypy in
+    `pyproject.toml`). It never re-implements them.
+  - **Known-vulnerable dependencies:** the installed versions of the declared
+    dependencies, looked up in OSV (osv.dev, free, no key).
+
+  Each check passes, fails with concrete findings, or is skipped with the reason.
+  The score is the share of decided checks that pass (no weights yet). Results are
+  cached by the git tree, inside the git directory, so they never show up as
+  untracked files. Everything but a large test suite takes seconds, and an unchanged
+  tree costs nothing. `--json` prints it all; `--no-tests` and `--fresh` do what they
+  say. The output also shows the change since the last run.
+- **`researchforge hooks install` (roadmap 8.2): health after every pull.** A
+  `post-merge` git hook starts `researchforge health` detached, so the pull isn't
+  slowed. When it ends, it prints "ResearchForge health 72 (−4 since last run): 2 new
+  finding(s)" to the terminal, and to a log when there's no terminal. An existing hook
+  is kept: ours is a marked block, and `researchforge hooks uninstall` removes only that.
+  `researchforge hooks status` shows the last line.
+- **Below a threshold (roadmap 8.3), a ranked maintenance proposal.** Set
+  `threshold: 80` in `.researchforge/health.yaml`. A run below it writes a ranked task
+  list (failing tests, then resource leaks, eval integrity, vulnerable dependencies,
+  then lint and types) and sends one notification for that drop. Nothing runs without
+  a yes.
+
 ## 0.4.48 — Re-running a public notebook is rationed and earned (copy budget) (2026-12-27)
 
 - **The copy budget (roadmap 2.3): re-running a public notebook is rationed and
