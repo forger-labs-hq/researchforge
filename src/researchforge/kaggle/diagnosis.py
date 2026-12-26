@@ -368,7 +368,12 @@ def starting_point(art: Path, rows: list[dict[str, Any]], minimize: bool) -> dic
                 steps["own"] += split["own"]
             else:
                 steps[side] += g
-            step_rows.append({"round": r["round_num"], "gain": g, "by": side})
+            by = (
+                f"split: public {_num(split['public'])}, own {_num(split['own'])}"
+                if split is not None
+                else side
+            )
+            step_rows.append({"round": r["round_num"], "gain": g, "by": by})
             record = m
     p = prov.get(best["round_num"], {})
     return {

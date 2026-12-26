@@ -166,3 +166,10 @@ def test_a_round_that_refreshes_public_outputs_is_neither_side() -> None:
     assert diagnosis.round_side(refresh, fresh) == "mixed"
     own = {"round_num": 9, "patch_description": "Focused C++ DAG-LNS on public puzzles"}
     assert diagnosis.round_side(own, fresh) == "own"
+
+
+def test_a_recorded_split_shows_in_the_new_bests(tmp_path: Path) -> None:
+    art = _project(tmp_path)
+    diagnosis.record_split(art, 6, public=500.0, own=52.0, note="notes")
+    text = diagnosis.render(diagnosis.build(art, "santa-2026"))
+    assert "R6 +552 (split: public 500, own 52)" in text

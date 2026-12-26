@@ -64,9 +64,10 @@ def test_santa_without_logs_pools_read_again_count_as_mixed(tmp_path: Path) -> N
     sides = {x["round"]: x["side"] for x in s["line"]}
     assert sides == {1: "public", 2: "public", 6: "public", 11: "mixed", 12: "mixed", 21: "public"}
     assert (s["own_added"], s["mixed_added"]) == (0.0, 3.0)
+    assert s["mixed_rounds"] == [11, 12]
     assert (
-        "RF's own changes on its line added +0, and rounds that also refreshed public "
-        in (s["sentence"])
+        "Earlier on the line, rounds that mixed public outputs with RF's own change "
+        "(R11, R12) added +3, split unknown." in s["sentence"]
     )
 
 
