@@ -1127,6 +1127,8 @@ function bestCell(p) {
     ? `<b class="mono" style="color:var(--accent)">${fmtM(lb.value)}</b> <span class="sub">on Kaggle${lb.round ? ` · R${esc(lb.round)}` : ""}</span>`
     : p.best ? `<b class="mono" style="color:var(--accent)">${fmtM(p.best.metric)}</b> <span class="sub">local · ${esc(p.best.id)}</span>` : `<span class="dim">no score yet</span>`;
   const sk = (p.overnight || {}).shakeup;
+  const cr = (p.overnight || {}).credit;
+  if (cr) h += `<div class="sub" title="${esc(cr.sentence)}">credit: ${cr.public_work ? "public work" : "public work + RF's own"} <details class="info" ${det("info:credit:" + p.id, false)}><summary>ⓘ whose work?</summary><div>${esc(cr.sentence)}<br><span class="dim">Each round on the best score's line counts as public work when it brings in or re-pulls public notebooks, ideas or code, and as RF's own when its change is ResearchForge's; "own" gains count only beyond the noise.</span></div></details></div>`;
   if (sk && sk.verdict) h += `<div class="sub" title="${esc(shakeTitle(sk))}" style="${sk.level === "movement" ? "color:var(--amber)" : ""}">${sk.level === "movement" ? "⚠ " : ""}shake-up: ${esc(sk.verdict)}${shakeInfo("shake:" + p.id)}</div>`;
   const vlast = [...p.experiments].reverse().find(e => e.vault && e.vault.status === "measured");
   if (vlast) h += `<div class="sub">vault ${vaultCell(vlast)} · ${esc(vlast.id)}</div>`;

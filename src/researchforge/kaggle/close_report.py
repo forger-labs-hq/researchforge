@@ -91,6 +91,7 @@ class Report:
     own_rows: list[dict[str, Any]] = field(default_factory=list)
     first_own: dict[str, Any] = field(default_factory=dict)
     headline: list[str] = field(default_factory=list)
+    credit: str = ""  # the credit split's sentence (roadmap 2.2)
 
 
 def _f(v: Any) -> float | None:
@@ -236,6 +237,11 @@ def build(artifacts_dir: Path, *, maximize: bool = True) -> Report | None:
     rep = Report(
         slug=slug, written_at=datetime.now().isoformat(timespec="seconds"), private_scored=len(subs)
     )
+    with contextlib.suppress(Exception):  # the credit split is context, never a reason to fail
+        from researchforge.kaggle import credit
+
+        split = credit.split(artifacts_dir)
+        rep.credit = split["sentence"] if split else ""
     sign = 1 if maximize else -1
 
     # 1. The finals: Kaggle uses the two best public scores unless others were picked.
@@ -413,6 +419,8 @@ def render_md(rep: Report) -> str:
             f"| {_fmt(pr[0])}–{_fmt(pr[1])} | {_fmt(vr[0])}–{_fmt(vr[1])} |"
         )
     lines += ["", "## 4. Whose work was the final score?", ""]
+    if rep.credit:
+        lines.append(f"- Credit split: {rep.credit}")
     if rep.finals_public_work is True:
         lines.append("- Both finals re-ran credited public work: the final score is public work.")
     elif rep.finals_public_work is False:
