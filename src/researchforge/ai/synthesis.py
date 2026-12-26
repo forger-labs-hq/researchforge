@@ -19,6 +19,7 @@ from typing import Any
 
 import yaml
 
+from researchforge.ai import tolerant_yaml
 from researchforge.ai.providers import AiProvider
 from researchforge.ai.usage import purpose
 from researchforge.research.context_export import MODEL_KNOWLEDGE_LABEL, SynthesisContext
@@ -220,12 +221,12 @@ def parse_synthesis_response(raw: str) -> tuple[dict[str, Any], dict[str, Any]]:
     hypotheses_raw = _strip_yaml_fence(hypotheses_raw)
 
     try:
-        landscape = yaml.safe_load(landscape_raw)
+        landscape = tolerant_yaml.load(landscape_raw)
     except yaml.YAMLError as exc:
         raise ValueError(f"landscape YAML parse error: {exc}") from exc
 
     try:
-        hypotheses = yaml.safe_load(hypotheses_raw)
+        hypotheses = tolerant_yaml.load(hypotheses_raw)
     except yaml.YAMLError as exc:
         raise ValueError(f"hypotheses YAML parse error: {exc}") from exc
 
@@ -296,7 +297,7 @@ def synthesize_hypotheses(ctx: SynthesisContext, provider: AiProvider) -> str:
             "The model may have produced malformed output — try again."
         )
     try:
-        hypotheses = yaml.safe_load(_strip_yaml_fence(found))
+        hypotheses = tolerant_yaml.load(_strip_yaml_fence(found))
     except yaml.YAMLError as exc:
         raise ValueError(f"hypotheses YAML parse error: {exc}") from exc
     if not isinstance(hypotheses, dict):
