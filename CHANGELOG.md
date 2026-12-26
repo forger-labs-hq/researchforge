@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.43 — A queued submission goes only while its offer says yes (2026-12-27)
+
 - **The submission queue sends a round only while its offer says yes.** On 27 Dec,
   S6E12's R14 was submitted to Kaggle 2.5 minutes after its offer had been cleared to
   "no", and R15, which was approved, was never sent. Two approvals had landed in the
