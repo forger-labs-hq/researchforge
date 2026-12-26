@@ -36,6 +36,17 @@
   replaces the default built from the competition's task and metric. For Santa that
   default was "classification score machine learning".
 - **A new competition's round budget is 70** (was 20). Existing projects keep theirs.
+- **A news sensor.** Every monitor cycle, for each live competition, it reads the
+  competition's Kaggle discussion topics (through Kaggle's own API, the account
+  ResearchForge already uses) and matching Hacker News stories (its free public
+  search). New items go to Updates. A pinned host announcement also reaches your phone.
+  A method thread that people voted up becomes a candidate idea in the pool, credited to
+  its author and linked; team-up, rules and help threads are skipped. On first look,
+  Santa's 20 open topics gave 3 ideas (among them "What did NOT move the frontier:
+  measured null results") and S6E12's gave 1 ("Stacking saturates"). A failing source
+  (rate limit, network) is reported in the sensor's detail and tried again next cycle,
+  and the sensor stops with the competition. Only titles, authors, counts and links are
+  read: no competition data. It shows on Automation with the other sensors.
 
 ## 0.4.45 — A sealed diagnosis to commit to a plan before testing it (2026-12-27)
 

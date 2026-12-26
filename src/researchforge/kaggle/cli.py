@@ -429,6 +429,14 @@ def monitor_cmd(
 
         _sensor("arxiv_scanner_sensor", _arxiv)
 
+        # ── 5b. News: the competition's Kaggle discussions and Hacker News ─────
+        def _news() -> tuple[str, str]:
+            from researchforge.kaggle import news
+
+            return news.run(artifacts_dir, slug)
+
+        _sensor("news_sensor", _news)
+
         # ── 6. Morning briefing (once per day at configured time) ───────────
         def _briefing() -> tuple[str, str]:
             if not briefing_time:

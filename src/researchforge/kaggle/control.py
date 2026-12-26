@@ -778,6 +778,7 @@ ENDED_STOPS = (
     "auto_run_sensor",
     "hypothesis_pool_sensor",
     "arxiv_scanner_sensor",
+    "news_sensor",
     "morning_briefing_sensor",
 )
 SCORING_GRACE_DAYS = 3
