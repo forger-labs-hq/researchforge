@@ -48,7 +48,11 @@ Hard constraints the engine enforces (do not fight them):
   parent's patch chain is applied first and your diff must be written
   against that combined state. A branched child must beat **both** the
   baseline and its parent to count as an improvement; one that beats only
-  the baseline is rejected as worse than its parent.
+  the baseline is rejected as worse than its parent;
+- if a patch copies or adapts outside code (a PR, a library's code, a
+  paper's repository), set `source:` to where it came from and `licence:` to
+  its licence as the source states it (or `unknown`). Both go in the PR
+  `ship` opens. Leave them unset for code written here.
 
 ## 3. Import (engine validates, six layers)
 

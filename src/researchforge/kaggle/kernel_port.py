@@ -148,6 +148,7 @@ def build_proposal(
         "rationale": rationale,
         "expected_impact": expected_impact,
         "source_credit": ref,
+        "provenance": {"kind": "public_rerun", "sources": [ref]},
         "parent_round_num": parent,
         "branch_tag": branch,
         "dataset_sources": inputs.pop("dataset_sources", []),

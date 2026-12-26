@@ -153,6 +153,7 @@ def build_pr_body(
     lines += ["## Changed files", ""]
     lines += [f"- `{path}`" for path in winner.changed_files]
     lines.append("")
+    lines += _origin_lines(winner, experiments)
     if provenance:
         lines += [provenance, ""]
 
@@ -202,3 +203,46 @@ def build_pr_body(
         "",
     ]
     return "\n".join(lines)
+
+
+def _lineage(winner: Experiment, experiments: list[Experiment]) -> list[Experiment]:
+    """The winner and every ancestor in this list, winner first."""
+    by_id = {e.experiment_id: e for e in experiments}
+    out: list[Experiment] = []
+    todo = [winner]
+    while todo:
+        e = todo.pop(0)
+        if e in out:
+            continue
+        out.append(e)
+        todo += [by_id[p] for p in e.parent_experiment_ids if p in by_id]
+    return out
+
+
+def _origin_lines(winner: Experiment, experiments: list[Experiment]) -> list[str]:
+    """Where the shipped change came from (2.1): outside code and its licence, and
+    whether it changes the evaluation the approved way. Nothing for pre-2.1 imports."""
+    if winner.provenance is None:
+        return []
+    lines = ["## Where the change came from", ""]
+    for e in _lineage(winner, experiments):
+        prov = e.provenance
+        if prov is None:
+            continue
+        if prov.source:
+            lines.append(
+                f"- **{e.experiment_id}** includes outside code from {prov.source} "
+                f"(licence: {prov.licence or 'unknown'})."
+            )
+        if prov.kind == "validation_fix":
+            files = ", ".join(f"`{f}`" for f in prov.unlocked_files)
+            lines.append(
+                f"- **{e.experiment_id}** changes the evaluation ({files}), which the "
+                "contract unlocked; it was measured against a baseline re-run that way."
+            )
+    if len(lines) == 2:
+        lines.append(
+            "Written in this project: no outside code is declared in this change or the "
+            "experiments it builds on."
+        )
+    return [*lines, ""]

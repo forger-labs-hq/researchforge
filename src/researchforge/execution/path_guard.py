@@ -190,6 +190,23 @@ def check_changed_paths(
     return PathCheckResult(allowed=not violations, violations=violations)
 
 
+def unlocked_changes(changed: Iterable[str], permissions: PermissionsSection) -> list[str]:
+    """The changed paths that fall under the contract's ``unlocked_paths``.
+
+    A change to one is a validation fix (4.2's approved path), recorded as such (2.1).
+    """
+    unlocked = [_normalize_entry(e) for e in getattr(permissions, "unlocked_paths", [])]
+    hits = []
+    for raw in changed:
+        try:
+            path = normalize_change_path(raw)
+        except PathGuardError:
+            continue
+        if any(matches_entry(path, e) for e in unlocked):
+            hits.append(path)
+    return hits
+
+
 def find_overlaps(editable: list[str], protected: list[str]) -> list[tuple[str, str]]:
     """Pairs of (editable, protected) entries where one contains the other."""
     overlaps: list[tuple[str, str]] = []

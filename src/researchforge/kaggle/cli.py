@@ -3556,6 +3556,7 @@ def execute_round(
         if row and row[0] is not None:
             round_num = row[0] + 1
     _steering.record_round(artifacts_dir, round_num, proposal_data)
+    _provenance.record(artifacts_dir, round_num, proposal_data)
 
     rnd = ExperimentRound(
         round_num=round_num,
@@ -3837,6 +3838,7 @@ def run_parallel(
             round_num = _round_counter[0]
             _round_counter[0] += 1
             _steering.record_round(artifacts_dir, round_num, proposal_data)
+            _provenance.record(artifacts_dir, round_num, proposal_data)
 
         rnd = ExperimentRound(
             round_num=round_num,
@@ -4106,5 +4108,6 @@ def finish(
 from researchforge.kaggle import control_cli as _control_cli  # noqa: E402, F401
 from researchforge.kaggle import kernel_board as _kernel_board  # noqa: E402
 from researchforge.kaggle import keys_cli as _keys_cli  # noqa: E402, F401
+from researchforge.kaggle import provenance as _provenance  # noqa: E402
 from researchforge.kaggle import round_target as _round_target  # noqa: E402
 from researchforge.kaggle import submission as _submission  # noqa: E402

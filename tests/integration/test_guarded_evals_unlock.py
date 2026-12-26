@@ -16,6 +16,8 @@ import pytest
 import yaml
 
 from researchforge import demo
+from researchforge.storage.db import open_project_db
+from researchforge.storage.experiment_repository import list_experiments
 
 
 def _plan_id(output: str) -> str:
@@ -74,3 +76,10 @@ def test_an_unlocked_evaluator_change_waits_for_a_fresh_baseline(tmp_path: Path)
         plan = _plan_id(demo._cli("experiment", "import", str(_plan(repo, "rebaselined"))))
         demo._cli("experiment", "approve", plan, "--yes")
         demo._cli("experiment", "run", plan, "--no-monitor")  # goes through now
+
+        # Recorded as the approved validation fix (2.1), for the PR ship opens.
+        with contextlib.closing(open_project_db(repo)) as conn:
+            (exp,) = list_experiments(conn, plan)
+        assert exp.provenance is not None
+        assert exp.provenance.kind == "validation_fix"
+        assert exp.provenance.unlocked_files == ["benchmarks/evaluate.py"]

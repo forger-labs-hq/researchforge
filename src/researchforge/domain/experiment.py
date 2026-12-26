@@ -220,6 +220,20 @@ def _lift_legacy_parent(values: object) -> object:
     return {**values, "parent_experiment_ids": [legacy] if legacy else []}
 
 
+class ExperimentProvenance(BaseModel):
+    """What an experiment's change is, recorded at import (roadmap 2.1).
+
+    ``validation_fix`` changes an evaluation file the contract unlocked (4.2's approved
+    path); ``own_change`` is everything else. ``source``/``licence`` name outside code the
+    patch copies, as the plan declared them.
+    """
+
+    kind: Literal["own_change", "validation_fix"] = "own_change"
+    unlocked_files: list[str] = Field(default_factory=list)
+    source: str | None = None
+    licence: str | None = None
+
+
 class Experiment(BaseModel):
     experiment_id: str = Field(pattern=r"^exp-\d{3}$")
     plan_id: str
@@ -248,6 +262,7 @@ class Experiment(BaseModel):
     env_overrides: dict[str, str] = Field(default_factory=dict)  # injected at run time
     path_violations: list[PathViolation] = Field(default_factory=list)
     expected_effect: ExpectedImpact | None = None
+    provenance: ExperimentProvenance | None = None  # None: imported before 2.1
     observation: str | None = Field(
         default=None,
         description=(

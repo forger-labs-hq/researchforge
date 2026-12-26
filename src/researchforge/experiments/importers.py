@@ -26,10 +26,15 @@ from researchforge.domain.experiment import (
     DecisionOutcome,
     Experiment,
     ExperimentPlan,
+    ExperimentProvenance,
     ExperimentStatus,
 )
 from researchforge.execution.baseline import BaselineBlockedError, baseline_gate
-from researchforge.execution.path_guard import check_changed_paths, evaluation_files
+from researchforge.execution.path_guard import (
+    check_changed_paths,
+    evaluation_files,
+    unlocked_changes,
+)
 from researchforge.execution.worktrees import WorktreeError, WorktreeManager
 from researchforge.experiments.context_export import (
     PATCHES_DIR_NAME,
@@ -484,6 +489,7 @@ def import_experiment_plan(
             else:
                 runnable += 1
 
+        unlocked = unlocked_changes(changed, contract.spec.permissions) if patch_text else []
         experiments.append(
             Experiment(
                 experiment_id=experiment_id,
@@ -502,6 +508,12 @@ def import_experiment_plan(
                 env_overrides=dict(entry.env_overrides or {}),
                 path_violations=guard.violations if not is_patchless else [],
                 expected_effect=entry.expected_effect,
+                provenance=ExperimentProvenance(
+                    kind="validation_fix" if unlocked else "own_change",
+                    unlocked_files=unlocked,
+                    source=(entry.source or "").strip() or None,
+                    licence=(entry.licence or "").strip() or None,
+                ),
                 status=status,
                 decision=decision,
                 created_at=now,
