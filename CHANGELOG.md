@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.46 — Ended competitions stop, a close report button, a news sensor, clickable links (2026-12-27)
+
 - **Ended competitions stop for real.** Weeks after their deadlines, Enveda and Gemma
   still said "Scheduler: running, next sensor cycle in 1h" and "2 question(s) wait for
   your answer". Now:
