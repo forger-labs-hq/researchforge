@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.50 — A reviewer tries to explain each gain away before it is offered (2026-12-27)
+
 - **The reviewer (roadmap 4.1): before a round is offered for submission, it tries to
   explain the gain away.** The gain survives only if no explanation holds up on what
   ResearchForge already measured:
