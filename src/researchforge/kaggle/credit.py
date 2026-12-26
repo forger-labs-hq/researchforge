@@ -134,6 +134,7 @@ def split(art: Path) -> dict[str, Any] | None:
         line.append(n)
         n = rounds[n]["parent_round_num"]
     line.reverse()
+    mixed_rounds: list[int] = []
     steps, added = [], {"own": 0.0, "mixed": 0.0, "public": 0.0}
     for cur in line:
         side = side_of(art, rounds[cur], fresh, logs)
@@ -145,6 +146,8 @@ def split(art: Path) -> dict[str, Any] | None:
             added["own"] += split["own"]
         elif beats and gain is not None:
             added[side] += gain
+            if side == "mixed":
+                mixed_rounds.append(cur)
         steps.append({"round": cur, "side": side, "gain": gain, "beats_noise": beats})
     # RF's best own change anywhere: the own round that added most over its parent.
     own_gains = {
@@ -167,6 +170,7 @@ def split(art: Path) -> dict[str, Any] | None:
         "line": steps,
         "own_added": added["own"],
         "mixed_added": added["mixed"],
+        "mixed_rounds": mixed_rounds,
         "public_work": added["own"] == 0.0 and added["mixed"] == 0.0,
         "best_own": best_own,
         "exact": exact,
@@ -211,9 +215,12 @@ def sentence(s: dict[str, Any]) -> str:
         f"on its line added {_delta(s['own_added'], b['score'])}"
     )
     if s["mixed_added"]:
+        which = ", ".join(f"R{n}" for n in s.get("mixed_rounds", [])[:4])
+        more = len(s.get("mixed_rounds", [])) - 4
+        which += f" and {more} more" if more > 0 else ""
         text += (
-            f", and rounds that also refreshed public outputs "
-            f"{_delta(s['mixed_added'], b['score'])}"
+            f". Earlier on the line, rounds that mixed public outputs with RF's own change "
+            f"({which}) added {_delta(s['mixed_added'], b['score'])}, split unknown"
         )
     text += "."
     if not s["exact"] and not b["noise"] and (s["own_added"] or s["mixed_added"]):

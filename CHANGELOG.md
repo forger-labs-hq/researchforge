@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **The credit sentence names the rounds it can't split.** Gains from rounds that mixed
+  public outputs with RF's own change, and have no recorded split, now read "Earlier on
+  the line, rounds that mixed public outputs with RF's own change (R55, R59, R78, R84 and
+  1 more) added +0.0016, split unknown". Before, "rounds that also refreshed public
+  outputs +0.0016" read as if it belonged to the best round's own step (Squares R339).
+  The diagnosis's "New bests" show a recorded split as "split: public …, own …" instead
+  of "mixed". Both reported by the Kaggle chat after it recorded Squares' splits.
+
 ## 0.4.50 — A reviewer tries to explain each gain away before it is offered (2026-12-27)
 
 - **The reviewer (roadmap 4.1): before a round is offered for submission, it tries to
