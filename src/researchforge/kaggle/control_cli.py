@@ -1427,6 +1427,20 @@ def propose_from_kernel_cmd(
     if (d / "execute_round.lock").exists():
         typer.secho("❌ A round is running; propose after it ends.", fg=typer.colors.RED, err=True)
         raise typer.Exit(1)
+    # The copy budget (roadmap 2.3): a re-run must be earned.
+    from researchforge.kaggle import copy_budget
+
+    verdict = copy_budget.check(d, ref, title)
+    if not verdict.allowed:
+        typer.secho(f"❌ Not re-run: {verdict.reason}", fg=typer.colors.RED, err=True)
+        if verdict.learn_from:
+            typer.echo(
+                f"   On the learn-from list ({copy_budget.LEARN_FROM}): take one idea from it "
+                "and build it on our best as an own change.",
+                err=True,
+            )
+        raise typer.Exit(1)
+    typer.echo(f"   Copy budget: {verdict.reason}")
     kernel_dir = d.parent / "reference_kernels" / ref.split("/")[1]
     if (
         not kernel_dir.is_dir()

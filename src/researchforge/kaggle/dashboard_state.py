@@ -1139,6 +1139,7 @@ def _read_overnight(d: Path, slug: str, sibling_setups: list[str]) -> dict[str, 
         "shakeup": _shakeup(d),
         "final_picks": _final_picks(d),
         "credit": _credit(d),
+        "copy_budget": _copy_budget(d),
         "close_report": _close_report(d),
         "token_calls": _read_tokens(d, issues),
         "files": files,
@@ -1771,6 +1772,16 @@ def _close_report(d: Path) -> dict[str, Any] | None:
     except OSError:
         return None
     return {"md": text, "lessons": notes, "path": str(md), "written_at": _iso(_mtime(md))}
+
+
+def _copy_budget(d: Path) -> dict[str, Any] | None:
+    """The copy budget (roadmap 2.3): re-runs used, and the learn-from list."""
+    from researchforge.kaggle import copy_budget
+
+    try:
+        return copy_budget.view(d)
+    except Exception:  # a view, never a reason for the page to fail
+        return None
 
 
 def _credit(d: Path) -> dict[str, Any] | None:

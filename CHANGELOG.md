@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+- **The copy budget (roadmap 2.3): re-running a public notebook is rationed and
+  earned.** `propose-from-kernel` checks three things first:
+  - **Ahead by more than the noise.** The notebook's claimed leaderboard score must
+    beat our best public score by more than the noise. One that is ahead by less goes
+    on a "learn from" list (`copy_learn_from.json`): take one idea from it and build it
+    on our best as an own change.
+  - **The last copy was climbed on.** Once a re-run is our best, the next rounds build
+    on it with RF's own changes before another copy.
+  - **The budget has room.** Re-runs stay at most 20% of the rounds run; the first one
+    is always allowed.
+
+  The noise is the leaderboard's measured noise, else the shake-up meter's estimate,
+  else `noise` in `copy_budget.json`, which also holds `share`. With none, only the
+  budget applies, and the refusal or approval says so. Home shows "copies: N of M
+  rounds (limit 20%)" and how many notebooks are on the learn-from list. Replayed on
+  Enveda's real 188 rounds with the post-mortem's 0.02 noise:
+  - the early adoptions to ~0.48 are allowed;
+  - 35 of the late 0.50 → 0.532 re-runs are refused as inside the noise (the rest by
+    the climb rule or for claiming no score);
+  - the 20% budget refuses what's left.
+
+  This trades some leaderboard rank for RF's own ideas and learning, as decided.
+
 ## 0.4.47 — One sentence says whose work the best score is (credit split) (2026-12-27)
 
 - **The credit split (roadmap 2.2): one sentence says whose work the best score is.**
