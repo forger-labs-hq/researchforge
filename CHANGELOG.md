@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.49 — researchforge health: score a repository on what's lacking, after every pull (2026-12-27)
+
 - **`researchforge health` (roadmap 8.1): score a repository on what's lacking.** No
   AI. It checks:
   - **Tests:** the repo's own test command, with every `ResourceWarning` shown and
