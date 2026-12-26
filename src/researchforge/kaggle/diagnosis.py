@@ -156,6 +156,19 @@ def new_public_sources(art: Path, rows: list[dict[str, Any]]) -> dict[int, list[
     return out
 
 
+_REFRESH = re.compile(r"\b(pools?\s+refresh|refresh(?:ed|es)?|re-?merge|merges?|merged)\b", re.I)
+
+
+def round_side(r: dict[str, Any], fresh: dict[int, list[str]]) -> str:
+    """Whose work a round is: "public" (brings in a notebook no ancestor used), "mixed"
+    (refreshes or merges public outputs it already had, alongside its own change: the
+    two can't be told apart within one round), or "own"."""
+    if fresh.get(r["round_num"]):
+        return "public"
+    text = f"{r.get('patch_description') or ''} {r.get('source_credit') or ''}"
+    return "mixed" if _REFRESH.search(text) else "own"
+
+
 # ---------------------------------------------------------------------------
 # 1. Starting point
 # ---------------------------------------------------------------------------
@@ -178,7 +191,7 @@ def starting_point(art: Path, rows: list[dict[str, Any]], minimize: bool) -> dic
     }
     # Gain attribution: each new best's step, by whether its round brought in public work.
     fresh = new_public_sources(art, rows)
-    steps = {"public": 0.0, "own": 0.0}
+    steps = {"public": 0.0, "mixed": 0.0, "own": 0.0}
     record = None
     first = None
     step_rows = []
@@ -189,7 +202,7 @@ def starting_point(art: Path, rows: list[dict[str, Any]], minimize: bool) -> dic
             continue
         if _better(m, record, minimize):
             g = _gain(record, m, minimize)
-            side = "public" if fresh.get(r["round_num"]) else "own"
+            side = round_side(r, fresh)
             steps[side] += g
             step_rows.append({"round": r["round_num"], "gain": g, "by": side})
             record = m
@@ -301,7 +314,10 @@ def _yield(
     first = scored[0]["round_num"] if scored else None
     gains, nums = [], []
     for r in scored:
-        is_own = not fresh.get(r["round_num"])
+        side = round_side(r, fresh)
+        if side == "mixed":
+            continue  # neither line: its gain can't be split
+        is_own = side == "own"
         parent = r["parent_round_num"]
         if is_own != own or parent not in metric:
             continue
@@ -651,7 +667,9 @@ def render(d: dict[str, Any]) -> str:
             g = s["gain_by"]
             lines.append(
                 f"- Gain since R{s['first']['round']} ({_num(s['first']['local'])}): "
-                f"{_num(g['public'])} from public work, {_num(g['own'])} from RF's own changes"
+                f"{_num(g['public'])} from public work, {_num(g['own'])} from RF's own changes, "
+                f"{_num(g['mixed'])} from rounds that did both (a public refresh or merge with "
+                "an own change, not split)"
             )
             if s["steps"]:
                 lines.append(

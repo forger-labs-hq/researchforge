@@ -110,7 +110,7 @@ def test_the_diagnosis_traces_every_estimate_to_a_record(tmp_path: Path) -> None
     d = diagnosis.build(_project(tmp_path), "santa-2026")
     start = d["starting_point"]
     assert start["best"]["round"] == 6
-    assert start["gain_by"] == {"public": 252997 + 552, "own": 3}
+    assert start["gain_by"] == {"public": 252997 + 552, "mixed": 0, "own": 3}
     titles = [b["title"] for b in d["bottlenecks"]]
     assert titles[0] == "Methods the leaders have that this project lacks"
     lead = d["bottlenecks"][0]
@@ -157,3 +157,12 @@ def test_an_empty_project_still_writes_a_diagnosis(tmp_path: Path) -> None:
     art.mkdir()
     sealed = diagnosis.seal(art, "x")
     assert "No scored round yet." in sealed["path"].read_text()
+
+
+def test_a_round_that_refreshes_public_outputs_is_neither_side() -> None:
+    fresh: dict[int, list[str]] = {12: [], 9: [], 21: ["prvsiyan/santa-is-not-happy"]}
+    assert diagnosis.round_side({"round_num": 21, "patch_description": "Merge"}, fresh) == "public"
+    refresh = {"round_num": 12, "patch_description": "Drop-3 closure LNS + pool refresh"}
+    assert diagnosis.round_side(refresh, fresh) == "mixed"
+    own = {"round_num": 9, "patch_description": "Focused C++ DAG-LNS on public puzzles"}
+    assert diagnosis.round_side(own, fresh) == "own"

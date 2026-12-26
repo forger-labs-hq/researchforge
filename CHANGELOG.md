@@ -11,7 +11,9 @@
   - **Starting point:** the best score and how it was reached, plus the gain split
     between public work and RF's own changes. A round counts as public work only when
     it brings in a notebook none of its ancestors used: a credit that names the base
-    notebook ("Built on R1 …") is lineage.
+    notebook ("Built on R1 …") is lineage. A round that refreshes or merges public
+    outputs it already had alongside its own change counts as "mixed", shown apart:
+    one round's gain can't be split between the two.
   - **3–5 bottlenecks:** each with an estimated gain (point and range), how it was
     derived, a confidence, and whether a fix is a new capability or more of the same.
     Estimates come from the leaderboard (what others reached), the project's per-round
@@ -23,8 +25,8 @@
   - **The sources used.**
 
   Only derived records are read (the experiment log read-only); no competition rows.
-  On Santa 2026's records, it finds 253,546 of the gain came from public work and 6
-  from RF's own changes. The search-depth estimate traces to the logged slack: 97,424
+  On Santa 2026's records, it finds 253,546 of the gain came from public work, 4 from
+  RF's own changes (R6, R9, R11) and 2 from mixed rounds (R12, R14). The search-depth estimate traces to the logged slack: 97,424
   over a floor of 26,898, p90 174 per puzzle. The printed hash matches the file.
 
 ## 0.4.44 — Remote competitions get the split checked on their data, inside the notebook (2026-12-27)
