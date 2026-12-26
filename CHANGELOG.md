@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.48 — Re-running a public notebook is rationed and earned (copy budget) (2026-12-27)
+
 - **The copy budget (roadmap 2.3): re-running a public notebook is rationed and
   earned.** `propose-from-kernel` checks three things first:
   - **Ahead by more than the noise.** The notebook's claimed leaderboard score must
