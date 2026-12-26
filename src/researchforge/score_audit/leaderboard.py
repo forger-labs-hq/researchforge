@@ -20,6 +20,8 @@ import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
 
+from researchforge.score_audit.split_data import _ranks
+
 # Kaggle's error bar on a score between 0 and 1 is at most 0.5/sqrt(n) for a public
 # set of n rows; 0.05 is that bound at n = 100. A gap three times that is not noise
 # on any public set of 100 rows or more.
@@ -87,20 +89,6 @@ def _threshold_words(pairs: list[Pair]) -> str:
         f"a gap over {_RELATIVE_GAP:.0%} of the score (scores outside 0–1 give no bound "
         "to size an error bar from)"
     )
-
-
-def _ranks(values: list[float]) -> list[float]:
-    order = sorted(range(len(values)), key=lambda i: values[i])
-    ranks = [0.0] * len(values)
-    i = 0
-    while i < len(order):
-        j = i
-        while j + 1 < len(order) and values[order[j + 1]] == values[order[i]]:
-            j += 1
-        for k in range(i, j + 1):
-            ranks[order[k]] = (i + j) / 2 + 1
-        i = j + 1
-    return ranks
 
 
 def spearman(xs: list[float], ys: list[float]) -> float | None:

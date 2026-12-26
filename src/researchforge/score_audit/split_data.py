@@ -13,7 +13,9 @@ The code read (``split_code``) sees the pattern; this sees the rows. Given
   - **a feature that tells the sides apart:** per numeric feature (and text length),
     how well it separates held-out from training rows (AUC; 0.5 = not at all).
 
-Pure Python on the manifest; nothing is trained and nothing is written.
+Pure Python on the manifest; nothing is trained and nothing is written. The module
+uses only the standard library, so ResearchForge can paste it into a Kaggle notebook and
+run the same checks there, on data that never leaves Kaggle (``kaggle/leak_harness.py``).
 """
 
 from __future__ import annotations
@@ -25,8 +27,6 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
-
-from researchforge.score_audit.leaderboard import _ranks
 
 _MAX_ROWS = 500_000
 _NUMBER = re.compile(r"^-?\d+(\.\d+)?([eE][-+]?\d+)?$")
@@ -94,6 +94,20 @@ def _read_table(path: Path) -> list[dict[str, Any]] | str:
     return rows
 
 
+def _ranks(values: list[float]) -> list[float]:
+    order = sorted(range(len(values)), key=lambda i: values[i])
+    ranks = [0.0] * len(values)
+    i = 0
+    while i < len(order):
+        j = i
+        while j + 1 < len(order) and values[order[j + 1]] == values[order[i]]:
+            j += 1
+        for k in range(i, j + 1):
+            ranks[order[k]] = (i + j) / 2 + 1
+        i = j + 1
+    return ranks
+
+
 def _auc(held: list[float], kept: list[float]) -> float | None:
     if len(held) < 5 or len(kept) < 5:
         return None
@@ -134,7 +148,45 @@ def _table_checks(
     features = [str(c) for c in table.get("features") or [] if c] or [
         c for c in rows[0] if c not in (id_col, target)
     ]
+    check_rows(scan, held, kept, features, id_col, target)
 
+
+def _every(rows: list[dict[str, Any]], at_most: int | None) -> list[dict[str, Any]]:
+    """An even, repeatable sample of at most ``at_most`` rows (all of them without one)."""
+    if not at_most or len(rows) <= at_most:
+        return rows
+    step = len(rows) / at_most
+    return [rows[int(i * step)] for i in range(at_most)]
+
+
+def target_copies(rows: list[dict[str, Any]], features: list[str], target: str) -> list[str]:
+    """Features equal to the target on nearly every row that carries the target."""
+    everyone = [r for r in rows if target in r]
+    if not everyone:
+        return []
+    return [
+        c
+        for c in features
+        if sum(1 for r in everyone if _norm(r.get(c, "")) == _norm(r.get(target, "")))
+        >= 0.99 * len(everyone)
+    ]
+
+
+def check_rows(
+    scan: DataScan,
+    held: list[dict[str, Any]],
+    kept: list[dict[str, Any]],
+    features: list[str],
+    id_col: str,
+    target: str = "",
+    sample: int | None = None,
+) -> None:
+    """The row checks on two sides of a split, given as rows (column -> value).
+
+    Near-duplicates use every row; the target and separation checks use an even sample
+    of at most ``sample`` rows per side when one is given. The target check reads only
+    rows that carry the target (a Kaggle test set has none).
+    """
     keys = [tuple(_norm(r.get(c, "")) for c in features) for r in kept]
     counts: dict[tuple[str, ...], int] = {}
     for k in keys:
@@ -148,12 +200,9 @@ def _table_checks(
         for r in dups[:3]
     ]
 
+    held, kept = _every(held, sample), _every(kept, sample)
     if target:
-        everyone = held + kept
-        for c in features:
-            same = sum(1 for r in everyone if _norm(r.get(c, "")) == _norm(r.get(target, "")))
-            if same >= 0.99 * len(everyone):
-                scan.target_features.append(c)
+        scan.target_features += target_copies(held + kept, features, target)
 
     for c in features:
         held_vals = [_as_float(r.get(c)) for r in held]

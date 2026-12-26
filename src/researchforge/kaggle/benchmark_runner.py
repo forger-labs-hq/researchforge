@@ -304,6 +304,7 @@ class BenchmarkRunner:
                     "output_dir": colab.REMOTE_DATA,
                 },
             )
+            self._add_leak_scan(script, {"comp_dir": colab.REMOTE_DATA})
             result = colab.run_round(
                 script.read_text(),
                 self.setup.competition_slug,
@@ -313,13 +314,16 @@ class BenchmarkRunner:
             )
             kept = self._keep_file(str(result.get("submission_file") or ""))
         duration = time.monotonic() - start
-        from researchforge.kaggle import vault
+        from researchforge.kaggle import leak_scan, vault
 
         vault_result = vault.parse(str(result.get("stdout_text") or ""))
-        # The round's own score, never the vault's line.
+        leak_result = leak_scan.parse(str(result.get("stdout_text") or ""))
+        # The round's own score, never the vault's or the leak scan's line.
         result = {
             **result,
-            "stdout_text": vault.without_vault_lines(str(result.get("stdout_text") or "")),
+            "stdout_text": leak_scan.without_lines(
+                vault.without_vault_lines(str(result.get("stdout_text") or ""))
+            ),
         }
         metric = self._parse_metric(result) if result["ok"] else None
         if metric is None:
@@ -338,7 +342,13 @@ class BenchmarkRunner:
                     if result["ok"]
                     else (f"Colab exit {code}: {err}" if code is not None else f"Colab: {err}")
                 ),
-                outputs={"submission_file": kept} if kept and result["ok"] else None,
+                outputs=(
+                    {
+                        **({"submission_file": kept} if kept and result["ok"] else {}),
+                        **({"leak_scan": leak_result} if leak_result else {}),
+                    }
+                    or None
+                ),
             )
         baseline = (
             self.setup.baseline_result.cv_score if self.setup.baseline_result else None
@@ -349,6 +359,8 @@ class BenchmarkRunner:
             f"{result.get('stdout_text') or ''}\n{result.get('stderr_text') or ''}",
             {"submission_file": kept} if kept else None,
         )
+        if leak_result:
+            outputs = {**(outputs or {}), "leak_scan": leak_result}
         if vault_result:
             outputs = {**(outputs or {}), "vault": vault_result}
             held = vault.judge(self.setup.artifacts_dir, metric, vault_result, self._maximize())
@@ -656,6 +668,7 @@ class BenchmarkRunner:
             script_name = "experiment.py"
             self._write_patched_script(patch_code, kernel_dir, filename=script_name)
             self._add_vault(kernel_dir / script_name, inputs)
+            self._add_leak_scan(kernel_dir / script_name)
 
             # Write metadata — dataset_sources from proposal (bug #20 fix)
             # title must slugify to exactly `slug`, or Kaggle silently pushes
@@ -764,14 +777,17 @@ class BenchmarkRunner:
                 },
             )
         # The score is what the run printed: its log, never a data file it wrote.
-        from researchforge.kaggle import vault
+        from researchforge.kaggle import leak_scan, vault
 
         metric, declared, check, scored_text = None, "", None, ""
         vault_result: dict[str, Any] | None = None
+        leak_result: dict[str, Any] | None = None
         for output_file in (p for p in output_files if p.suffix == ".log"):
             raw = kernel_log_text(output_file)
             vault_result = vault_result or vault.parse(raw)
-            text = vault.without_vault_lines(raw)  # the round's own score, never the vault's
+            leak_result = leak_result or leak_scan.parse(raw)
+            # The round's own score, never the vault's or the leak scan's line.
+            text = leak_scan.without_lines(vault.without_vault_lines(raw))
             if metric is None:
                 metric = self._parse_metric({"stdout_text": text, "stderr_text": ""})
                 scored_text = text if metric is not None else ""
@@ -809,6 +825,8 @@ class BenchmarkRunner:
             outputs["fix_check"] = check
         if vault_result:
             outputs["vault"] = vault_result
+        if leak_result:
+            outputs["leak_scan"] = leak_result
         if metric is None:
             # The notebook still ran: keep it, so it can be submitted and scored by Kaggle.
             return BenchmarkResult(
@@ -856,6 +874,16 @@ class BenchmarkRunner:
                 )
         except Exception as exc:  # the round runs as before, only without a vault score
             print(f"  (vault skipped: {type(exc).__name__}: {exc})", flush=True)
+
+    def _add_leak_scan(self, script: Path, extra: dict[str, Any] | None = None) -> None:
+        """Append the leak scan's data check (roadmap 1.2b); without it on any error."""
+        from researchforge.kaggle import leak_scan
+
+        try:
+            cfg = leak_scan.settings(self.setup.artifacts_dir, self.setup.competition_slug, extra)
+            script.write_text(leak_scan.wrap(script.read_text(), cfg))
+        except Exception as exc:  # the round runs as before, only without the scan
+            print(f"  (leak scan skipped: {type(exc).__name__}: {exc})", flush=True)
 
     def _write_patched_script(
         self,
