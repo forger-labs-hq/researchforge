@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+- **The leak scan checks remote competitions on their data, inside the notebook
+  (roadmap 1.2b, the user's yes on 27 Dec).** Until now `researchforge audit` on a
+  Kaggle project said "split data: unknown". Nothing writes a split manifest there, and
+  the rows aren't on this machine (the user's rule, 25 Dec). Every Kaggle and Colab
+  round now runs the same data check in its notebook, after the round's own code. It
+  prints one `RF_LEAKSCAN` line of counts, shares, AUCs and column names; no ids, group
+  values or rows come back. It checks three things, each when it exists:
+  - **Kaggle's own split:** test rows that repeat a training row (against how often
+    training rows repeat each other), features that tell test rows from training rows,
+    a feature that copies the target, and test groups that never appear in training.
+    This runs until one round has measured it.
+  - **The vault's split:** vault rows that repeat a training row, against the test
+    rows' rate. If the vault's is far higher, the vault is easier than the leaderboard.
+  - **A manifest the round's code writes:** every manifest check, as for a local
+    benchmark.
+
+  The audit turns these into findings. On a competition that holds out whole groups
+  (Enveda's molecules), a vault split by rows gets a warning that names the column to
+  set as the vault's `group_column`. The scan reads Kaggle's own files past the vault's
+  redirect, and it never fails a round.
+
 ## 0.4.43 — A queued submission goes only while its offer says yes (2026-12-27)
 
 - **The submission queue sends a round only while its offer says yes.** On 27 Dec,

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 from researchforge.score_audit import leaderboard, repo, screening, split_code, split_data
 from researchforge.score_audit.models import AuditReport, Finding, FindingStatus, Verdict
@@ -117,6 +118,11 @@ def _split_data_finding(root: Path, manifest: Path | None) -> Finding:
             title="The split manifest couldn't be read",
             detail=str(exc),
         )
+    return _scan_finding(scan)
+
+
+def _scan_finding(scan: split_data.DataScan, where: str = "") -> Finding:
+    """What a split's data checks say, from the manifest here or one scanned on Kaggle."""
     problems: list[str] = []
     notes: list[str] = []
     for g in scan.groups:
@@ -164,7 +170,7 @@ def _split_data_finding(root: Path, manifest: Path | None) -> Finding:
             check="split data",
             status=FindingStatus.PROBLEM,
             title=f"The split leaks on the data ({scan.manifest})",
-            detail=problems[0][:1].upper() + problems[0][1:] + ".",
+            detail=problems[0][:1].upper() + problems[0][1:] + "." + where,
             evidence=problems[1:] + notes,
         )
     if warning:
@@ -172,14 +178,162 @@ def _split_data_finding(root: Path, manifest: Path | None) -> Finding:
             check="split data",
             status=FindingStatus.WARNING,
             title=warning[:1].upper() + warning[1:],
+            detail=where.strip(),
             evidence=notes,
         )
     return Finding(
         check="split data",
         status=FindingStatus.OK,
         title=f"No overlap between held-out and training rows ({scan.manifest})",
+        detail=where.strip(),
         evidence=notes,
     )
+
+
+def _kernel_scan(m: dict[str, Any]) -> split_data.DataScan:
+    """A DataScan from the counts a notebook sent back (no examples ever come back)."""
+    return split_data.DataScan(
+        manifest=str(m.get("file") or "split_manifest.json"),
+        groups=[
+            split_data.GroupOverlap(
+                str(g.get("column")),
+                int(g.get("held_out_groups") or 0),
+                int(g.get("shared") or 0),
+                [],
+            )
+            for g in m.get("groups") or []
+        ],
+        shared_ids=int(m.get("shared_ids") or 0),
+        eval_ids=int(m.get("eval_ids") or 0),
+        duplicates=m.get("duplicates"),
+        within_train_repeats=m.get("within_train_repeats"),
+        target_features=list(m.get("target_features") or []),
+        separating=[(str(n), float(a)) for n, a in m.get("separating") or []],
+        table_note=str(m.get("table_note") or ""),
+    )
+
+
+def _pct(x: Any) -> str:
+    return f"{float(x):.1%}" if isinstance(x, (int, float)) else "?"
+
+
+def kaggle_split_finding(rnd: int, k: dict[str, Any], v: dict[str, Any] | None) -> Finding:
+    """Kaggle's own split (test against training rows) and the vault's, as a notebook
+    measured them (roadmap 1.2b)."""
+    where = f"Measured in the Kaggle notebook of R{rnd}; only counts came back."
+    if k.get("status") != "measured":
+        return Finding(
+            check="split data",
+            status=FindingStatus.UNKNOWN,
+            title="Kaggle's split couldn't be checked in the notebook",
+            detail=f"{k.get('reason') or k.get('status')}. {where}",
+        )
+    problems: list[str] = []
+    warnings: list[str] = []
+    notes: list[str] = []
+    if k.get("target_features"):
+        problems.append(
+            "the target is copied in training feature(s): "
+            + ", ".join(f"`{c}`" for c in k["target_features"])
+        )
+    test_share = k.get("duplicate_share") or 0.0
+    within = k.get("within_train_repeats") or 0.0
+    line = (
+        f"{k.get('duplicates')} of {k.get('test_rows')} test rows ({_pct(test_share)}) repeat a "
+        f"training row; training rows repeat each other at {_pct(within)}"
+    )
+    if test_share > 0.01 and test_share > 1.5 * within + 0.01:
+        warnings.append(
+            line + ": far more across Kaggle's split than within the training data, so a "
+            "random local split shows less of the lookup the leaderboard rewards"
+        )
+    else:
+        notes.append(line)
+    sep = k.get("separating") or []
+    if sep and float(sep[0][1]) >= 0.75:
+        warnings.append(
+            f"`{sep[0][0]}` tells test rows from training rows (AUC {float(sep[0][1]):.2f}; "
+            "0.5 = can't): the test set isn't drawn like the training set, so a local score "
+            "may not predict the leaderboard"
+        )
+    elif sep:
+        notes.append(
+            f"no feature tells test from training rows (most: `{sep[0][0]}`, AUC "
+            f"{float(sep[0][1]):.2f})"
+        )
+    for g in k.get("groups") or []:
+        held, shared = int(g.get("held_out_groups") or 0), int(g.get("shared") or 0)
+        share = shared / held if held else 0.0
+        line = (
+            f"`{g['column']}`: {shared} of {held} test groups ({share:.0%}) also have training rows"
+        )
+        vault = v or {}
+        vault_by_it = vault.get("strategy") == "groups" and vault.get("column") == g["column"]
+        if held >= 20 and share < 0.05 and not vault_by_it:
+            warnings.append(
+                f"test's `{g['column']}` values never or rarely appear in training ({shared} "
+                f"of {held}): Kaggle holds out whole `{g['column']}` groups (or a later "
+                "stretch of time), so a local split by rows, the vault's included, scores "
+                f"easier than the leaderboard. If `{g['column']}` names what is predicted, set "
+                f'"group_column": "{g["column"]}" in the project\'s vault.json'
+            )
+        else:
+            notes.append(line)
+    if v:
+        vshare = v.get("duplicate_share") or 0.0
+        line = (
+            f"the vault ({v.get('strategy')}) has {v.get('duplicates')} of {v.get('rows')} rows "
+            f"({_pct(vshare)}) repeating a training row, against {_pct(test_share)} for test rows"
+        )
+        if vshare > 0.01 and vshare > 1.5 * test_share + 0.01:
+            warnings.append(line + ": the vault is easier than the leaderboard")
+        else:
+            notes.append(line)
+    if problems:
+        status, title = FindingStatus.PROBLEM, problems[0]
+        rest = problems[1:] + warnings + notes
+    elif warnings:
+        status, title = FindingStatus.WARNING, warnings[0]
+        rest = warnings[1:] + notes
+    else:
+        status = FindingStatus.OK
+        title = "Kaggle's split checked on the data in the notebook: nothing leaks across it"
+        rest = notes
+    return Finding(
+        check="split data",
+        status=status,
+        title=title[:1].upper() + title[1:],
+        detail=where,
+        evidence=rest,
+    )
+
+
+def _kernel_split_findings(d: Path) -> list[Finding]:
+    """The leak scan's data checks a remote round ran on Kaggle, latest first."""
+    from researchforge.kaggle import leak_scan
+
+    found: list[Finding] = []
+    newest = leak_scan.latest(d)
+    if newest and isinstance(newest[1].get("manifest"), dict):
+        m = newest[1]["manifest"]
+        where = f" Measured in the Kaggle notebook of R{newest[0]}; only counts came back."
+        if m.get("error"):
+            found.append(
+                Finding(
+                    check="split data",
+                    status=FindingStatus.UNKNOWN,
+                    title="The round's split manifest couldn't be read on Kaggle",
+                    detail=str(m["error"]) + where,
+                )
+            )
+        else:
+            found.append(_scan_finding(_kernel_scan(m), where))
+    settled = leak_scan.latest(d, kaggle_settled=True)
+    if settled:
+        found.append(
+            kaggle_split_finding(settled[0], settled[1]["kaggle"], settled[1].get("vault"))
+        )
+    return found
 
 
 def _leaderboard_finding(d: Path) -> Finding:
@@ -452,7 +606,12 @@ def run_audit(
                 if s not in spec_scripts:
                     spec_scripts.append(s)
     findings.append(_split_finding(root, spec_scripts))
-    findings.append(_split_data_finding(root, manifest))
+    data_finding = _split_data_finding(root, manifest)
+    remote = [f for d in kdirs for f in _kernel_split_findings(d)]
+    if data_finding.status is FindingStatus.UNKNOWN and remote and manifest is None:
+        findings += remote  # a remote project's rows stay on Kaggle: checked there
+    else:
+        findings.append(data_finding)
 
     for d in kdirs:
         findings.append(_leaderboard_finding(d))
