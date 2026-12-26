@@ -51,7 +51,10 @@ def test_new_topics_reach_updates_and_useful_ones_become_credited_ideas(
     ]
     monkeypatch.setattr(news, "kaggle_topics", lambda slug: topics)
     monkeypatch.setattr(news, "hn_stories", lambda q: [])
-    assert news.run(d, SLUG) == ("ok", "5 new discussion topic(s), 0 Hacker News, 1 idea(s) added")
+    status, detail = news.run(d, SLUG)
+    assert status == "ok"
+    assert detail.startswith("5 new discussion topic(s), 0 Hacker News, 1 idea(s) added")
+    assert detail.endswith("sources: Kaggle discussions and announcements, Hacker News")
     pool = json.loads((d / "pending_hypotheses.json").read_text())
     assert [h["source"] for h in pool] == ["kaggle_discussion"]
     assert "measured null results" in pool[0]["idea"]

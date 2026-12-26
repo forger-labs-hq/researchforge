@@ -25,6 +25,7 @@ from typing import Any
 from researchforge.kaggle.workspace import atomic_write_json, read_json
 
 STATE = "news_state.json"
+SOURCES = "Kaggle discussions and announcements, Hacker News"
 HN_SEARCH = "https://hn.algolia.com/api/v1/search_by_date"
 IDEA_VOTES = 5  # votes that make a discussion worth an idea
 QUESTION_VOTES = 10  # a question ("…?") needs more: most ask, few report
@@ -214,7 +215,7 @@ def run(artifacts_dir: Path, slug: str) -> tuple[str, str]:
     atomic_write_json(artifacts_dir / STATE, state)
     detail = (
         f"{len(new_topics)} new discussion topic(s), {len(new_hn)} Hacker News, "
-        f"{ideas} idea(s) added"
+        f"{ideas} idea(s) added · sources: {SOURCES}"
     )
     if errors:
         return ("error" if len(errors) == 2 else "ok"), detail + " · failed: " + "; ".join(errors)
