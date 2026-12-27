@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.52 — The vault scores Yes/No labels; no-training-data competitions say so (2026-12-27)
+
 - **The vault scores Yes/No labels.** A binary target written as text ("Yes"/"No",
   "True"/"False") is scored with the later of its two labels as the positive class, as
   scikit-learn does, in ROC AUC and binary log loss. Before, S6E12's vault failed with
