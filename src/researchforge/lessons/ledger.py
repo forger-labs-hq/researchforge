@@ -225,6 +225,17 @@ def _put(conn: sqlite3.Connection, lesson: dict[str, Any]) -> str:
     return "updated" if row is not None else "added"
 
 
+def put(lesson: dict[str, Any]) -> str:
+    """Store one lesson RF changed (an outcome, a confidence), keeping the person's
+    pending edits in lessons.md: they are read first, then the view is rewritten."""
+    lesson = validate(lesson)
+    sync()
+    with connect() as conn:
+        result = _put(conn, lesson)
+    sync()
+    return result
+
+
 def all_lessons() -> list[dict[str, Any]]:
     with connect() as conn:
         rows = conn.execute("select record from lessons").fetchall()

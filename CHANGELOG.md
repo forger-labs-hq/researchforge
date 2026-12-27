@@ -2,6 +2,50 @@
 
 ## Unreleased
 
+## 0.4.54 — Practice on closed competitions, lesson outcomes and the experience log (2026-12-27)
+
+- **The "without" arm of the does-it-learn test (5.9).** `RESEARCHFORGE_NO_LESSONS=1`
+  runs a project with lessons and family priors switched off (proposals say so, and
+  nothing is recorded as shown), so the same closed competitions can be run with and
+  without what RF learned. The paired runs themselves need compute and are not part of
+  this release.
+
+- **The experience log and priors on idea families (roadmap 5.7–5.8).**
+  `~/.researchforge/experience.db` keeps one row per finished round of every project.
+  Each row holds its tags, an idea family named the same way everywhere ("fix
+  validation", "public notebook", "external data", "ensemble", "tuning",
+  "postprocess", "features", "model"), the lessons it acted on, and its reward. The
+  reward is the step over its parent on the most trusted score both have (private,
+  vault, public, then local), recorded as trusted or local only, with its private
+  score. The close report records a project's rows when it closes; `researchforge
+  lessons experience --project <folder>` records them by hand. A new project's
+  proposals then see which families held up in projects with the same platform and
+  data shape, ordered by a Thompson draw over the trusted rows; with no matching rows,
+  nothing changes. On Enveda's records: 36 finished rounds; of R62–R87, 6 steps are
+  measured on the private score (0.201–0.208) and 7 are local only. "External data" held
+  on 1 of its 5 trusted steps.
+
+- **Lesson-driven rounds are labelled, and their outcomes move confidence (roadmap
+  5.5–5.6).** A round that acts on a lesson names it in its description ("from L-001:
+  ..."). The dashboard marks it "idea from L-001", and the lesson's applied log records
+  the round with its outcome. The outcome is the reviewer's verdict: kept means the
+  lesson held; rejected as a leak, a tampered grader or a lucky seed means it was
+  contradicted; noise is no evidence either way. Rounds only shown a lesson never move
+  it. Confidence is computed from these rows (projects in its evidence, +1 per held, −1
+  per contradicted). Two contradictions retire a lesson and send one notification. A
+  proposed lesson with nothing new for 60 days fades to stale and leaves the prompts.
+  This runs before each proposal; `researchforge lessons update --project <folder>`
+  runs it by hand.
+
+- **Practice on closed competitions (roadmap 5.4): `researchforge kaggle practice
+  <competition>`.** Once Kaggle shows private scores, it grades RF's judgement against
+  them from the records alone (no runs, no submissions). It covers the pick rule's
+  suggestion against the best private score and against simply taking the best public
+  one. It also covers each reviewer verdict on a submitted step against whether the
+  gain held privately. On Enveda: the pick rule chose R184, the best private score
+  (0.370, rank 1 of 45); the reviewer was right on 5 of 6 submitted steps, and the miss
+  is listed (it rejected R75, whose private score rose by 0.003).
+
 ## 0.4.53 — No future answers, a fresh holdout before ship, and the lessons ledger (2026-12-27)
 
 - **The lessons ledger (roadmap 5.1).** What ResearchForge learned across projects now

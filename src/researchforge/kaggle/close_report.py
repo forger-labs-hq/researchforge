@@ -552,6 +552,13 @@ def write(artifacts_dir: Path, rep: Report) -> None:
     (artifacts_dir / REPORT_MD).write_text(render_md(rep), encoding="utf-8")
     (artifacts_dir / LESSONS_FILE).write_text(render_lessons(rep), encoding="utf-8")
     atomic_write_json(artifacts_dir / REPORT_JSON, asdict(rep))
+    # One experience row per finished round, private scores included (roadmap 5.7).
+    try:
+        from researchforge.lessons import experience
+
+        experience.record(experience.rows_for_kaggle(artifacts_dir, rep.slug))
+    except Exception:  # the log is a record, never a reason the report fails
+        pass
 
 
 def apply(artifacts_dir: Path) -> str:
