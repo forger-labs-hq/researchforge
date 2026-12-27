@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **The vault scores Yes/No labels.** A binary target written as text ("Yes"/"No",
+  "True"/"False") is scored with the later of its two labels as the positive class, as
+  scikit-learn does, in ROC AUC and binary log loss. Before, S6E12's vault failed with
+  "could not convert string to float: 'Yes'".
+- **A competition without training data says so instead of "no vault".** With no
+  training files there are no rows to hold back: the round records "no vault needed"
+  rather than "unavailable". The dashboard labels it "exact score" when Kaggle scores the
+  submitted rounds exactly as ResearchForge does (Santa), else "no training data" with a
+  note that the leaderboard noise still applies (Quantum, whose public scores differ from
+  the local ones). Santa's earlier rounds are relabelled too; Quantum's earlier records
+  can't be told apart from a competition with several training tables, so they keep
+  "no vault" until its next round.
+
 ## 0.4.51 — The credit sentence names the rounds it can't split (2026-12-27)
 
 - **The credit sentence names the rounds it can't split.** Gains from rounds that mixed

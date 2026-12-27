@@ -103,6 +103,11 @@ def _exact(scores: dict[str, dict[int, float]]) -> bool:
     return len(pairs) >= 2 and agree >= 0.9 * len(pairs)
 
 
+def is_exact(art: Path) -> bool:
+    """Whether Kaggle scores this competition exactly as RF does (see ``_exact``)."""
+    return _exact(trusted_scores(art, _rounds(art)))
+
+
 def split(art: Path) -> dict[str, Any] | None:
     """The credit split of the best trusted score, or None with nothing scored."""
     from researchforge.kaggle.diagnosis import new_public_sources, recorded_split, side_of

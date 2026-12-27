@@ -1455,7 +1455,7 @@ function vaultCell(e) {
     const held = v.held === false ? ` <span class="badge b-red" title="${esc(v.note || "")}">didn't hold</span>` : "";
     return `<span title="${esc((bad ? "Contaminated, not used for decisions: " + (v.reason || "") + "\n" : "") + how)}" style="${bad ? "color:var(--amber);text-decoration:line-through" : ""}">${fmtM(v.vault)}${v.noise ? `<span class="dim"> ±${fmtM(v.noise)}</span>` : ""}${mark}</span>${held}`;
   }
-  const label = { contaminated: "contaminated", unmeasured: "not measured", off: "exact score", unavailable: "no vault", failed: "failed" }[v.status] || v.status;
+  const label = v.label || { contaminated: "contaminated", unmeasured: "not measured", off: "exact score", unavailable: "no vault", failed: "failed" }[v.status] || v.status;
   return `<span class="${v.status === "failed" || v.status === "contaminated" ? "" : "dim"}" style="${v.status === "failed" ? "color:var(--red)" : v.status === "contaminated" ? "color:var(--amber)" : ""}" title="${esc(v.reason || how)}">${esc(label)}</span>`;
 }
 // Kaggle's public score for a submitted round, beside the local metric.

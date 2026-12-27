@@ -415,3 +415,53 @@ class TestOnThisMachine:
         path = tmp_path / "m.ipynb"
         path.write_text(json.dumps(nb))
         assert "def score(s, p, r):" in vault._notebook_code(path)
+
+
+def test_yes_no_labels_score_as_the_later_label_positive() -> None:
+    """S6E12's vault failed with "could not convert string to float: 'Yes'"."""
+    import pandas as pd
+
+    from researchforge.kaggle import vault_harness as h
+
+    sol = pd.DataFrame({"id": ["a", "b", "c", "d"], "y": ["Yes", "No", "Yes", "No"]})
+    sub = pd.DataFrame({"id": ["a", "b", "c", "d"], "y": ["0.9", "0.2", "0.6", "0.4"]})
+    assert h.STANDARD["roc_auc"](sol, sub, "id") == pytest.approx(1.0)
+    numeric = sol.assign(y=["1", "0", "1", "0"])
+    assert h.STANDARD["log_loss"](sol, sub, "id") == pytest.approx(
+        h.STANDARD["log_loss"](numeric, sub, "id")
+    )
+    three = sol.assign(y=["Yes", "No", "Maybe", "No"])
+    with pytest.raises(ValueError, match="3 distinct labels"):
+        h.STANDARD["roc_auc"](three, sub, "id")
+
+
+def test_a_competition_without_training_data_needs_no_vault(tmp_path: Path) -> None:
+    comp = tmp_path / "input" / SLUG  # Santa: only the puzzles and a sample submission
+    _write(comp / "sample_submission.csv", ["id", "x"], [[i, 0] for i in range(10)])
+    code = 'open("submission.csv", "w").write("id,x\\n0,1\\n")\n'
+    result, done, _ = _run(tmp_path, code)
+    assert done.returncode == 0 and result is not None and result["status"] == "off"
+    assert result["reason"].startswith("no training data")
+    (comp / "sample_submission.csv").unlink()  # Quantum: no sample submission either
+    (comp / "circuits.json").write_text("{}")
+    result, _, _ = _run(tmp_path, code)
+    assert result is not None and result["status"] == "off"
+
+
+def test_the_dashboard_says_exact_score_or_no_training_data() -> None:
+    from researchforge.kaggle.dashboard_state import _label_no_training_data
+
+    old = "the training data isn't one table (train.csv or train.parquet)"
+    santa = {"status": "unavailable", "reason": old}
+    _label_no_training_data(santa, lambda: True)  # Kaggle's scores equal the local ones
+    assert santa["status"] == "off" and santa["label"] == "exact score"
+    # An old record that isn't an exact score may have had several training tables.
+    unsure = {"status": "unavailable", "reason": old}
+    _label_no_training_data(unsure, lambda: False)
+    assert unsure == {"status": "unavailable", "reason": old}
+    quantum = {"status": "off", "reason": "no training data, so there are no rows to hold back"}
+    _label_no_training_data(quantum, lambda: False)  # salted: public != local
+    assert quantum["label"] == "no training data" and "noise still applies" in quantum["reason"]
+    measured = {"status": "measured", "reason": ""}
+    _label_no_training_data(measured, lambda: 1 / 0)  # not asked when not needed
+    assert "label" not in measured

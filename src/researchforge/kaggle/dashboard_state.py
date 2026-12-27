@@ -824,6 +824,7 @@ def _read_overnight(d: Path, slug: str, sibling_setups: list[str]) -> dict[str, 
     from researchforge.kaggle import provenance as _provenance
 
     prov = _provenance.table(d)  # copied / blend / own, and lineage (roadmap 2.1)
+    exact: list[bool] = []  # computed once, only if a round needs it
     for e in experiments:
         e["provenance"] = prov.get(int(e["num"]))
         ran = drivers.get(str(e["num"]), {})
@@ -853,6 +854,7 @@ def _read_overnight(d: Path, slug: str, sibling_setups: list[str]) -> dict[str, 
                 "file",
             )
             e["vault"] = {k: v[k] for k in keys if v.get(k) is not None}
+            _label_no_training_data(e["vault"], lambda: _cached(exact, lambda: _is_exact(d)))
             if isinstance(out, dict) and "vault_held" in out:
                 e["vault"]["held"] = out["vault_held"]
             if isinstance(out, dict) and out.get("vault_note"):
@@ -1783,6 +1785,52 @@ def _copy_budget(d: Path) -> dict[str, Any] | None:
         return copy_budget.view(d)
     except Exception:  # a view, never a reason for the page to fail
         return None
+
+
+def _cached(box: list[bool], compute: Any) -> bool:
+    if not box:
+        box.append(bool(compute()))
+    return box[0]
+
+
+def _label_no_training_data(view: dict[str, Any], exact: Any) -> None:
+    """A competition without training data (Santa, Quantum) needs no vault: none is
+    missing. Label it "exact score" when Kaggle scores the submitted rounds exactly as RF
+    did, else "no training data". Before 0.4.52 such rounds recorded "unavailable" with
+    a reason that also fits several training tables, so those are relabelled only when
+    the score is exact. ``exact`` is called only when needed."""
+    reason = str(view.get("reason", ""))
+    if not reason.startswith(_NO_TRAIN_REASONS):
+        return
+    new = reason.startswith("no training data")
+    is_exact = bool(exact())
+    if not (new or is_exact):
+        return
+    view["status"] = "off"
+    view["label"] = "exact score" if is_exact else "no training data"
+    view["reason"] = ("No training data to hold rows back from. " if new else "") + (
+        "Kaggle scores this competition exactly as ResearchForge does."
+        if is_exact
+        else "Kaggle's scores differ from the local ones, so the leaderboard noise still applies."
+    )
+
+
+# What a competition without training data recorded: before 0.4.52 (the first two, as
+# "unavailable") and since.
+_NO_TRAIN_REASONS = (
+    "the training data isn't one table",
+    "no sample submission file",
+    "no training data",
+)
+
+
+def _is_exact(d: Path) -> bool:
+    from researchforge.kaggle import credit
+
+    try:
+        return credit.is_exact(d)
+    except Exception:  # a view, never a reason for the page to fail
+        return False
 
 
 def _credit(d: Path) -> dict[str, Any] | None:

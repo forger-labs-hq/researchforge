@@ -194,6 +194,11 @@ def prepare(cfg: dict[str, Any]) -> dict[str, Any] | None:
     if comp is None or not comp.is_dir():
         emit("unavailable", reason=f"the competition's files aren't in /kaggle/input/{slug}")
         return None
+    if not any(_norm(p).startswith("train") for p in comp.iterdir()):
+        # No training data at all (Santa, Quantum circuit compilation): there are no
+        # rows to hold back. Not a missing vault: none is possible or needed.
+        emit("off", reason="no training data, so there are no rows to hold back")
+        return None
     files = find_files(comp)
     if isinstance(files, str):
         emit("unavailable", reason=files)
@@ -515,6 +520,23 @@ def _floats(df: Any, cols: list[str]) -> Any:
     return np.asarray(df[cols].astype(float).to_numpy(), dtype=float)
 
 
+def _truth(df: Any, col: str) -> Any:
+    """A binary target as 0/1. String labels ("Yes"/"No", "True"/"False") map the way
+    scikit-learn's metrics do: the later of the two sorted labels is the positive class
+    (a vault of S6E12 failed with "could not convert string to float: 'Yes'")."""
+    np = importlib.import_module("numpy")
+    try:
+        return np.asarray(df[col].astype(float).to_numpy(), dtype=float)
+    except (TypeError, ValueError):
+        labels = [str(v).strip() for v in df[col].tolist()]
+        kinds = sorted(set(labels))
+        if len(kinds) != 2:
+            raise ValueError(
+                f"`{col}` has {len(kinds)} distinct labels; a binary metric needs two"
+            ) from None
+        return np.asarray([1.0 if v == kinds[1] else 0.0 for v in labels], dtype=float)
+
+
 def _labels(df: Any, col: str) -> list[str]:
     return [str(v).strip() for v in df[col].tolist()]
 
@@ -540,7 +562,7 @@ def _single(fn: Any) -> Any:
 
 
 def _m_roc_auc(sol: Any, sub: Any, t: str) -> float:
-    return _auc(_floats(sol, [t])[:, 0], _floats(sub, [t])[:, 0])
+    return _auc(_truth(sol, t), _floats(sub, [t])[:, 0])
 
 
 def _m_rmse(sol: Any, sub: Any, t: str) -> float:
@@ -654,10 +676,11 @@ def _m_qwk(sol: Any, sub: Any, id_col: str) -> float:
 def _m_log_loss(sol: Any, sub: Any, id_col: str) -> float:
     np = importlib.import_module("numpy")
     targets = [c for c in sol.columns if c != id_col]
-    y, p = _floats(sol, targets), _floats(sub, targets)
     if len(targets) == 1:  # binary: the column is the positive class's probability
-        p1 = np.clip(p[:, 0], 1e-15, 1 - 1e-15)
-        return float(-np.mean(y[:, 0] * np.log(p1) + (1 - y[:, 0]) * np.log(1 - p1)))
+        y1 = _truth(sol, targets[0])
+        p1 = np.clip(_floats(sub, targets)[:, 0], 1e-15, 1 - 1e-15)
+        return float(-np.mean(y1 * np.log(p1) + (1 - y1) * np.log(1 - p1)))
+    y, p = _floats(sol, targets), _floats(sub, targets)
     p = np.clip(p, 1e-15, 1 - 1e-15)
     p = p / p.sum(axis=1, keepdims=True)
     return float(-np.mean((y * np.log(p)).sum(axis=1)))
