@@ -1265,6 +1265,30 @@ def split_cmd(
     typer.secho(f"✅ R{n}: public {public:g}, own {own:g}", fg=typer.colors.GREEN)
 
 
+@kaggle_app.command("practice")
+def practice_cmd(
+    competition: SlugArg,
+    as_json: Annotated[bool, typer.Option("--json", help="Print JSON")] = False,
+) -> None:
+    """Grade the pick rule and the reviewer against the private scores (roadmap 5.4).
+
+    For an ended competition whose private scores Kaggle shows: from records only, no
+    runs and no submissions.
+    """
+    import json as _json
+
+    from researchforge.kaggle import practice
+
+    result = practice.grade(_artifacts(competition), competition)
+    if result is None:
+        typer.echo("No private scores yet: Kaggle shows them after the competition ends.")
+        raise typer.Exit(1)
+    if as_json:
+        typer.echo(_json.dumps(practice.as_record(result), indent=2))
+        return
+    typer.echo("\n".join(result.lines()))
+
+
 @kaggle_app.command("review")
 def review_cmd(
     competition: SlugArg,

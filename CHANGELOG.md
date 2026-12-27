@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Practice on closed competitions (roadmap 5.4): `researchforge kaggle practice
+  <competition>`.** Once Kaggle shows private scores, it grades RF's judgement against
+  them from the records alone (no runs, no submissions). It covers the pick rule's
+  suggestion against the best private score and against simply taking the best public
+  one. It also covers each reviewer verdict on a submitted step against whether the
+  gain held privately. On Enveda: the pick rule chose R184, the best private score
+  (0.370, rank 1 of 45); the reviewer was right on 5 of 6 submitted steps, and the miss
+  is listed (it rejected R75, whose private score rose by 0.003).
+
 ## 0.4.53 — No future answers, a fresh holdout before ship, and the lessons ledger (2026-12-27)
 
 - **The lessons ledger (roadmap 5.1).** What ResearchForge learned across projects now
