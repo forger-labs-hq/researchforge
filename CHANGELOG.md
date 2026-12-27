@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- **The experience log and priors on idea families (roadmap 5.7–5.8).**
+  `~/.researchforge/experience.db` keeps one row per finished round of every project.
+  Each row holds its tags, an idea family named the same way everywhere ("fix
+  validation", "public notebook", "external data", "ensemble", "tuning",
+  "postprocess", "features", "model"), the lessons it acted on, and its reward. The
+  reward is the step over its parent on the most trusted score both have (private,
+  vault, public, then local), recorded as trusted or local only, with its private
+  score. The close report records a project's rows when it closes; `researchforge
+  lessons experience --project <folder>` records them by hand. A new project's
+  proposals then see which families held up in projects with the same platform and
+  data shape, ordered by a Thompson draw over the trusted rows; with no matching rows,
+  nothing changes. On Enveda's records: 36 finished rounds; of R62–R87, 6 steps are
+  measured on the private score (0.201–0.208) and 7 are local only. "External data" held
+  on 1 of its 5 trusted steps.
+
 - **Lesson-driven rounds are labelled, and their outcomes move confidence (roadmap
   5.5–5.6).** A round that acts on a lesson names it in its description ("from L-001:
   ..."). The dashboard marks it "idea from L-001", and the lesson's applied log records

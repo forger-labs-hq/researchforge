@@ -126,6 +126,40 @@ def update_cmd(
     typer.echo("\n".join(changes) if changes else "Nothing changed.")
 
 
+@lessons_app.command("experience")
+def experience_cmd(
+    project: Annotated[
+        Path | None,
+        typer.Option("--project", help="Record this Kaggle project's finished rounds first"),
+    ] = None,
+) -> None:
+    """The experience log (5.7): rows per finished round, and the family priors (5.8)."""
+    from researchforge.lessons import experience
+    from researchforge.lessons.facts import kaggle_facts
+
+    facts: dict[str, list[str]] = {"platform": ["kaggle"]}
+    if project is not None:
+        art = (
+            project
+            if project.name.startswith(".overnight_")
+            else next(iter(sorted(project.glob(".overnight_*"))), None)
+        )
+        if art is None:
+            typer.echo(f"No Kaggle project in {project}.", err=True)
+            raise typer.Exit(1)
+        n = experience.record(experience.rows_for_kaggle(art, art.name.removeprefix(".overnight_")))
+        typer.echo(f"Recorded {n} finished round(s) from {art.name}.")
+        facts = kaggle_facts(art)
+    rows = experience.all_rows()
+    trusted = sum(1 for r in rows if r["trusted"])
+    typer.echo(
+        f"{len(rows)} rows from {len({r['project'] for r in rows})} project(s), "
+        f"{trusted} with a trusted reward."
+    )
+    priors = experience.family_priors(facts, rows)
+    typer.echo(experience.prior_line(priors) or "No trusted rows match this project's tags yet.")
+
+
 @lessons_app.command("sync")
 def sync_cmd() -> None:
     """Read your edits in lessons.md (they win), then rewrite it from the ledger."""

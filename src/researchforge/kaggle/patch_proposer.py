@@ -296,10 +296,18 @@ class PatchProposer:
             ledger.record_shown(self.setup.competition_slug, round_num, [x["id"] for x in shown])
         except Exception:  # the ledger is advice: never let it stop a round
             return "None.\n"
-        if not shown:
+        try:
+            from researchforge.lessons import experience
+
+            prior = experience.prior_line(experience.family_priors(facts))
+        except Exception:
+            prior = ""
+        if not shown and not prior:
             return "None fits this competition.\n"
         lines = [f"  {match.prompt_line(x)}" for x in shown]
-        return "\n".join(lines) + f"\n  {match.FOLLOW_RULE}\n"
+        if prior:  # 5.8: which idea families held up in similar projects
+            lines.append(f"  {prior}")
+        return "\n".join(lines) + (f"\n  {match.FOLLOW_RULE}\n" if shown else "\n")
 
     def _leaderboard_section(self) -> str:
         """Local metric vs public LB for our submitted rounds (submission.leaderboard_table)."""
