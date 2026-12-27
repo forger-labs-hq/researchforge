@@ -228,3 +228,63 @@ def test_the_proposer_sees_them_and_the_round_records_it(seed: Path, tmp_path: P
     assert "[L-003] (confirmed across projects)" in section and "from L-001" in section
     assert "[L-001]" not in section and "[L-006]" not in section
     assert ledger.shown("comp") == [(3, "L-003"), (3, "L-005")]
+
+
+def test_only_rounds_that_acted_on_a_lesson_move_its_confidence(
+    seed: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """5.5–5.6: "from L-001" labels a round; the reviewer's verdict is its outcome."""
+    import sqlite3
+
+    from researchforge.kaggle import reviewer
+    from researchforge.lessons import outcomes
+
+    ledger.import_file(seed)
+    art = _project(tmp_path, "comp")
+    conn = sqlite3.connect(art / "experiment_log.db")
+    conn.execute(
+        "create table experiments (round_num integer, patch_description text, full_metric real)"
+    )
+    conn.executemany(
+        "insert into experiments values (?, ?, ?)",
+        [
+            (1, "baseline", 0.5),
+            (2, "from L-001: hold out whole groups", 0.6),
+            (3, "a new feature (shown L-001, didn't act on it)", 0.7),
+            (4, "from L-001 again: grouped folds", 0.8),
+            (5, "From L-001: grouped target encoding", 0.9),
+        ],
+    )
+    conn.commit()
+    conn.close()
+    verdicts = {
+        2: reviewer.Review(True, "no alternative explanation found", ""),
+        4: reviewer.Review(False, "leak", ""),
+        5: reviewer.Review(False, "lucky seed", ""),
+    }
+    monkeypatch.setattr(reviewer, "review_round", lambda a, n: verdicts.get(n))
+    sent: list[str] = []
+    monkeypatch.setattr(outcomes, "_notify", lambda lid, lesson: sent.append(lid))
+    changes = outcomes.record_project(art, "comp")
+    assert changes[:3] == ["L-001: R2 held", "L-001: R4 contradicted", "L-001: R5 contradicted"]
+    lesson = ledger.get("L-001")
+    assert lesson is not None and [a["round"] for a in lesson["applied"]] == [2, 4, 5]
+    assert lesson["confidence"] == 1 + 1 - 2 and lesson["status"] == "retired"
+    assert sent == ["L-001"] and "L-001: retired after two contradicted rounds" in changes
+    assert outcomes.record_project(art, "comp") == []  # each round counts once
+    assert outcomes.acted_on("a new feature (shown L-001)") == []
+
+
+def test_a_proposed_lesson_fades_after_sixty_quiet_days(seed: Path) -> None:
+    from datetime import UTC, datetime
+
+    from researchforge.lessons import outcomes
+
+    ledger.import_file(seed)
+    later = datetime(2027, 3, 1, tzinfo=UTC)  # 81 days after L-001's evidence
+    changes = outcomes.refresh_all(later)
+    assert any(c.startswith("L-001: proposed → stale") for c in changes)
+    assert ledger.get("L-001")["status"] == "stale"  # type: ignore[index]
+    assert ledger.get("L-003")["status"] == "confirmed"  # confirmed lessons don't fade  # type: ignore[index]
+    facts_ = {"platform": ["kaggle"], "data_shape": ["grouped_rows"]}
+    assert "L-001" not in [x["id"] for x in match.for_prompt(ledger.all_lessons(), facts_)]

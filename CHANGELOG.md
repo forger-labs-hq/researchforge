@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **Lesson-driven rounds are labelled, and their outcomes move confidence (roadmap
+  5.5–5.6).** A round that acts on a lesson names it in its description ("from L-001:
+  ..."). The dashboard marks it "idea from L-001", and the lesson's applied log records
+  the round with its outcome. The outcome is the reviewer's verdict: kept means the
+  lesson held; rejected as a leak, a tampered grader or a lucky seed means it was
+  contradicted; noise is no evidence either way. Rounds only shown a lesson never move
+  it. Confidence is computed from these rows (projects in its evidence, +1 per held, −1
+  per contradicted). Two contradictions retire a lesson and send one notification. A
+  proposed lesson with nothing new for 60 days fades to stale and leaves the prompts.
+  This runs before each proposal; `researchforge lessons update --project <folder>`
+  runs it by hand.
+
 - **Practice on closed competitions (roadmap 5.4): `researchforge kaggle practice
   <competition>`.** Once Kaggle shows private scores, it grades RF's judgement against
   them from the records alone (no runs, no submissions). It covers the pick rule's

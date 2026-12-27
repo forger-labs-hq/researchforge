@@ -827,6 +827,7 @@ def _read_overnight(d: Path, slug: str, sibling_setups: list[str]) -> dict[str, 
     exact: list[bool] = []  # computed once, only if a round needs it
     for e in experiments:
         e["provenance"] = prov.get(int(e["num"]))
+        e["lessons"] = _acted_on(str(e.get("title") or ""))  # "from L-001" (roadmap 5.6)
         ran = drivers.get(str(e["num"]), {})
         e["driver"] = ran.get("driver", "")
         e["auto_run"] = bool(ran.get("auto_run"))
@@ -1785,6 +1786,12 @@ def _copy_budget(d: Path) -> dict[str, Any] | None:
         return copy_budget.view(d)
     except Exception:  # a view, never a reason for the page to fail
         return None
+
+
+def _acted_on(text: str) -> list[str]:
+    from researchforge.lessons.outcomes import acted_on
+
+    return acted_on(text)
 
 
 def _cached(box: list[bool], compute: Any) -> bool:

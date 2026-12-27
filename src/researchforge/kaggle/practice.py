@@ -85,11 +85,15 @@ def grade(art: Path, slug: str = "") -> Practice | None:
     picks = final_picks.for_project(art)
     pick = None
     rank = None
-    if picks.first is not None and picks.first.private is not None:
+    first_private = picks.first.private if picks.first is not None else None
+    if picks.first is not None and first_private is not None:
         e = picks.first
-        pick = {"round": e.round, "public": e.public, "private": e.private, "date": e.date}
-        ordered = sorted((s.private for s in subs), reverse=maximize)
-        rank = 1 + sum(1 for v in ordered if (v > e.private if maximize else v < e.private))
+        chosen = first_private
+        pick = {"round": e.round, "public": e.public, "private": chosen, "date": e.date}
+        better = [
+            s.private for s in subs if (s.private > chosen if maximize else s.private < chosen)
+        ]
+        rank = 1 + len(better)
 
     # The latest submission of each round stands for it.
     private_of: dict[int, float] = {}

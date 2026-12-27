@@ -284,10 +284,13 @@ class PatchProposer:
         The round records which it was shown, so their confidence can follow outcomes.
         """
         try:
-            from researchforge.lessons import ledger, match
+            from researchforge.lessons import ledger, match, outcomes
             from researchforge.lessons.facts import kaggle_facts
 
             ledger.sync()
+            # Lessons this project's rounds acted on: their outcomes move confidence (5.5).
+            outcomes.record_project(self.setup.artifacts_dir, self.setup.competition_slug)
+            outcomes.refresh_all()
             facts = kaggle_facts(self.setup.artifacts_dir)
             shown = match.for_prompt(ledger.all_lessons(), facts)
             ledger.record_shown(self.setup.competition_slug, round_num, [x["id"] for x in shown])
