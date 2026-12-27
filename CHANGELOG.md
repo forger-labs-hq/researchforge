@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.53 — No future answers, a fresh holdout before ship, and the lessons ledger (2026-12-27)
+
 - **The lessons ledger (roadmap 5.1).** What ResearchForge learned across projects now
   lives in `~/.researchforge/lessons.db`, with `~/.researchforge/lessons.md` as the view
   you edit: change a claim, set `status: retired` to veto a lesson or `confirmed` to
