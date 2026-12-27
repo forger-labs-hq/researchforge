@@ -131,6 +131,15 @@ class ExecutionSection(BaseModel):
             "else broke.  Example: 'pytest tests/ -x -q'."
         ),
     )
+    holdout_command: str | None = Field(
+        default=None,
+        description=(
+            "The benchmark on data the search never sees (roadmap 4.4), e.g. "
+            "'python bench.py --split holdout'. It writes result_file like the full "
+            "command. Search never runs it and can't change its files; `ship` runs it "
+            "once on the baseline and on the change and reports both."
+        ),
+    )
     result_file: str = "artifacts/results.json"
     timeout_minutes: int = Field(default=20, ge=1, le=1440)
     cpu_limit: float = Field(default=2, gt=0)

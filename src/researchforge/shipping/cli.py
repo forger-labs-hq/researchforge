@@ -15,6 +15,7 @@ from researchforge.execution.worktrees import WorktreeError, WorktreeManager
 from researchforge.shipping import push
 from researchforge.shipping.branch import ShipBlockedError, prepare_ship, ship_branch
 from researchforge.shipping.gh import GhClient, GhError
+from researchforge.shipping.holdout import recorded_line
 from researchforge.shipping.push import PushError
 from researchforge.storage.db import open_project_db
 from researchforge.utils.output import JsonOption, echo_model
@@ -194,6 +195,8 @@ def branch_command(
     typer.echo(f"Branch:    {result.branch}")
     typer.echo(f"Commit:    {result.commit_sha[:12]} (parent {result.baseline_commit[:12]})")
     typer.echo(f"Pre-ship:  primary metric {result.preship_primary_value}")
+    if result.holdout is not None:
+        typer.echo(f"Holdout:   {result.holdout['line']}")
     typer.echo(f"Changed:   {', '.join(result.changed_files)}")
     typer.echo(
         "Branch created locally. Nothing was pushed. Push with `researchforge ship pr` "
@@ -392,6 +395,9 @@ def pr_command(
             preship=preship,
             report_path=report_path,
             provenance=_provenance_note(replay, deliverable, base_branch, target.nwo),
+            holdout_line=(
+                recorded_line(repo_root, runs[-1].run_id, winner.experiment_id) if runs else None
+            ),
         )
         title = build_pr_title(hypothesis, winner, contract)
         body_dir = repo_root / ".researchforge" / "artifacts" / "ship" / winner.experiment_id

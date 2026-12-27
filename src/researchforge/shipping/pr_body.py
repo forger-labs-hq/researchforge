@@ -52,6 +52,7 @@ def build_pr_body(
     preship: ExperimentExecution | None,
     report_path: str | None,
     provenance: str | None = None,
+    holdout_line: str | None = None,
 ) -> str:
     spec = contract.spec
     primary = spec.objective.primary_metric.name
@@ -135,6 +136,8 @@ def build_pr_body(
         )
     if preship is not None and preship.metrics is not None:
         lines.append(f"- Pre-ship confirmation: {primary}={preship.metrics.primary_metric.value}")
+    if holdout_line:
+        lines.append(f"- Fresh holdout (data the search never saw): {primary}: {holdout_line}")
     lines.append("")
 
     lines += ["## Constraints", ""]

@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **A fresh holdout before `ship` (roadmap 4.4).** A contract can name a
+  `holdout_command`: the benchmark on data the search never sees (for example
+  `python bench.py --split holdout`). Search never runs it, and its files are guarded
+  like the scorer's, so no round can edit them. `ship` runs it once, on the baseline and
+  on the change, and reports both beside the search score: "search score 0.85
+  (baseline 0.8), holdout 0.83 (baseline 0.78)". The line goes into the ship output, the
+  commit message and the pull request. It reports, it doesn't block. On Kaggle this
+  check is the vault on the final picks (1.7). On Spooky (0.4.14, seed2) the gap it
+  measures was 0.0092: RF's best search score at ship time was 0.25601, the grader's
+  held-out test score 0.24684.
+
 - **No future answers (roadmap 4.3): a run can't read the fix from git history.** The
   worktrees experiments run in used to share the repository's whole object store, so
   code in a worktree for an older baseline could `git log --all` or `git show` a later
