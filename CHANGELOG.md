@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.55 — Ideas from the internet, with credit and a replay cutoff (2026-12-27)
+
 - **Ideas from the internet, not just arXiv (roadmap 3.4).** The driver searches with
   its own web tools (past winners' write-ups, discussion threads, docs, Q&A). It adds
   what it finds with `researchforge kaggle idea-add <comp> "<idea>" --url --author
