@@ -32,6 +32,7 @@ from researchforge.generate import generate_app
 from researchforge.health.cli import health_command, hooks_app
 from researchforge.hypotheses.cli import hypotheses_app
 from researchforge.kaggle.cli import kaggle_app
+from researchforge.lessons.cli import lessons_app
 from researchforge.notifications.cli import notify_app
 from researchforge.plugins import register_cli as _register_plugin_cli
 from researchforge.plugins.cli import plugins_command
@@ -252,6 +253,7 @@ app.command(
 )(audit_command)
 app.command("health", rich_help_panel=RESULTS)(health_command)
 app.add_typer(hooks_app, name="hooks", rich_help_panel=RESULTS)
+app.add_typer(lessons_app, name="lessons", rich_help_panel=RESULTS)
 app.add_typer(compliance_app, name="compliance", rich_help_panel=RESULTS)
 app.add_typer(claude_app, name="claude", rich_help_panel=INTEGRATIONS)
 app.add_typer(cursor_app, name="cursor", rich_help_panel=INTEGRATIONS)

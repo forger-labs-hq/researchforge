@@ -1,0 +1,114 @@
+"""``researchforge lessons``: the ledger of what RF learned across projects (5.1–5.2)."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Annotated
+
+import typer
+
+from researchforge.lessons import ledger, match
+
+lessons_app = typer.Typer(
+    help="What ResearchForge learned across projects: import, list, sync with lessons.md.",
+    no_args_is_help=True,
+)
+
+
+def _synced() -> list[dict]:  # type: ignore[type-arg]
+    try:
+        ledger.sync()
+    except ledger.LessonError as exc:
+        typer.echo(f"lessons.md has an error, so it wasn't read: {exc}", err=True)
+        raise typer.Exit(1) from None
+    return ledger.all_lessons()
+
+
+@lessons_app.command("import")
+def import_cmd(
+    path: Annotated[Path, typer.Argument(help="A file in the seed format (lessons-seed.md)")],
+) -> None:
+    """Bring lessons from a seed-format file into the ledger."""
+    try:
+        counts = ledger.import_file(path)
+    except (OSError, ledger.LessonError) as exc:
+        typer.echo(f"Not imported: {exc}", err=True)
+        raise typer.Exit(1) from None
+    typer.echo(
+        f"{counts['added']} added, {counts['updated']} updated, {counts['unchanged']} unchanged. "
+        f"Edit them in {ledger.md_file()}."
+    )
+
+
+def _facts(project: Path | None) -> dict[str, list[str]] | None:
+    if project is None:
+        return None
+    from researchforge.lessons.facts import kaggle_facts
+
+    if project.name.startswith(".overnight_"):
+        return kaggle_facts(project)
+    found = sorted(project.glob(".overnight_*"))
+    if not found:
+        typer.echo(f"No Kaggle project in {project} (no .overnight_* folder).", err=True)
+        raise typer.Exit(1)
+    return kaggle_facts(found[0])
+
+
+@lessons_app.command("list")
+def list_cmd(
+    project: Annotated[
+        Path | None,
+        typer.Option("--project", help="Only the lessons that fit this Kaggle project folder"),
+    ] = None,
+    as_json: Annotated[bool, typer.Option("--json", help="Print JSON")] = False,
+) -> None:
+    """List the lessons, with their evidence; or those that fit a project."""
+    lessons = _synced()
+    facts = _facts(project)
+    if facts is not None:
+        lessons = match.matching(lessons, facts)
+    if as_json:
+        typer.echo(json.dumps({"facts": facts, "lessons": lessons}, indent=2))
+        return
+    if facts is not None:
+        typer.echo("Project tags: " + "; ".join(f"{k} {', '.join(v)}" for k, v in facts.items()))
+        prompted = {x["id"] for x in match.for_prompt(lessons, facts)}
+    if not lessons:
+        typer.echo("No lessons." if facts is None else "No lesson fits this project.")
+        return
+    for x in lessons:
+        mark = ""
+        if facts is not None:
+            mark = "  → given to proposals" if x["id"] in prompted else "  (in code, not prompted)"
+        typer.echo(f"{x['id']} [{x['status']}, confidence {x['confidence']}, {x['kind']}]{mark}")
+        typer.echo(f"    {x['claim']}")
+        for e in x.get("evidence") or []:
+            if isinstance(e, dict):
+                bits = [str(e[k]) for k in ("project", "rounds", "numbers", "date") if e.get(k)]
+                typer.echo(f"    evidence: {' · '.join(bits)[:240]}")
+
+
+@lessons_app.command("show")
+def show_cmd(lesson_id: Annotated[str, typer.Argument(help="L-001")]) -> None:
+    """One lesson in full."""
+    _synced()
+    lesson = ledger.get(lesson_id)
+    if lesson is None:
+        typer.echo(f"No lesson {lesson_id}.", err=True)
+        raise typer.Exit(1)
+    typer.echo(json.dumps(lesson, indent=2, ensure_ascii=False))
+
+
+@lessons_app.command("sync")
+def sync_cmd() -> None:
+    """Read your edits in lessons.md (they win), then rewrite it from the ledger."""
+    try:
+        counts = ledger.sync()
+    except ledger.LessonError as exc:
+        typer.echo(f"lessons.md has an error, so it wasn't read: {exc}", err=True)
+        raise typer.Exit(1) from None
+    typer.echo(
+        f"From lessons.md: {counts['added']} added, {counts['updated']} updated. "
+        f"{len(ledger.all_lessons())} lessons in {ledger.db_file()}."
+    )

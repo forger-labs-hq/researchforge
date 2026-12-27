@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- **The lessons ledger (roadmap 5.1).** What ResearchForge learned across projects now
+  lives in `~/.researchforge/lessons.db`, with `~/.researchforge/lessons.md` as the view
+  you edit: change a claim, set `status: retired` to veto a lesson or `confirmed` to
+  confirm one, and your edits win on the next sync. `researchforge lessons import
+  <file>` reads the seed format (the hand-written `lessons-seed.md`: all 9 lessons
+  import with their evidence and the L-002 erratum); `lessons list`, `show` and `sync`
+  do the rest. Evidence is copied into each lesson, so it survives a deleted project.
+- **Lessons that fit reach every proposal (5.2).** Matching is by tags: platform and
+  data shape must agree, task type, metric and compute must agree when known. "Split by
+  the group key" goes only to a project whose leak scan or vault found a repeated group
+  column. At most 5 lessons go into a proposal, confirmed ones first; lessons already
+  fixed in code are listed but never prompted. Kaggle proposals get a "Lessons from
+  other projects" section, repo plans a `lessons` list, and each Kaggle round records
+  which lessons it was shown. `lessons list --project <folder>` shows a project's tags
+  and what it gets.
+
 - **A fresh holdout before `ship` (roadmap 4.4).** A contract can name a
   `holdout_command`: the benchmark on data the search never sees (for example
   `python bench.py --split holdout`). Search never runs it, and its files are guarded
