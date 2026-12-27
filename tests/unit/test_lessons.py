@@ -288,3 +288,19 @@ def test_a_proposed_lesson_fades_after_sixty_quiet_days(seed: Path) -> None:
     assert ledger.get("L-003")["status"] == "confirmed"  # confirmed lessons don't fade  # type: ignore[index]
     facts_ = {"platform": ["kaggle"], "data_shape": ["grouped_rows"]}
     assert "L-001" not in [x["id"] for x in match.for_prompt(ledger.all_lessons(), facts_)]
+
+
+def test_the_without_arm_switches_lessons_off(
+    seed: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    from researchforge.kaggle.patch_proposer import PatchProposer
+
+    ledger.import_file(seed)
+    monkeypatch.setenv("RESEARCHFORGE_NO_LESSONS", "1")
+    proposer = PatchProposer.__new__(PatchProposer)
+    art = _project(tmp_path, "comp", facts={"task_type": "regression"})
+    proposer.setup = SimpleNamespace(artifacts_dir=art, competition_slug="comp")  # type: ignore[assignment]
+    assert "RESEARCHFORGE_NO_LESSONS is set" in proposer._lessons_section(1)
+    assert ledger.shown("comp") == []

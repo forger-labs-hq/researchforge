@@ -16,9 +16,19 @@ and neither are stale or retired ones.
 
 from __future__ import annotations
 
+import os
 from typing import Any
 
 MAX_IN_PROMPT = 5
+# The "without" arm of the does-it-learn test (5.9): the same run with lessons and
+# priors switched off.
+OFF_SWITCH = "RESEARCHFORGE_NO_LESSONS"
+
+
+def switched_off() -> bool:
+    return os.environ.get(OFF_SWITCH, "").strip() not in ("", "0", "false", "no")
+
+
 STRICT = ("platform", "data_shape")
 PROMPTED = ("proposed", "confirmed")
 

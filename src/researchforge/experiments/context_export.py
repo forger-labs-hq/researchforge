@@ -246,6 +246,10 @@ class ExperimentContextError(Exception):
 
 def _lessons(contract: ExperimentContract) -> list[str]:
     """The lessons that fit this repository, at most five; never a reason to fail."""
+    from researchforge.lessons import match as _match
+
+    if _match.switched_off():
+        return []
     try:
         from researchforge.lessons import ledger, match
         from researchforge.lessons.facts import repo_facts

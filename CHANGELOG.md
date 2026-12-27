@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **The "without" arm of the does-it-learn test (5.9).** `RESEARCHFORGE_NO_LESSONS=1`
+  runs a project with lessons and family priors switched off (proposals say so, and
+  nothing is recorded as shown), so the same closed competitions can be run with and
+  without what RF learned. The paired runs themselves need compute and are not part of
+  this release.
+
 - **The experience log and priors on idea families (roadmap 5.7–5.8).**
   `~/.researchforge/experience.db` keeps one row per finished round of every project.
   Each row holds its tags, an idea family named the same way everywhere ("fix

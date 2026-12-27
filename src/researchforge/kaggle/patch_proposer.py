@@ -283,6 +283,10 @@ class PatchProposer:
 
         The round records which it was shown, so their confidence can follow outcomes.
         """
+        from researchforge.lessons import match as _match
+
+        if _match.switched_off():
+            return f"None ({_match.OFF_SWITCH} is set for this run).\n"
         try:
             from researchforge.lessons import ledger, match, outcomes
             from researchforge.lessons.facts import kaggle_facts
