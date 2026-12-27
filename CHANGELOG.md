@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.54 — Practice on closed competitions, lesson outcomes and the experience log (2026-12-27)
+
 - **The "without" arm of the does-it-learn test (5.9).** `RESEARCHFORGE_NO_LESSONS=1`
   runs a project with lessons and family priors switched off (proposals say so, and
   nothing is recorded as shown), so the same closed competitions can be run with and
