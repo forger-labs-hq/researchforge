@@ -53,6 +53,7 @@ def docker_run_argv(
     network: NetworkMode,
     forwarded_names: list[str],
     command: str,
+    readonly: list[str] | None = None,
 ) -> list[str]:
     """The exact `docker run` argv implementing the spec's runtime defaults."""
     argv = [
@@ -78,6 +79,9 @@ def docker_run_argv(
         "-w",
         WORKSPACE_MOUNT,
     ]
+    # The grader's files, mounted read-only over the workspace (roadmap 4.3).
+    for rel in readonly or []:
+        argv += ["-v", f"{(worktree / rel).resolve()}:{WORKSPACE_MOUNT}/{rel}:ro"]
     if sys.platform.startswith("linux"):
         argv.append(f"--user={os.getuid()}:{os.getgid()}")
     for name in forwarded_names:

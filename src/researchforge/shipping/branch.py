@@ -12,9 +12,10 @@ from __future__ import annotations
 import re
 import sqlite3
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 from pydantic import BaseModel
@@ -46,6 +47,7 @@ from researchforge.execution.runner import CommandRunner, SubprocessRunner
 from researchforge.execution.validation import summarize_validation
 from researchforge.execution.worktrees import GIT_IDENTITY_MESSAGE, WorktreeManager
 from researchforge.experiments.graph import ancestor_order
+from researchforge.shipping.holdout import HoldoutResult, run_holdout
 from researchforge.storage.deliverable_repository import (
     get_branch_deliverable,
     insert_deliverable,
@@ -85,6 +87,7 @@ class ShipResult(BaseModel):
     baseline_commit: str
     preship_execution_id: str
     preship_primary_value: float
+    holdout: dict[str, Any] | None = None  # roadmap 4.4: search score vs holdout
     changed_files: list[str]
     deliverable_id: str
     next_action: str
@@ -125,7 +128,9 @@ def _tests_line(test_command: str | None) -> str:
     )
 
 
-def build_commit_message(ship: ShipPreparation, preship: ExperimentExecution) -> str:
+def build_commit_message(
+    ship: ShipPreparation, preship: ExperimentExecution, holdout: HoldoutResult | None = None
+) -> str:
     """Explanatory commit built entirely from stored records."""
     spec = ship.prep.contract.spec
     primary = spec.objective.primary_metric.name
@@ -162,6 +167,7 @@ def build_commit_message(ship: ShipPreparation, preship: ExperimentExecution) ->
         f"Validated:   {validated_line}",
         f"Pre-ship:    {primary}={preship.metrics.primary_metric.value}"
         + (f"; constraints: {', '.join(constraint_parts)}" if constraint_parts else ""),
+        *([f"Holdout:     {primary}: {holdout.line()}"] if holdout is not None else []),
         f"Tests:       {_tests_line(spec.execution.test_command)}",
         f"Changed:     {', '.join(ship.experiment.changed_files)}",
         "",
@@ -415,7 +421,10 @@ def reconstruct_branch(
         chain_file.write_text(ancestor_text, encoding="utf-8")
         chain_files.append(chain_file)
 
-    worktree = manager.create(worktree_name, ship.prep.plan.baseline_commit, recreate=True)
+    # Full history: the shipped commit is made here and lands in the user's repository.
+    worktree = manager.create(
+        worktree_name, ship.prep.plan.baseline_commit, recreate=True, full_history=True
+    )
     try:
         for chain_file in chain_files:
             manager.apply_patch(worktree, chain_file)
@@ -463,8 +472,11 @@ def ship_branch(
 
     active_runner: CommandRunner = runner or SubprocessRunner()
     preship = run_preship_validation(conn, ship, active_runner)
+    assert preship.metrics is not None
+    # Once, after the search is over: the benchmark on data it never saw (4.4).
+    holdout = run_holdout(ship, active_runner, preship.metrics.primary_metric.value)
 
-    message = build_commit_message(ship, preship)
+    message = build_commit_message(ship, preship, holdout)
     sha = reconstruct_branch(manager, ship, branch_name, message)
 
     updated = ship.experiment.model_copy(
@@ -493,6 +505,7 @@ def ship_branch(
         baseline_commit=ship.prep.plan.baseline_commit,
         preship_execution_id=preship.execution_id,
         preship_primary_value=preship.metrics.primary_metric.value,
+        holdout=({**asdict(holdout), "line": holdout.line()} if holdout is not None else None),
         changed_files=ship.experiment.changed_files,
         deliverable_id=deliverable.deliverable_id,
         next_action="researchforge report build  # then optionally: researchforge ship pr",

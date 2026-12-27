@@ -234,12 +234,27 @@ class ExperimentContext(BaseModel):
     """The editable source at the baseline commit — what a patch must apply to."""
 
     prior_experiments: list[PriorExperiment] = []
+    lessons: list[str] = []
+    """Lessons from other projects that fit this repository (roadmap 5.2): advice."""
     expected_artifacts: ExpectedPlanArtifacts
     instructions: list[str]
 
 
 class ExperimentContextError(Exception):
     """Context cannot be exported; message is user-facing."""
+
+
+def _lessons(contract: ExperimentContract) -> list[str]:
+    """The lessons that fit this repository, at most five; never a reason to fail."""
+    try:
+        from researchforge.lessons import ledger, match
+        from researchforge.lessons.facts import repo_facts
+
+        ledger.sync()
+        lines = match.prompt_lines(ledger.all_lessons(), repo_facts(contract.spec))
+    except Exception:
+        return []
+    return [*lines, match.FOLLOW_RULE] if lines else []
 
 
 def _contract_summary(contract: ExperimentContract) -> ContractSummary:
@@ -381,6 +396,7 @@ def build_experiment_context(
             applied=applied,
         ),
         prior_experiments=priors,
+        lessons=_lessons(contract),
         expected_artifacts=ExpectedPlanArtifacts(
             plan_path=str(staging / PLAN_FILENAME),
             patches_dir=str(staging / PATCHES_DIR_NAME),

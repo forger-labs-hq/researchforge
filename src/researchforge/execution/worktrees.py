@@ -3,10 +3,20 @@
 Worktrees live under `.researchforge/worktrees/` and are always created
 detached at a resolved commit — no branches are created or moved, so the
 user's working tree and branches are never touched.
+
+No future answers (roadmap 4.3): a worktree that experiments run in can't read
+commits made after its baseline. When the repository holds any commit outside the
+baseline's history (a later fix, another branch), the worktree is made from a
+"history cut": a bare repository under `.researchforge/history-cut/<sha>` holding
+only the baseline and its ancestors. Inside it `git log --all` ends at the
+baseline and `git show <later sha>` finds nothing. Shipping keeps the full history
+(`full_history=True`): it commits back into the user's repository.
 """
 
 from __future__ import annotations
 
+import contextlib
+import os
 import re
 import shutil
 import subprocess
@@ -15,6 +25,7 @@ from pathlib import Path
 
 from researchforge.config.paths import worktrees_dir
 
+HISTORY_CUT_DIR = "history-cut"
 _VALID_NAME = re.compile(r"^[a-zA-Z0-9._-]+$")
 _GIT_TIMEOUT_S = 60
 _FETCH_TIMEOUT_S = 300
@@ -66,8 +77,14 @@ class WorktreeManager:
         """Resolve any ref to a full commit sha."""
         return self._git("rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}")
 
-    def create(self, name: str, ref: str, *, recreate: bool = False) -> Path:
-        """Create a detached worktree at `ref`; returns its path."""
+    def create(
+        self, name: str, ref: str, *, recreate: bool = False, full_history: bool = False
+    ) -> Path:
+        """Create a detached worktree at `ref`; returns its path.
+
+        Unless `full_history`, a worktree whose commit isn't the end of every line in
+        the repository comes from a history cut, so nothing after `ref` is readable.
+        """
         path = self._path_for(name)
         if path.exists():
             if not recreate:
@@ -76,8 +93,71 @@ class WorktreeManager:
         sha = self.resolve_ref(ref)
         self.ensure_ignored()  # keep the user's `git status` clean
         self.worktrees_root.mkdir(parents=True, exist_ok=True)
-        self._git("worktree", "add", "--detach", str(path), sha)
+        if not full_history and self.has_later_commits(sha):
+            cut = self.history_cut(sha)
+            self._git("-C", str(cut), "worktree", "add", "--detach", str(path), sha)
+        else:
+            self._git("worktree", "add", "--detach", str(path), sha)
         return path
+
+    def has_later_commits(self, sha: str) -> bool:
+        """Whether any ref reaches a commit outside `sha`'s history."""
+        return bool(self._git("rev-list", "-n", "1", "--all", "--not", sha))
+
+    def _cut_root(self) -> Path:
+        return self.worktrees_root.parent / HISTORY_CUT_DIR
+
+    def history_cut(self, sha: str) -> Path:
+        """A bare repository holding only `sha` and its ancestors (made once per sha)."""
+        repo = self._cut_root() / sha
+        if (repo / "HEAD").is_file():
+            with contextlib.suppress(WorktreeError):
+                self._git("-C", str(repo), "cat-file", "-e", f"{sha}^{{commit}}")
+                return repo
+            shutil.rmtree(repo, ignore_errors=True)  # a broken cut: make it again
+        tmp = self._cut_root() / f".{sha}.{os.getpid()}.tmp"
+        shutil.rmtree(tmp, ignore_errors=True)
+        tmp.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            self._git("init", "-q", "--bare", str(tmp))
+            source = self.repo_root.as_uri()
+            try:
+                # Only what the baseline reaches is sent; later objects never arrive.
+                self._git(
+                    "-C", str(tmp), "fetch", "-q", "--no-tags", source, sha,
+                    timeout=_FETCH_TIMEOUT_S,
+                )  # fmt: skip
+            except WorktreeError:
+                # A server that refuses a bare sha: lend it a ref for the fetch.
+                lent = f"refs/researchforge/cut-{sha[:12]}"
+                self._git("update-ref", lent, sha)
+                try:
+                    self._git(
+                        "-C", str(tmp), "fetch", "-q", "--no-tags", source, lent,
+                        timeout=_FETCH_TIMEOUT_S,
+                    )  # fmt: skip
+                finally:
+                    self._git("update-ref", "-d", lent)
+            self._git("-C", str(tmp), "update-ref", "refs/heads/baseline", sha)
+            try:
+                tmp.rename(repo)
+            except OSError:  # another process made it first
+                shutil.rmtree(tmp, ignore_errors=True)
+        except BaseException:
+            shutil.rmtree(tmp, ignore_errors=True)
+            raise
+        return repo
+
+    def _owner(self, path: Path) -> Path | None:
+        """The history cut a worktree belongs to, or None for the user's repository."""
+        try:
+            common = self._git(
+                "-C", str(path), "rev-parse", "--path-format=absolute", "--git-common-dir"
+            )
+        except WorktreeError:
+            return None
+        owner = Path(common).resolve()
+        return owner if owner.is_relative_to(self._cut_root().resolve()) else None
 
     def remove(self, name: str) -> None:
         """Remove a worktree, falling back to rmtree + prune if git refuses."""
@@ -85,11 +165,15 @@ class WorktreeManager:
         if not path.exists():
             self._git("worktree", "prune")
             return
+        owner = self._owner(path)
+        at = ("-C", str(owner)) if owner is not None else ()
         try:
-            self._git("worktree", "remove", "--force", str(path))
+            self._git(*at, "worktree", "remove", "--force", str(path))
         except WorktreeError:
             shutil.rmtree(path, ignore_errors=True)
-        self._git("worktree", "prune")
+        self._git(*at, "worktree", "prune")
+        if owner is not None:
+            self._git("worktree", "prune")
 
     def list_names(self) -> list[str]:
         if not self.worktrees_root.is_dir():

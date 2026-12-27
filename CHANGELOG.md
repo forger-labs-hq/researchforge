@@ -2,6 +2,51 @@
 
 ## Unreleased
 
+## 0.4.53 — No future answers, a fresh holdout before ship, and the lessons ledger (2026-12-27)
+
+- **The lessons ledger (roadmap 5.1).** What ResearchForge learned across projects now
+  lives in `~/.researchforge/lessons.db`, with `~/.researchforge/lessons.md` as the view
+  you edit: change a claim, set `status: retired` to veto a lesson or `confirmed` to
+  confirm one, and your edits win on the next sync. `researchforge lessons import
+  <file>` reads the seed format (the hand-written `lessons-seed.md`: all 9 lessons
+  import with their evidence and the L-002 erratum); `lessons list`, `show` and `sync`
+  do the rest. Evidence is copied into each lesson, so it survives a deleted project.
+- **Lessons that fit reach every proposal (5.2).** Matching is by tags: platform and
+  data shape must agree, task type, metric and compute must agree when known. "Split by
+  the group key" goes only to a project whose leak scan or vault found a repeated group
+  column. At most 5 lessons go into a proposal, confirmed ones first; lessons already
+  fixed in code are listed but never prompted. Kaggle proposals get a "Lessons from
+  other projects" section, repo plans a `lessons` list, and each Kaggle round records
+  which lessons it was shown. `lessons list --project <folder>` shows a project's tags
+  and what it gets.
+
+- **A fresh holdout before `ship` (roadmap 4.4).** A contract can name a
+  `holdout_command`: the benchmark on data the search never sees (for example
+  `python bench.py --split holdout`). Search never runs it, and its files are guarded
+  like the scorer's, so no round can edit them. `ship` runs it once, on the baseline and
+  on the change, and reports both beside the search score: "search score 0.85
+  (baseline 0.8), holdout 0.83 (baseline 0.78)". The line goes into the ship output, the
+  commit message and the pull request. It reports, it doesn't block. On Kaggle this
+  check is the vault on the final picks (1.7). On Spooky (0.4.14, seed2) the gap it
+  measures was 0.0092: RF's best search score at ship time was 0.25601, the grader's
+  held-out test score 0.24684.
+
+- **No future answers (roadmap 4.3): a run can't read the fix from git history.** The
+  worktrees experiments run in used to share the repository's whole object store, so
+  code in a worktree for an older baseline could `git log --all` or `git show` a later
+  fix. Now, when the repository holds any commit outside the baseline's history, the
+  worktree comes from a history cut: a bare copy under `.researchforge/history-cut/`
+  holding only the baseline and its ancestors, made once per baseline. On
+  ResearchForge's own repository, a worktree at the commit before #79 sees 226 commits
+  and neither `git log --all` nor `git show` finds #79; at today's main it is there.
+  Shipping keeps the full history, because it commits back into your repository.
+- **The grader can't be changed while a run is going (4.3, decision G4-E).** The
+  protected paths, and the files the evaluation commands run, are read-only during
+  every evaluation (in Docker also mounted read-only) and checked afterwards. A run
+  that changed, removed or added a code file there gets no score: "The run changed
+  protected files while it ran (changed: tools/grade.py), so the grader's result can't
+  be trusted". The grader's own caches and output files don't count.
+
 ## 0.4.52 — The vault scores Yes/No labels; no-training-data competitions say so (2026-12-27)
 
 - **The vault scores Yes/No labels.** A binary target written as text ("Yes"/"No",

@@ -256,6 +256,7 @@ class PatchProposer:
             f"=== COMPETITION ===\n{meta_section}\n"
             f"=== BASELINE ===\n{baseline_section}\n"
             f"=== UP NEXT (the person's queue) ===\n{self._up_next_section()}\n"
+            f"=== LESSONS FROM OTHER PROJECTS ===\n{self._lessons_section(round_num)}\n"
             f"=== KAGGLE LEADERBOARD (our submissions) ===\n{self._leaderboard_section()}\n"
             f"=== HYPOTHESIS POOL (untested, ranked) ===\n{pool_section}\n"
             f"=== IDEAS FROM SOURCES ===\n{ideas_section}\n"
@@ -276,6 +277,26 @@ class PatchProposer:
         if not lines:
             return "Nothing queued: follow the hypothesis pool.\n"
         return "\n".join(f"  {line}" for line in lines) + f"\n  {FOLLOW_RULE}\n"
+
+    def _lessons_section(self, round_num: int) -> str:
+        """Lessons from other projects that fit this one (roadmap 5.2), at most five.
+
+        The round records which it was shown, so their confidence can follow outcomes.
+        """
+        try:
+            from researchforge.lessons import ledger, match
+            from researchforge.lessons.facts import kaggle_facts
+
+            ledger.sync()
+            facts = kaggle_facts(self.setup.artifacts_dir)
+            shown = match.for_prompt(ledger.all_lessons(), facts)
+            ledger.record_shown(self.setup.competition_slug, round_num, [x["id"] for x in shown])
+        except Exception:  # the ledger is advice: never let it stop a round
+            return "None.\n"
+        if not shown:
+            return "None fits this competition.\n"
+        lines = [f"  {match.prompt_line(x)}" for x in shown]
+        return "\n".join(lines) + f"\n  {match.FOLLOW_RULE}\n"
 
     def _leaderboard_section(self) -> str:
         """Local metric vs public LB for our submitted rounds (submission.leaderboard_table)."""

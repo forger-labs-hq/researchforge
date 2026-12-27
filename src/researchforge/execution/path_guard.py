@@ -103,7 +103,13 @@ def evaluation_files(spec: Any) -> list[str]:
     execution = getattr(spec, "execution", None)
     commands = [
         getattr(execution, name, None)
-        for name in ("full_command", "screening_command", "test_command", "guard_command")
+        for name in (
+            "full_command",
+            "screening_command",
+            "test_command",
+            "guard_command",
+            "holdout_command",
+        )
     ]
     out: list[str] = []
     for command in (c for c in commands if c):
