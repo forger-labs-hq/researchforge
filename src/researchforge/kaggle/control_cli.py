@@ -1265,6 +1265,58 @@ def split_cmd(
     typer.secho(f"✅ R{n}: public {public:g}, own {own:g}", fg=typer.colors.GREEN)
 
 
+@kaggle_app.command("idea-add")
+def idea_add_cmd(
+    competition: SlugArg,
+    idea: Annotated[str, typer.Argument(help="The idea, in your own words")],
+    url: Annotated[str, typer.Option("--url", help="Where it came from")],
+    author: Annotated[str, typer.Option("--author", help="Who to credit")],
+    date: Annotated[str, typer.Option("--date", help="The source's date, YYYY-MM-DD")] = "",
+    source: Annotated[
+        str, typer.Option("--source", help="web, writeup, github, forum, docs, blog or qa")
+    ] = "web",
+) -> None:
+    """Add an idea found on the web to the pool, with its URL and author (roadmap 3.4).
+
+    A replay of a closed competition refuses sources dated after its cutoff.
+    """
+    from researchforge.kaggle import web_ideas
+
+    try:
+        entry = web_ideas.add(
+            _artifacts(competition), idea, url=url, author=author, date=date, source=source
+        )
+    except web_ideas.IdeaRefused as exc:
+        typer.echo(f"Not added: {exc}", err=True)
+        raise typer.Exit(1) from None
+    typer.echo(f"Added to the pool: {entry['idea']}  ({entry['credit']})")
+
+
+@kaggle_app.command("github-ideas")
+def github_ideas_cmd(
+    competition: SlugArg,
+    query: Annotated[str, typer.Argument(help="What to search GitHub issues and PRs for")],
+    limit: Annotated[int, typer.Option("--limit")] = 8,
+) -> None:
+    """Search GitHub issues and pull requests (free API, no key) for ideas (roadmap 3.4).
+
+    Prints them with URL, author and date; add the useful ones with `idea-add`. In a
+    replay only those opened before its cutoff are searched.
+    """
+    from researchforge.kaggle import web_ideas
+
+    before = web_ideas.cutoff(_artifacts(competition))
+    try:
+        found = web_ideas.github_issues(query, before=before, limit=limit)
+    except Exception as exc:
+        typer.echo(f"GitHub search failed: {type(exc).__name__}: {str(exc)[:160]}", err=True)
+        raise typer.Exit(1) from None
+    if not found:
+        typer.echo("Nothing found." + (f" (opened before {before})" if before else ""))
+    for x in found:
+        typer.echo(f"{x['date']}  {x['title'][:90]}  — {x['author']}  {x['url']}")
+
+
 @kaggle_app.command("practice")
 def practice_cmd(
     competition: SlugArg,

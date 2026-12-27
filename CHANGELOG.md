@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **Ideas from the internet, not just arXiv (roadmap 3.4).** The driver searches with
+  its own web tools (past winners' write-ups, discussion threads, docs, Q&A). It adds
+  what it finds with `researchforge kaggle idea-add <comp> "<idea>" --url --author
+  --date --source`, which keeps the URL, author and date for credit ("idea from X,
+  implemented by ResearchForge") and refuses duplicates in the pool. `researchforge
+  kaggle github-ideas <comp> "<query>"` searches GitHub issues and pull requests through
+  the free public API. A replay of a closed competition (`replay_cutoff` in its setup)
+  refuses any source dated after the cutoff, and any undated one, so it can't read the
+  winners' write-ups. GitHub results are cut off the same way. From #79's symptom, with
+  #79's date as the cutoff, GitHub returns python/cpython#109234 and #135333. Both
+  document that sqlite3's context manager doesn't close the connection, the real root
+  cause of #79. The overnight skill says when and how to search.
+
 ## 0.4.54 — Practice on closed competitions, lesson outcomes and the experience log (2026-12-27)
 
 - **The "without" arm of the does-it-learn test (5.9).** `RESEARCHFORGE_NO_LESSONS=1`
