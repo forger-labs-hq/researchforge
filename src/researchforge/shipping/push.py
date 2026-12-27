@@ -119,7 +119,7 @@ def replay_onto(
         if manager.blob_sha(baseline_commit, path) != manager.blob_sha(base_sha, path)
     ]
 
-    worktree = manager.create(REPLAY_WORKTREE, base_sha, recreate=True)
+    worktree = manager.create(REPLAY_WORKTREE, base_sha, recreate=True, full_history=True)
     try:
         manager.checkout_paths(worktree, source_sha, changed_files)
         try:

@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field
 from researchforge.domain.baseline import EnvironmentFingerprint
 from researchforge.domain.contract import ContractSpec, NetworkMode
 from researchforge.domain.environment import ExecutionEngine
-from researchforge.execution import docker_exec, venv_exec
+from researchforge.execution import docker_exec, grader_guard, venv_exec
 from researchforge.execution.metrics import MetricParseError, MetricResult, parse_result_file
 from researchforge.execution.runner import CommandRunner, shell_argv
 
@@ -86,7 +86,67 @@ def run_evaluation(
     extra_env: Mapping[str, str] | None = None,
     on_phase: Callable[[str], None] | None = None,
 ) -> EvaluationOutcome:
-    """Run one evaluation in `worktree`; artifacts land in `run_artifacts`."""
+    """Run one evaluation in `worktree`; artifacts land in `run_artifacts`.
+
+    The protected files are read-only while it runs and checked afterwards (4.3): a run
+    that changed the grader gets no score.
+    """
+    guard = grader_guard.start(worktree, spec)
+    try:
+        outcome = _dispatch(
+            spec=spec,
+            engine=engine,
+            command=command,
+            worktree=worktree,
+            run_artifacts=run_artifacts,
+            runner=runner,
+            secrets=secrets,
+            timeout_seconds=timeout_seconds,
+            fingerprint=fingerprint,
+            name_slug=name_slug,
+            test_command=test_command,
+            extra_env=extra_env,
+            on_phase=on_phase,
+            readonly=guard.entries,
+        )
+    finally:
+        guard.unlock()
+    changes = guard.changes()
+    if not changes:
+        return outcome
+    if outcome.ok:
+        return outcome.model_copy(
+            update={
+                "status": EvaluationStatus.FAILED_INVALID_RESULT,
+                "failure_reason": grader_guard.verdict(changes),
+                "metrics": None,
+            }
+        )
+    return outcome.model_copy(
+        update={
+            "failure_reason": f"{outcome.failure_reason or 'failed'} "
+            f"{grader_guard.verdict(changes)}"
+        }
+    )
+
+
+def _dispatch(
+    *,
+    spec: ContractSpec,
+    engine: ExecutionEngine,
+    command: str,
+    worktree: Path,
+    run_artifacts: Path,
+    runner: CommandRunner,
+    secrets: dict[str, str],
+    timeout_seconds: float,
+    fingerprint: EnvironmentFingerprint,
+    name_slug: str,
+    test_command: str | None,
+    extra_env: Mapping[str, str] | None,
+    on_phase: Callable[[str], None] | None,
+    readonly: list[str],
+) -> EvaluationOutcome:
     stdout_path = run_artifacts / "stdout.log"
     stderr_path = run_artifacts / "stderr.log"
 
@@ -121,6 +181,7 @@ def run_evaluation(
         stdout_path=stdout_path,
         stderr_path=stderr_path,
         on_phase=on_phase,
+        readonly=readonly,
     )
 
 
@@ -284,6 +345,7 @@ def _run_docker(
     stdout_path: Path,
     stderr_path: Path,
     on_phase: Callable[[str], None] | None = None,
+    readonly: list[str] | None = None,
 ) -> EvaluationOutcome:
     def _phase(msg: str) -> None:
         if on_phase:
@@ -339,6 +401,7 @@ def _run_docker(
         network=spec.network.mode if spec.network else NetworkMode.NONE,
         forwarded_names=list(env_pairs),
         command=container_command,
+        readonly=readonly or [],
     )
     eval_outcome = runner.run(
         argv,

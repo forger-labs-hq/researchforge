@@ -415,7 +415,10 @@ def reconstruct_branch(
         chain_file.write_text(ancestor_text, encoding="utf-8")
         chain_files.append(chain_file)
 
-    worktree = manager.create(worktree_name, ship.prep.plan.baseline_commit, recreate=True)
+    # Full history: the shipped commit is made here and lands in the user's repository.
+    worktree = manager.create(
+        worktree_name, ship.prep.plan.baseline_commit, recreate=True, full_history=True
+    )
     try:
         for chain_file in chain_files:
             manager.apply_patch(worktree, chain_file)
