@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+## 0.4.59 — The audit says which split the code makes (2026-12-30)
+
+- **`researchforge audit` no longer says ✅ for a split it didn't see.** On a plain
+  folder whose `train.py` did `train_test_split(X, y)` on rows sharing a `patient_id`,
+  the split-code line read "✅ No held-out group left on the training side". The check
+  only knew one leak pattern, so it called everything else fine. Now it says which split
+  the code makes:
+  - ✅ only for a group-aware or time-ordered split (GroupKFold, GroupShuffleSplit,
+    `groups=`, TimeSeriesSplit, or a hand-written hold-out of whole groups);
+  - ❔ for a plain row split (`train_test_split`, KFold, StratifiedKFold), with the
+    advice to use GroupKFold if rows share an id;
+  - ⚠️ when the code also names an id column such as `patient_id`, `user_id` or
+    `inchikey14` (a row's own `id` / `row_id` doesn't count);
+  - ❔ when no split is recognised.
+
+  The help text and README now say what a plain folder gets: the split code is read,
+  but leaderboard, noise and grader lines need a ResearchForge project, so the verdict
+  is usually unknown unless the code shows a leak. On the user's projects: Enveda still
+  ❌ (the `inchikey14` leak), S6E12 ❔ (StratifiedKFold rows), Santa ❔ with its verdict
+  still trusted (exact score).
+
 ## 0.4.58 — Recommended answers, and Enter in a question's comment box sends (2026-12-30)
 
 - **A question can say which answer RF recommends, and Enter in its comment box does
