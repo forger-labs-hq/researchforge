@@ -17,8 +17,9 @@ pattern, not how many rows overlap. A split by group (``df[key].isin(chosen)`` o
 from __future__ import annotations
 
 import ast
+import re
 import shlex
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 # A per-group pick: one (or a few) rows from each group. (drop_duplicates is left out:
@@ -60,10 +61,88 @@ class SplitLeak:
 
 
 @dataclass(frozen=True)
+class SplitCall:
+    """A train/validation split the code makes: where, which, and how it groups rows."""
+
+    file: str
+    line: int
+    call: str  # e.g. "train_test_split", "GroupKFold"
+    grouped: bool  # it keeps each group's rows on one side (or follows time order)
+
+
+@dataclass(frozen=True)
 class SplitScan:
     files: list[str]
     leaks: list[SplitLeak]
     unreadable: list[str]
+    splits: list[SplitCall] = field(default_factory=list)
+    # Column names that look like a repeated id ("patient_id", "user_id") seen in the code.
+    id_columns: list[str] = field(default_factory=list)
+
+
+# Splitters that hold out whole groups, or keep time order: they don't mix one group's
+# rows across the split. A plain row splitter does, unless every row is independent.
+GROUPED_SPLITTERS = {
+    "GroupKFold",
+    "StratifiedGroupKFold",
+    "GroupShuffleSplit",
+    "LeaveOneGroupOut",
+    "LeavePGroupsOut",
+    "TimeSeriesSplit",
+}
+ROW_SPLITTERS = {
+    "train_test_split",
+    "KFold",
+    "StratifiedKFold",
+    "RepeatedKFold",
+    "RepeatedStratifiedKFold",
+    "ShuffleSplit",
+    "StratifiedShuffleSplit",
+}
+# Columns that name an entity with several rows: a patient, a user, a molecule. A row's
+# own id ("id", "row_id", "sample_id") is unique per row, so it says nothing about groups.
+_ID_NAME = re.compile(
+    r"^(?:patient|user|customer|subject|participant|person|player|account|household|"
+    r"molecule|session)(?:_?id)?$"
+    r"|^(?:device|store|shop|item|product|merchant|site|study|author|group|series|"
+    r"family|building|well|game|match|team|image|video|song|track)_?id$"
+    r"|^inchikey\d*$",
+    re.IGNORECASE,
+)
+
+
+def split_calls(tree: ast.AST, filename: str) -> list[SplitCall]:
+    """The sklearn-style splits a file makes, and whether each is group-aware."""
+    out: list[SplitCall] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        f = node.func
+        name = f.id if isinstance(f, ast.Name) else f.attr if isinstance(f, ast.Attribute) else ""
+        has_groups = any(k.arg == "groups" for k in node.keywords)
+        if name in GROUPED_SPLITTERS:
+            out.append(SplitCall(filename, node.lineno, name, True))
+        elif name in ROW_SPLITTERS:
+            out.append(SplitCall(filename, node.lineno, name, False))
+        elif has_groups and name in (
+            "split",
+            "cross_val_score",
+            "cross_validate",
+            "cross_val_predict",
+        ):
+            out.append(SplitCall(filename, node.lineno, f"{name}(groups=...)", True))
+    return out
+
+
+def id_columns(tree: ast.AST) -> list[str]:
+    """String literals that name an id-like column, e.g. df["patient_id"]."""
+    found: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            v = node.value.strip()
+            if 2 < len(v) < 40 and _ID_NAME.match(v) and v not in found and v.lower() != "id":
+                found.append(v)
+    return found
 
 
 def scripts_in_command(command: str | None, root: Path) -> list[Path]:
@@ -233,8 +312,14 @@ def _snippet(source: str, node: ast.AST) -> str:
 
 
 def scan_source(source: str, filename: str) -> list[SplitLeak]:
+    return scan_source_full(source, filename)[0]
+
+
+def scan_source_full(source: str, filename: str) -> tuple[list[SplitLeak], list[SplitCall]]:
+    """Leaks, and hand-written splits that hold out whole groups (``isin`` on the key)."""
     tree = ast.parse(source, filename=filename)
     leaks: list[SplitLeak] = []
+    whole: list[SplitCall] = []
     seen: set[tuple[str, int]] = set()
     for body in _scopes(tree):
         # name -> (key, line, code) for values that hold rows picked per group
@@ -268,16 +353,22 @@ def scan_source(source: str, filename: str) -> list[SplitLeak]:
             if refs:
                 origin = tainted[sorted(refs)[0]]
                 if _isin_on_key(value, origin[0]):
-                    continue  # split by group: all of a group's rows move together
+                    # Split by group: all of a group's rows move together.
+                    whole.append(
+                        SplitCall(filename, node.lineno, f"whole `{origin[0]}` groups", True)
+                    )
+                    continue
                 for t in _targets(node):
                     tainted[t] = origin
-    return leaks
+    return leaks, whole
 
 
 def scan_files(files: list[Path], root: Path) -> SplitScan:
     leaks: list[SplitLeak] = []
     unreadable: list[str] = []
     names: list[str] = []
+    splits: list[SplitCall] = []
+    ids: list[str] = []
     for f in files:
         rel = str(f.relative_to(root)) if f.is_relative_to(root) else str(f)
         try:
@@ -285,7 +376,11 @@ def scan_files(files: list[Path], root: Path) -> SplitScan:
                 continue
             source = f.read_text(encoding="utf-8", errors="replace")
             names.append(rel)
-            leaks.extend(scan_source(source, rel))
+            found, whole = scan_source_full(source, rel)
+            leaks.extend(found)
+            tree = ast.parse(source, filename=rel)
+            splits.extend(whole + split_calls(tree, rel))
+            ids += [c for c in id_columns(tree) if c not in ids]
         except (OSError, SyntaxError, ValueError, RecursionError):
             unreadable.append(rel)
-    return SplitScan(files=names, leaks=leaks, unreadable=unreadable)
+    return SplitScan(files=names, leaks=leaks, unreadable=unreadable, splits=splits, id_columns=ids)

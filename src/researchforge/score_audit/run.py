@@ -43,17 +43,7 @@ def _split_finding(root: Path, spec_scripts: list[Path]) -> Finding:
         )
     scan = split_code.scan_files(files, root)
     if not scan.leaks:
-        return Finding(
-            check="split code",
-            status=FindingStatus.OK,
-            title=f"No held-out group left on the training side ({len(scan.files)} file(s) read)",
-            detail=(
-                f"Read {where}. This reads the code, not the data, so it finds the "
-                "pattern of holding out one row per group while keeping that group's "
-                "other rows; it can't rule out every leak."
-            ),
-            evidence=[f"unreadable: {u}" for u in scan.unreadable[:_MAX_EVIDENCE]],
-        )
+        return _no_leak_pattern(scan, where)
     scored = [leak for leak in scan.leaks if leak.answer_line is not None]
     lead = scored[0] if scored else scan.leaks[0]
     evidence = []
@@ -93,6 +83,74 @@ def _split_finding(root: Path, spec_scripts: list[Path]) -> Finding:
             "intended, this is fine."
         ),
         evidence=evidence,
+    )
+
+
+def _no_leak_pattern(scan: split_code.SplitScan, where: str) -> Finding:
+    """No per-group leak in the code: say what split it makes, never a blind ✅.
+
+    A random row split is fine only when every row is independent; the code can't show
+    that, so it is ❔, or ⚠️ when the code names an id-like column (rows that share a
+    patient or a user). Only a group-aware (or time-ordered) split earns ✅.
+    """
+    read = f"{len(scan.files)} file(s) read"
+    unreadable = [f"unreadable: {u}" for u in scan.unreadable[:_MAX_EVIDENCE]]
+    at = [f"{c.file}:{c.line} {c.call}" for c in scan.splits[:_MAX_EVIDENCE]]
+    grouped = [c for c in scan.splits if c.grouped]
+    rows = [c for c in scan.splits if not c.grouped]
+    if grouped and not rows:
+        return Finding(
+            check="split code",
+            status=FindingStatus.OK,
+            title=f"Splits keep each group together ({grouped[0].call}; {read})",
+            detail=(
+                f"Read {where}: the validation split is group-aware or follows time order, "
+                "and no held-out row keeps its group's other rows in training. This reads "
+                "the code, not the data, so it can't rule out every leak."
+            ),
+            evidence=at + unreadable,
+        )
+    if rows:
+        first = rows[0]
+        ids = ", ".join(f"`{c}`" for c in scan.id_columns[:3])
+        advice = (
+            "fine if every row is independent. If rows share an id (a patient, a user, a "
+            "molecule), hold out whole groups instead: GroupKFold / GroupShuffleSplit with "
+            "groups=<that id>."
+        )
+        if scan.id_columns:
+            return Finding(
+                check="split code",
+                status=FindingStatus.WARNING,
+                title=(
+                    f"Random row split ({first.call} at {first.file}:{first.line}) while the "
+                    f"code names {ids}"
+                ),
+                detail=(
+                    f"Read {where}. A row split puts rows of the same {ids} on both sides "
+                    "if that column repeats, and the local score then measures lookup. "
+                    + advice[0].upper()
+                    + advice[1:]
+                ),
+                evidence=at + [f"id-like columns in the code: {ids}"] + unreadable,
+            )
+        return Finding(
+            check="split code",
+            status=FindingStatus.UNKNOWN,
+            title=f"Random row split ({first.call} at {first.file}:{first.line}; {read})",
+            detail=f"Read {where}. A row split is {advice}",
+            evidence=at + unreadable,
+        )
+    return Finding(
+        check="split code",
+        status=FindingStatus.UNKNOWN,
+        title=f"No validation split recognised in the code ({read})",
+        detail=(
+            f"Read {where}: no train_test_split, KFold or GroupKFold-style split, and no "
+            "per-group hold-out pattern. The split may live in data files or another "
+            "tool; this check can't tell whether it keeps groups together."
+        ),
+        evidence=unreadable,
     )
 
 

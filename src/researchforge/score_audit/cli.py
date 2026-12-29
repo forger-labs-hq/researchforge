@@ -106,11 +106,13 @@ def audit_command(
 ) -> None:
     """Can this folder's local score be trusted? Read-only; needs no project.
 
-    Reads the split code (and, from a split manifest, the split's rows) for held-out
-    answers left on the training side, compares
-    local with leaderboard scores, reports what is known about noise, and checks
-    whether an experiment could edit what decides its score. Ends with a verdict:
-    trusted, not trusted, or unknown.
+    On any folder it reads the Python code: which validation split it makes (a random
+    row split, a group-aware one like GroupKFold) and whether held-out rows keep their
+    group's other rows in training. With a split manifest it checks the split's rows.
+    On a ResearchForge project it also compares local with leaderboard scores, reports
+    the measured noise, and checks whether an experiment could edit what decides its
+    score. A plain folder has no such records, so those come back unknown, and the
+    verdict is usually "unknown" unless the code shows a leak.
     """
     from researchforge.score_audit.run import run_audit
 
