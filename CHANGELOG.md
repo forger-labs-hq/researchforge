@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.57 — Approving a submission is saved at once; a refresh can't lose it (2026-12-27)
+
 - **Approving a submission on the dashboard is saved at once; a refresh can't lose it.**
   You approved S6E12's R64 and R66, refreshed, and both offers were back with nothing
   queued or sent. An approval was saved only after Kaggle had taken the file, which
