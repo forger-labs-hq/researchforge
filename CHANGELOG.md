@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.59 — The audit says which split the code makes (2026-12-30)
+
 - **`researchforge audit` no longer says ✅ for a split it didn't see.** On a plain
   folder whose `train.py` did `train_test_split(X, y)` on rows sharing a `patient_id`,
   the split-code line read "✅ No held-out group left on the training side". The check
