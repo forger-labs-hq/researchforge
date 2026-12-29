@@ -322,14 +322,23 @@ def side_of(
 # ---------------------------------------------------------------------------
 
 
-def _credit_sentence(art: Path) -> str:
+def _credit_split(art: Path) -> dict[str, Any]:
+    """The credit split's sentence, and the round and score it is about.
+
+    The split is about the best *trusted* score (private, then vault, then public), so
+    its round can differ from the best round in the records (Santa: R44 is best locally,
+    R22 the best Kaggle scored). The diagnosis names both.
+    """
     from researchforge.kaggle import credit
 
     try:
         split = credit.split(art)
     except Exception:  # context, never a reason for the diagnosis to fail
-        return ""
-    return split["sentence"] if split else ""
+        return {}
+    if not split:
+        return {}
+    best = split.get("best") or {}
+    return {"sentence": split["sentence"], "round": best.get("round"), "basis": best.get("basis")}
 
 
 def starting_point(art: Path, rows: list[dict[str, Any]], minimize: bool) -> dict[str, Any]:
@@ -392,7 +401,30 @@ def starting_point(art: Path, rows: list[dict[str, Any]], minimize: bool) -> dic
         "steps": step_rows,
         "rounds": {"total": len(rows), "scored": len(scored)},
         "provenance": provenance.summary(art),
-        "credit": _credit_sentence(art),
+        **_credit_fields(art),
+    }
+
+
+def _credit_label(s: dict[str, Any], b: dict[str, Any]) -> str:
+    """Say which best the credit split is about when it isn't the one above."""
+    n, basis = s.get("credit_round"), s.get("credit_basis")
+    if n is None or n == b.get("round") or not basis:
+        return "Credit split"
+    if basis == "public" and b.get("public_lb") is None:
+        why = f"R{b['round']} was never scored on Kaggle"
+    elif basis == "public":
+        why = f"R{b['round']}'s public score is worse"
+    else:
+        why = f"the most trusted score Kaggle or the vault gave, not R{b['round']}'s local one"
+    return f"Credit split, on the best {basis} score (R{n}; {why})"
+
+
+def _credit_fields(art: Path) -> dict[str, Any]:
+    c = _credit_split(art)
+    return {
+        "credit": c.get("sentence", ""),
+        "credit_round": c.get("round"),
+        "credit_basis": c.get("basis"),
     }
 
 
@@ -828,10 +860,10 @@ def render(d: dict[str, Any]) -> str:
     else:
         lb = f", public LB {_num(b['public_lb'])}" if b.get("public_lb") is not None else ""
         lines += [
-            f"- Best: R{b['round']}, {_num(b['local'])}{lb}: {b['title']}",
+            f"- Best in the records: R{b['round']}, {_num(b['local'])} locally{lb}: {b['title']}",
             f"- How it was made: {b['provenance']} (lineage: {b['lineage']})"
             + (f"; credit: {b['credit']}" if b["credit"] else ""),
-            *([f"- Credit split: {s['credit']}"] if s.get("credit") else []),
+            *([f"- {_credit_label(s, b)}: {s['credit']}"] if s.get("credit") else []),
             f"- Rounds: {s['rounds']['total']} run, {s['rounds']['scored']} scored; "
             f"{len(d['public']['adopted'])} brought in new public work",
         ]
