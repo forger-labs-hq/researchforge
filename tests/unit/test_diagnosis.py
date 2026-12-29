@@ -173,3 +173,18 @@ def test_a_recorded_split_shows_in_the_new_bests(tmp_path: Path) -> None:
     diagnosis.record_split(art, 6, public=500.0, own=52.0, note="notes")
     text = diagnosis.render(diagnosis.build(art, "santa-2026"))
     assert "R6 +552 (split: public 500, own 52)" in text
+
+
+def test_two_different_bests_are_each_labelled() -> None:
+    """Santa v1: "Best: R44 123,606" and "Credit split: Best 123,872 public (R22)" read as
+    two bests. Now one is the best in the records, the other the best Kaggle scored."""
+    from researchforge.kaggle.diagnosis import _credit_label
+
+    s = {"credit_round": 22, "credit_basis": "public"}
+    assert _credit_label(s, {"round": 44, "public_lb": None}) == (
+        "Credit split, on the best public score (R22; R44 was never scored on Kaggle)"
+    )
+    assert "R44's public score is worse" in _credit_label(s, {"round": 44, "public_lb": 1.0})
+    assert _credit_label({"credit_round": 44, "credit_basis": "public"}, {"round": 44}) == (
+        "Credit split"
+    )

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **The diagnosis says which "best" each line is about.** Santa's sealed v1 showed two:
+  "Best: R44, 123,606" (the best round in the records, scored locally) and, under it,
+  the credit split's "Best 123,872 public (R22)" (the best score Kaggle scored). The
+  first now reads "Best in the records: R44, 123,606 locally", and the second "Credit
+  split, on the best public score (R22; R44 was never scored on Kaggle)". Reported by
+  the support chat when it sealed Santa v1; v1 stays sealed as it was.
+
 ## 0.4.55 — Ideas from the internet, with credit and a replay cutoff (2026-12-27)
 
 - **Ideas from the internet, not just arXiv (roadmap 3.4).** The driver searches with
