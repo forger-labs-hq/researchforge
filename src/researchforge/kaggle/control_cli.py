@@ -213,6 +213,17 @@ def ask_cmd(
         ),
     ] = "",
     default: Annotated[str, typer.Option("--default", help="Suggested answer")] = "",
+    recommend: Annotated[
+        str,
+        typer.Option(
+            "--recommend",
+            help="The answer you would pick; the dashboard tags it Recommended, and "
+            '"whichever is best" resolves to it. Give --why with it.',
+        ),
+    ] = "",
+    why: Annotated[
+        str, typer.Option("--why", help="Why that answer, in one line (shown beside the tag)")
+    ] = "",
     blocks: Annotated[
         list[str] | None,
         typer.Option("--blocks", help="An exact pool idea that waits for the answer (repeatable)"),
@@ -260,6 +271,8 @@ def ask_cmd(
             holds_loop=hold,
             source=source,
             actions=actions,
+            recommended=recommend,
+            recommended_why=why,
         )
     except ValueError as exc:
         typer.secho(f"❌ {exc}", fg=typer.colors.RED, err=True)
@@ -267,6 +280,8 @@ def ask_cmd(
     typer.secho(f"✅ Asked {item.id}: {item.question}", fg=typer.colors.GREEN)
     if item.options:  # shown as buttons, one each: a wrong split is plain to see here
         typer.echo("   Answers: " + " · ".join(f"[{o}]" for o in item.options))
+    if item.recommended:
+        typer.echo(f"   Recommended: {item.recommended}: {item.recommended_why}")
     if item.kind == "submission_approval":
         typer.echo("   It is this round's submission question: answering yes submits it.")
     if item.blocks:
@@ -346,15 +361,23 @@ def respond_cmd(
             opts = f"  [{' / '.join(q.options)}]" if q.options else ""
             dflt = f"  (default: {q.default})" if q.default else ""
             typer.echo(f"{q.id}: {q.question}{opts}{dflt}")
+            if q.recommended:
+                typer.echo(f"    Recommended: {q.recommended}: {q.recommended_why}")
         return
-    if not answer:
+    asked = next((q for q in open_qs if q.id == interaction_id), None)
+    if not answer and not (asked is not None and asked.recommended and comment):
+        rec = (
+            f' (or leave it out and say --comment "whichever is best" to take the '
+            f"recommended {asked.recommended!r})"
+            if asked is not None and asked.recommended
+            else ""
+        )
         typer.secho(
-            '❌ Give the answer too: kaggle respond <slug> <id> "<answer>"',
+            f'❌ Give the answer too: kaggle respond <slug> <id> "<answer>"{rec}',
             fg=typer.colors.RED,
             err=True,
         )
         raise typer.Exit(1)
-    asked = next((q for q in open_qs if q.id == interaction_id), None)
     if asked is not None and asked.kind == "submission_approval":
         from researchforge.kaggle.submission import answer as answer_submission
 

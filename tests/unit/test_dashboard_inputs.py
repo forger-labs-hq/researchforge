@@ -235,8 +235,9 @@ def test_enter_sends_and_a_lone_comment_is_pointed_to_the_answers(page: dict) ->
         "prevented",
         "focus yes",  # no default: nothing sent, the answers get focus
     ]
-    assert "Pick an answer below; your comment goes with it." in page["card_hinted"]
-    assert "Pick an answer below" not in page["card_no_default"]
+    # The comment is kept and the prompt says how to choose (0.4.57: keys 1–N too).
+    assert "Your comment is kept. Choose an answer" in page["card_hinted"]
+    assert "Your comment is kept" not in page["card_no_default"]
 
 
 def test_option_cards_say_a_comment_needs_an_answer(page: dict) -> None:
