@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.56 — The diagnosis says which best each line is about (2026-12-27)
+
 - **The diagnosis says which "best" each line is about.** Santa's sealed v1 showed two:
   "Best: R44, 123,606" (the best round in the records, scored locally) and, under it,
   the credit split's "Best 123,872 public (R22)" (the best score Kaggle scored). The
