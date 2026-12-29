@@ -168,6 +168,7 @@ def run(artifacts_dir: Path, slug: str) -> tuple[str, str]:
     errors: list[str] = []
 
     new_topics: list[dict[str, Any]] = []
+    topics: list[dict[str, Any]] = []
     try:
         topics = kaggle_topics(slug)
         new_topics = [t for t in topics if t["id"] not in seen_topics]
@@ -182,7 +183,13 @@ def run(artifacts_dir: Path, slug: str) -> tuple[str, str]:
     except Exception as exc:
         errors.append(f"Hacker News: {type(exc).__name__}: {str(exc)[:120]}")
 
-    ideas = _add_ideas(artifacts_dir, [t for t in new_topics if worth_an_idea(t)])
+    # Every topic in the list is judged on its votes now, not only when it is new: a
+    # topic first seen with 0 votes (they all are, at first) and voted up later used to
+    # be skipped for good. A topic that became an idea isn't added again.
+    made = set(state.get("idea_topics") or [])
+    ripe = [t for t in topics if t["id"] not in made and worth_an_idea(t)]
+    ideas = _add_ideas(artifacts_dir, ripe)
+    made |= {t["id"] for t in ripe}
     pinned = [t for t in new_topics if t["pinned"]]
     if new_topics or new_hn:
         lines = [
@@ -206,6 +213,7 @@ def run(artifacts_dir: Path, slug: str) -> tuple[str, str]:
     state.update(
         {
             "kaggle_seen": sorted(seen_topics)[-500:],
+            "idea_topics": sorted(made)[-500:],
             "hn_seen": sorted(seen_hn)[-500:],
             "last_run_at": datetime.now().isoformat(timespec="seconds"),
             "last_found": {"kaggle": len(new_topics), "hn": len(new_hn), "ideas": ideas},

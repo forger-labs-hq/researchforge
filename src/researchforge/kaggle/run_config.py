@@ -61,9 +61,55 @@ def arxiv_query(d: Path, own: bool = True) -> str:
             return mine
     meta = read_json(d / "competition_metadata.json", {}) or {}
     meta = meta if isinstance(meta, dict) else {}
+    built = query_from_facts(str(meta.get("title") or ""), str(meta.get("subtitle") or ""))
+    if built:
+        return built
     topic = " ".join(str(meta.get(k) or "") for k in ("task_type", "metric_name")).strip()
     slug = d.name.removeprefix(".overnight_")
     return f"{topic or 'kaggle ' + slug.replace('-', ' ')} machine learning"
+
+
+# Words that say nothing about what a competition is about.
+_QUERY_STOP = {
+    "a", "an", "the", "and", "or", "of", "for", "in", "on", "to", "from", "by", "with",
+    "at", "as", "is", "are", "be", "into", "that", "this", "these", "those", "than",
+    "then", "its", "it", "their", "our", "your", "all", "any", "each", "per", "using",
+    "use", "used", "write", "build", "find", "make", "predict", "predicting", "identify",
+    "reducing", "required", "large", "small", "smallest", "largest", "fewest", "most",
+    "least", "new", "best", "behind", "starting", "values", "steps", "given", "based",
+    "via", "competition", "challenge", "kaggle", "playground", "series", "season",
+    "episode", "edition", "prize", "task", "data", "dataset", "name",
+}  # fmt: skip
+
+
+def _content_words(text: str) -> list[str]:
+    import re as _re
+
+    out: list[str] = []
+    for w in _re.findall(r"[A-Za-z][A-Za-z0-9+]*", text.lower()):
+        if len(w) > 2 and w not in _QUERY_STOP and not w.isdigit() and w not in out:
+            out.append(w)
+    return out
+
+
+def query_from_facts(title: str, subtitle: str) -> str:
+    """An arXiv search from what the competition says it is about (0.4.60).
+
+    Up to four content words, ANDed: the one-line description's when it has three or
+    more (titles are often a brand: "The Elf Calculator"), else the title's (after a
+    "Santa 2026 - " prefix), else both together. "" when nothing is left. The driver or
+    the person can always write a sharper one in Run configs.
+    """
+    subject = title.split(" - ", 1)[1] if " - " in title else title
+    sub, tit = _content_words(subtitle), _content_words(subject)
+    if len(sub) >= 3:
+        words = sub[:4]
+    elif len(tit) >= 2:
+        words = tit[:4]
+    else:
+        words = list(dict.fromkeys(sub + tit))[:4]
+    # One word (a slug-like title, "Santa 2026") matches anything: no query from facts.
+    return " AND ".join(f"all:{w}" for w in words) if len(words) >= 2 else ""
 
 
 def change_via() -> str:

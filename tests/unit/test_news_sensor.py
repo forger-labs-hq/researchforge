@@ -67,6 +67,24 @@ def test_new_topics_reach_updates_and_useful_ones_become_credited_ideas(
     assert news.run(d, SLUG)[1].startswith("0 new")  # nothing twice
 
 
+def test_a_topic_voted_up_after_it_was_first_seen_becomes_an_idea(
+    project, monkeypatch: pytest.MonkeyPatch
+) -> None:  # type: ignore[no-untyped-def]
+    """Every topic is new with 0 votes; the sensor used to judge it only then (30 Dec:
+    "0 idea(s) added" on every run, though S6E12's EDA notes and Quantum's "invsqrt
+    carry edit lifts the public best" were voted up later)."""
+    d, _feed, _alerts = project
+    topics = [_topic(7, "RezOps Briefing: an invsqrt carry edit lifts the public best", 0)]
+    monkeypatch.setattr(news, "kaggle_topics", lambda slug: topics)
+    monkeypatch.setattr(news, "hn_stories", lambda q: [])
+    assert "0 idea(s) added" in news.run(d, SLUG)[1]
+    topics[0] = {**topics[0], "votes": 6}  # a day later, the same topic voted up
+    assert "1 idea(s) added" in news.run(d, SLUG)[1]
+    assert "0 idea(s) added" in news.run(d, SLUG)[1]  # and only once
+    pool = json.loads((d / "pending_hypotheses.json").read_text())
+    assert len(pool) == 1 and "invsqrt" in pool[0]["idea"]
+
+
 def test_a_failing_source_is_reported_and_the_other_still_runs(
     project, monkeypatch: pytest.MonkeyPatch
 ) -> None:  # type: ignore[no-untyped-def]
