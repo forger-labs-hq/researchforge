@@ -53,6 +53,11 @@ class CompetitionMetadata:
     metric_extraction_patterns: list[str] = field(default_factory=list)
     # Raw JSON from kaggle CLI (for debugging / future use)
     raw_kaggle_info: dict[str, Any] = field(default_factory=dict)
+    # From Kaggle's API (0.4.60): the one-line description under the title, and the
+    # metric Kaggle names ("Roc Auc Score", "Santa 2026 Metric"). The public page is a
+    # script-built app, so scraping it returned only "<title> | Kaggle".
+    subtitle: str = ""
+    kaggle_metric: str = ""
 
     def save(self, artifacts_dir: Path) -> None:
         path = artifacts_dir / "competition_metadata.json"
@@ -67,7 +72,8 @@ class CompetitionMetadata:
             return None
         with path.open() as fh:
             data = json.load(fh)
-        return cls(**data)
+        known = set(cls.__dataclass_fields__)  # later fields (api_facts_at) are skipped
+        return cls(**{k: v for k, v in data.items() if k in known})
 
 
 # ---------------------------------------------------------------------------
@@ -103,11 +109,16 @@ def read_competition_metadata(
     meta.prize = raw.get("reward", "")
     meta.tags = [t.strip() for t in raw.get("tags", "").split(",") if t.strip()]
 
+    # --- 1b. Kaggle's API: the full title, the one-line description, metric, tags ---
+    apply_api_facts(meta, fetch_api_facts(slug))
+
     # --- 2. Public page: description + evaluation section ---
     page_text = _fetch_public_page(slug)
     if page_text:
         meta.description = _extract_description(page_text)
         meta.evaluation_section = _extract_evaluation_section(page_text)
+    if meta.subtitle and (not meta.description or meta.description.endswith("| Kaggle")):
+        meta.description = meta.subtitle
 
     # --- 3. AI extraction (optional) ---
     if ai_provider is not None and (meta.description or meta.evaluation_section):
@@ -129,6 +140,116 @@ def read_competition_metadata(
 
     meta.save(artifacts_dir)
     return meta
+
+
+# ---------------------------------------------------------------------------
+# Kaggle's API: what the competition is about
+# ---------------------------------------------------------------------------
+
+# Tags that say what kind of task it is, in the words the rest of RF uses.
+_TASK_TAGS = {
+    "binary classification": "binary classification",
+    "multiclass classification": "multi-class classification",
+    "classification": "classification",
+    "regression": "regression",
+    "object detection": "object detection",
+    "image segmentation": "segmentation",
+    "segmentation": "segmentation",
+    "optimization": "optimization",
+    "time series": "time series",
+    "text generation": "text generation",
+    "nlp": "nlp",
+    "reinforcement learning": "reinforcement learning",
+}
+# Tags about the competition, not its task: kept out of queries.
+GENERIC_TAGS = {
+    "beginner", "custom metric", "competition metric", "holidays and cultural events",
+    "tabular", "featured", "playground", "research",
+}  # fmt: skip
+
+
+def fetch_api_facts(slug: str) -> dict[str, Any]:
+    """Title, one-line description, metric name and tags from Kaggle's API; {} if not."""
+    try:
+        import importlib
+
+        # The kaggle package the Kaggle CLI comes in; not a ResearchForge dependency.
+        api = importlib.import_module("kaggle.api.kaggle_api_extended").KaggleApi()
+        api.authenticate()
+        res = api.competitions_list(search=slug)
+    except Exception:  # no kaggle package, no credentials, no network: nothing known
+        return {}
+    comps = getattr(res, "competitions", res) or []
+    hit = next((c for c in comps if str(getattr(c, "ref", "")).rstrip("/").endswith(slug)), None)
+    if hit is None:
+        return {}
+    return {
+        "title": str(getattr(hit, "title", "") or ""),
+        "subtitle": str(getattr(hit, "description", "") or ""),
+        "metric": str(getattr(hit, "evaluation_metric", "") or ""),
+        "category": str(getattr(hit, "category", "") or ""),
+        "tags": [str(getattr(t, "name", t)) for t in (getattr(hit, "tags", None) or [])],
+    }
+
+
+def task_from_tags(tags: list[str]) -> str:
+    low = [t.lower() for t in tags]
+    return next((_TASK_TAGS[t] for t in low if t in _TASK_TAGS), "")
+
+
+def apply_api_facts(meta: CompetitionMetadata, facts: dict[str, Any]) -> None:
+    if not facts:
+        return
+    meta.title = facts.get("title") or meta.title
+    meta.subtitle = facts.get("subtitle") or meta.subtitle
+    meta.kaggle_metric = facts.get("metric") or meta.kaggle_metric
+    if facts.get("tags"):
+        meta.tags = list(facts["tags"])
+    task = task_from_tags(meta.tags)
+    if task:
+        meta.task_type = task
+
+
+def placeholder_facts(meta: dict[str, Any]) -> bool:
+    """Metadata written before 0.4.60 from a page that held only its title."""
+    return not meta.get("subtitle") and not meta.get("evaluation_section")
+
+
+def backfill(artifacts_dir: Path) -> str:
+    """Fill an existing project's competition facts from Kaggle's API, once.
+
+    The title, one-line description, Kaggle's metric name and tags; the task type when
+    the tags say it. The metric RF scores with and its direction are left alone: other
+    parts depend on them. Returns what it did, or "".
+    """
+    from researchforge.kaggle.workspace import atomic_write_json, read_json
+
+    path = artifacts_dir / "competition_metadata.json"
+    raw = read_json(path, None)
+    if not isinstance(raw, dict) or raw.get("api_facts_at") or not placeholder_facts(raw):
+        return ""
+    slug = str(raw.get("slug") or artifacts_dir.name.removeprefix(".overnight_"))
+    facts = fetch_api_facts(slug)
+    if not facts:
+        return ""
+    raw["title"] = facts.get("title") or raw.get("title", "")
+    raw["subtitle"] = facts.get("subtitle", "")
+    raw["kaggle_metric"] = facts.get("metric", "")
+    if facts.get("tags"):
+        raw["tags"] = list(facts["tags"])
+    task = task_from_tags(list(facts.get("tags") or []))
+    if task:
+        raw["task_type"] = task
+    elif raw.get("task_type") == "classification" and raw.get("metric_name") == "score":
+        raw["task_type"] = ""  # the slug guess, not a fact: unknown says it honestly
+    if raw.get("description", "").endswith("| Kaggle") or not raw.get("description"):
+        raw["description"] = facts.get("subtitle", "")
+    from datetime import datetime
+
+    raw["api_facts_at"] = datetime.now().isoformat(timespec="seconds")
+    atomic_write_json(path, raw)
+    task = raw.get("task_type") or "task unknown"
+    return f"competition facts from Kaggle: {raw['title']!r} ({task})"
 
 
 # ---------------------------------------------------------------------------

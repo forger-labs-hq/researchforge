@@ -2,6 +2,38 @@
 
 ## Unreleased
 
+## 0.4.60 — arXiv searches fit each competition, and monitors run current code (2026-12-30)
+
+- **arXiv searches fit each competition.** Every project searched arXiv for
+  "classification score machine learning" (662,669 papers), so Santa, a puzzle, found
+  nothing new.
+  - Root cause: setup read the competition from its public page, a script-built app
+    that holds only its title. So every project got task "classification", metric
+    "score" and a slug for a title.
+  - Setup now reads Kaggle's API instead: the full title, the one-line description,
+    Kaggle's metric name and the tags.
+  - Existing projects get the same facts once, on their monitor's next cycle. The
+    metric RF scores with and its direction are left alone.
+  - The search is built from the description's content words, e.g. Santa "arithmetic
+    programs target numbers" (11 papers, integer arithmetic puzzles among them) and
+    S6E12 "employee attrition".
+  - `researchforge kaggle settings <slug> --arxiv-query '…'` sets a sharper one, and
+    the overnight skill asks the driver to write one at setup.
+- **Discussion topics voted up after they were first seen now become ideas.** The news
+  sensor judged a topic only when it first saw it, when every topic has 0 votes. So
+  "0 idea(s) added" on every run was wrong. Quantum's "RezOps Briefing: an invsqrt carry
+  edit lifts the public best" and S6E12's EDA notes never made it. Every listed topic is
+  now judged on its current votes, and each becomes an idea once.
+- **`researchforge kaggle monitors` shows which code each background monitor runs,
+  and which should stop.** Launchers written before 15 Dec load a development checkout
+  first, so those monitors kept that checkout's code. On this machine that was 0.4.28,
+  with no news sensor and no stop after the competition ended. That is why Name That
+  LLM and Squares never ran the news sensor, and why Enveda's, Gemma's and S6E11's
+  monitors were still alive. Without options the command only looks. `--repair`
+  rewrites those launchers for the installed copy and restarts them, retires monitors
+  whose competition ended with its scores in, and removes ones whose project folder is
+  gone. A monitor that isn't installed as a service is left alone.
+
 ## 0.4.59 — The audit says which split the code makes (2026-12-30)
 
 - **`researchforge audit` no longer says ✅ for a split it didn't see.** On a plain

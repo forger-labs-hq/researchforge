@@ -153,7 +153,7 @@ List them with one line each, all enabled by default:
 - `submission_status_sensor` — records your Kaggle submissions, alerts when one resolves
 - `hypothesis_pool_sensor` — alerts when 3+ new ideas arrive
 - `experiment_heartbeat_sensor` — alerts if a running round looks hung or crashed
-- `arxiv_scanner_sensor` — daily arXiv scan → technique ideas
+- `arxiv_scanner_sensor` — daily arXiv scan → technique ideas. Its search is built from the competition's own one-line description; at setup, write a sharper one from what the task really is (Santa's arithmetic-program puzzle is the addition-chain problem): `researchforge kaggle settings <slug> --arxiv-query 'all:addition AND all:chain'`
 - `morning_briefing_sensor` — daily summary push
 - `auto_run_sensor` — **off unless they say yes below**: runs rounds on untested ideas unattended
 Then ask about `auto_run_sensor`, which is off by default. gather-facts already picked the driver

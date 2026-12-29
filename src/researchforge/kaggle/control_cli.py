@@ -778,10 +778,24 @@ def settings_cmd(
             help="This competition's ntfy topic for phone alerts ('' = use the machine-wide one)",
         ),
     ] = None,
+    arxiv_query: Annotated[
+        str | None,
+        typer.Option(
+            "--arxiv-query",
+            help="The daily arXiv scan's search, e.g. 'all:addition AND all:chain' "
+            "('' = built from the competition's own description)",
+        ),
+    ] = None,
 ) -> None:
     """Show or change notification level, submission policy, the Kaggle GPU cap, the
-    phone-alert topic and which way the metric improves."""
+    phone-alert topic, the arXiv search and which way the metric improves."""
     d = _artifacts(competition)
+    if arxiv_query is not None:
+        from researchforge.kaggle.run_config import arxiv_query as _query
+        from researchforge.kaggle.run_config import set_arxiv_query
+
+        set_arxiv_query(d, arxiv_query)
+        typer.echo(f"arXiv search: {_query(d)}")
     if metric_direction is not None:
         _set_metric_direction(d, metric_direction)
     if ntfy_topic is not None:
@@ -1286,6 +1300,47 @@ def split_cmd(
     n = _round_number(round_num)
     diagnosis.record_split(_artifacts(competition), n, public, own, note)
     typer.secho(f"✅ R{n}: public {public:g}, own {own:g}", fg=typer.colors.GREEN)
+
+
+@kaggle_app.command("monitors")
+def monitors_cmd(
+    repair: Annotated[
+        bool,
+        typer.Option(
+            "--repair",
+            help="Do it: rewrite stale launchers and restart those monitors, stop the "
+            "monitors of ended competitions, remove ones whose project is gone",
+        ),
+    ] = False,
+    as_json: Annotated[bool, typer.Option("--json", help="Print JSON")] = False,
+) -> None:
+    """Which code each background monitor runs, and which should stop.
+
+    Without --repair it only looks. Monitors whose launcher loads an old development
+    checkout first keep that checkout's code (no news sensor, no stop after the end).
+    """
+    import json as _json
+
+    from researchforge.kaggle import monitors
+
+    found = monitors.plan()
+    if as_json and not repair:
+        typer.echo(_json.dumps(monitors.as_records(found), indent=2))
+        return
+    if not found:
+        typer.echo("No background monitors installed.")
+        return
+    for m in found:
+        state = f"pid {m.pid}" if m.pid else "not running"
+        ended = f", ended {m.ended}" if m.ended else ""
+        typer.echo(f"{m.slug}: runs {m.runs} ({state}{ended}) → {m.action}: {m.why}")
+    todo = [m for m in found if m.action != "ok"]
+    if not repair:
+        if todo:
+            typer.echo(f"\n{len(todo)} to change. Run with --repair to do it.")
+        return
+    for line in monitors.repair(todo):
+        typer.echo(line)
 
 
 @kaggle_app.command("idea-add")

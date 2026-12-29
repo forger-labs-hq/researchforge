@@ -41,7 +41,9 @@ def kaggle_facts(art: Path) -> dict[str, list[str]]:
     meta = _read(art / "competition_metadata.json")
     meta = meta if isinstance(meta, dict) else {}
     out: dict[str, list[str]] = {"platform": ["kaggle"]}
-    task = str(facts.get("task_type") or meta.get("task_type") or "").strip().lower()
+    # Facts read from Kaggle's API (0.4.60) beat setup's guess from the slug.
+    first, second = (meta, facts) if meta.get("api_facts_at") else (facts, meta)
+    task = str(first.get("task_type") or second.get("task_type") or "").strip().lower()
     if task:
         out["task_type"] = [task] + (["any_supervised"] if task in _SUPERVISED else [])
     metric = str(facts.get("metric") or meta.get("metric") or "").strip().lower()
