@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.58 — Recommended answers, and Enter in a question's comment box sends (2026-12-30)
+
 - **A question can say which answer RF recommends, and Enter in its comment box does
   something.** You typed "whichever is best" on S6E12's OOF-bank question, pressed Enter,
   and nothing was sent: a comment only travelled with a clicked answer.
