@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.60 — arXiv searches fit each competition, and monitors run current code (2026-12-30)
+
 - **arXiv searches fit each competition.** Every project searched arXiv for
   "classification score machine learning" (662,669 papers), so Santa, a puzzle, found
   nothing new.
