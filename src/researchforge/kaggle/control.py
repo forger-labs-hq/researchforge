@@ -171,6 +171,10 @@ class Interaction:
     actions: dict[str, dict[str, Any]] = field(default_factory=dict)
     # What picking the answer changed, e.g. "compute: colab_gpu → kaggle_gpu".
     applied: list[str] = field(default_factory=list)
+    # The answer the asker recommends, and why in one line. Empty for questions asked
+    # before 0.4.58 or without a recommendation: the dashboard then shows no tag.
+    recommended: str = ""
+    recommended_why: str = ""
 
 
 def load_interactions(artifacts_dir: Path) -> list[Interaction]:
@@ -203,14 +207,29 @@ def request_interaction(
     source: str = "",
     holds_loop: bool = False,
     actions: dict[str, dict[str, Any]] | None = None,
+    recommended: str = "",
+    recommended_why: str = "",
 ) -> Interaction:
     """Record a question for the human. Never blocks; an identical open question is reused."""
     actions = check_actions(options or [], actions or {})
+    recommended, recommended_why = check_recommendation(options or [], recommended, recommended_why)
     with project_lock(artifacts_dir):
         return _request(
             artifacts_dir, question, kind, options, default, blocks, answer_key, source,
-            holds_loop, actions,
+            holds_loop, actions, recommended, recommended_why,
         )  # fmt: skip
+
+
+def check_recommendation(options: list[str], answer: str, why: str) -> tuple[str, str]:
+    """A recommendation names one of the answers and says why; ValueError otherwise."""
+    answer, why = answer.strip(), " ".join(why.split())
+    if not answer:
+        return "", ""
+    if options and answer not in options:
+        raise ValueError(f"The recommended answer must be one of {options}")
+    if not why:
+        raise ValueError("A recommended answer needs its reason, in one line")
+    return answer, why[:240]
 
 
 def _request(
@@ -224,6 +243,8 @@ def _request(
     source: str,
     holds_loop: bool,
     actions: dict[str, dict[str, Any]],
+    recommended: str = "",
+    recommended_why: str = "",
 ) -> Interaction:
     items = load_interactions(artifacts_dir)
     for existing in items:
@@ -241,6 +262,8 @@ def _request(
         source=source,
         holds_loop=holds_loop,
         actions=actions,
+        recommended=recommended,
+        recommended_why=recommended_why,
     )
     items.append(item)
     _save_interactions(artifacts_dir, items)
@@ -333,8 +356,13 @@ def ask(
     holds_loop: bool = False,
     source: str = "",
     actions: dict[str, dict[str, Any]] | None = None,
+    recommended: str = "",
+    recommended_why: str = "",
 ) -> Interaction:
     """Ask the person a question mid-loop and push it to their phone.
+
+    ``recommended`` / ``recommended_why``: the answer the asker would pick and why, so
+    the dashboard can tag it and "whichever is best" can resolve to it.
 
     ``blocks``: pool ideas that wait for the answer (every other idea keeps
     running). ``holds_loop``: nothing new starts until it is answered.
@@ -357,6 +385,8 @@ def ask(
         source=source,
         holds_loop=holds_loop,
         actions=actions,
+        recommended=recommended,
+        recommended_why=recommended_why,
     )
     slug = artifacts_dir.name.removeprefix(".overnight_")
     opts = f" [{' / '.join(item.options)}]" if item.options else ""
@@ -465,6 +495,18 @@ def respond(
         return _respond(artifacts_dir, interaction_id, answer, comment)
 
 
+_DEFERS = re.compile(
+    r"(?i)^\s*(whichever|whatever|either)\b.*\b(best|better|works|recommend\w*|think)\b"
+    r"|^\s*(you (choose|decide|pick)|your (call|choice|pick)|go with (your|the) "
+    r"(pick|recommendation)|recommended|as recommended|use your judge?ment)\b"
+)
+
+
+def defers_to_recommendation(comment: str) -> bool:
+    """Whether a comment leaves the choice to RF ("whichever is best", "your call")."""
+    return bool(_DEFERS.search(comment or ""))
+
+
 def _respond(artifacts_dir: Path, interaction_id: str, answer: str, comment: str) -> Interaction:
     items = load_interactions(artifacts_dir)
     match = next((i for i in items if i.id == interaction_id), None)
@@ -472,6 +514,20 @@ def _respond(artifacts_dir: Path, interaction_id: str, answer: str, comment: str
         raise KeyError(f"No interaction with id {interaction_id!r}")
     if match.status != "open":
         raise ValueError(f"{interaction_id} was already {match.status}: {match.answer!r}")
+    if not answer.strip() or answer.strip().lower() == "recommended":
+        # No answer picked: "whichever is best" (or "recommended") takes the asker's
+        # recommendation. Without one, nothing is guessed.
+        if match.recommended and (
+            answer.strip().lower() == "recommended" or defers_to_recommendation(comment)
+        ):
+            answer = match.recommended
+        elif match.options:
+            hint = (
+                f" (recommended: {match.recommended!r})"
+                if match.recommended
+                else " (this question has no recommended answer)"
+            )
+            raise ValueError(f"Pick one of {match.options}{hint}")
     if match.options and answer not in match.options:
         raise ValueError(f"Answer must be one of {match.options}")
     # Settings first: if one is refused, the question stays open with the reason.

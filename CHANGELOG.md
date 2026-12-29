@@ -2,7 +2,22 @@
 
 ## Unreleased
 
-## 0.4.57 — Approving a submission is saved at once; a refresh can't lose it (2026-12-27)
+- **A question can say which answer RF recommends, and Enter in its comment box does
+  something.** You typed "whichever is best" on S6E12's OOF-bank question, pressed Enter,
+  and nothing was sent: a comment only travelled with a clicked answer.
+  - The asker now records its pick and why: `researchforge kaggle ask ... --recommend
+    "<answer>" --why "<one line>"`. The overnight skill tells the driver to always give
+    both.
+  - The dashboard tags that answer **Recommended** and shows the reason under the
+    buttons, in the Needs you panel and on Home's card alike.
+  - Enter in the comment box sends the recommended answer with your comment. With no
+    recommendation it keeps your text, moves to the answers and says so. Keys 1–9 then
+    pick an answer.
+  - A comment that leaves the choice to RF ("whichever is best", "your call") resolves
+    to the recommended answer in `kaggle respond` too. A question with no
+    recommendation (every one asked before 0.4.58) shows no tag, and nothing is guessed.
+
+## 0.4.57 — Approving a submission is saved at once; a refresh can't lose it (2026-12-30)
 
 - **Approving a submission on the dashboard is saved at once; a refresh can't lose it.**
   You approved S6E12's R64 and R66, refreshed, and both offers were back with nothing
@@ -22,7 +37,7 @@
   - `kaggle respond` in a terminal still waits for Kaggle's reply and prints it.
   - The same applies to every competition's queue.
 
-## 0.4.56 — The diagnosis says which best each line is about (2026-12-27)
+## 0.4.56 — The diagnosis says which best each line is about (2026-12-29)
 
 - **The diagnosis says which "best" each line is about.** Santa's sealed v1 showed two:
   "Best: R44, 123,606" (the best round in the records, scored locally) and, under it,

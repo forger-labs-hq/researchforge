@@ -913,7 +913,7 @@ def answer(
     """Answer a submission question. Returns a line for the person.
 
     A "yes" is recorded and queued first, so it survives a closed page or a restart
-    (0.4.58: an approval used to be saved only once Kaggle had taken the file, so a
+    (0.4.57: an approval used to be saved only once Kaggle had taken the file, so a
     refresh during the upload, or a refusal shown only in a toast, left no trace).
     ``send_now`` then sends it before returning (a terminal waits for Kaggle's reply);
     without it the caller sends it in the background (the dashboard) and the queue
@@ -934,7 +934,7 @@ def answer(
         line = submit_queue.outcome_line(artifacts_dir, round_num, key)
         done = submit_queue.entry(artifacts_dir, key)
         if done is not None and done.state in ("refused", "cancelled"):
-            raise ValueError(line)  # the offer is open again, as before 0.4.58
+            raise ValueError(line)  # the offer is open again, as before 0.4.57
         return line
 
 

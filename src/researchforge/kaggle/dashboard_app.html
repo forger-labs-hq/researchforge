@@ -85,6 +85,7 @@ header .search input { width: 100%; }
 .qhead .new { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--red); }
 .qcard .q { margin: 2px 0 6px; }
 .qcard .qhint { font-size: 11px; color: var(--amber); margin: 0 0 4px; }
+.qcard .rectag { font-size: 10px; padding: 0 5px; margin-left: 4px; border-radius: 8px; background: #052e16; color: var(--green); border: 1px solid #166534; font-weight: 600; vertical-align: 1px; }
 input.unsaved { border-color: var(--amber); }
 .qcard .new { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--red); margin-right: 6px; vertical-align: middle; }
 #content { flex: 1; overflow-y: auto; padding: 16px 18px 40px; }
@@ -931,8 +932,12 @@ function questionCard(p, q, pre = "qa") {
   // says so, and Enter in the comment box sends it with the default answer when there is one.
   const ck = "c:" + k, picks = q.approvable || (q.answerable && q.options && q.options.length);
   const dflt = q.answerable && q.options && q.options.includes(q.default) ? q.default : "";
-  const hint = !picks ? "" : `<div class="dim" style="font-size:11px;margin:-2px 0 4px">${dflt ? `Your comment goes with the answer you click; Enter sends it with <b>${esc(dflt)}</b>.` : `Your comment goes with the ${q.approvable ? "decision" : "answer"} you click.`}</div>`
-    + (S.qHint.has(k) ? `<div class="qhint" role="status">Pick an answer below; your comment goes with it.</div>` : "");
+  // The asker's recommendation (0.4.58) comes before the default: Enter sends it.
+  const rec = q.answerable && q.options && q.options.includes(q.recommended) ? q.recommended : "";
+  const enterTo = rec || dflt, n = (q.options || []).length;
+  const keys = q.answerable && n > 1 && n <= 9 ? ` Keys 1–${n} pick an answer.` : "";
+  const hint = !picks ? "" : `<div class="dim" style="font-size:11px;margin:-2px 0 4px">${enterTo ? `Your comment goes with the answer you click; Enter sends it with <b>${esc(enterTo)}</b>${rec ? " (recommended)" : ""}.` : `Your comment goes with the ${q.approvable ? "decision" : "answer"} you click.`}${keys}</div>`
+    + (S.qHint.has(k) ? `<div class="qhint" role="status">Your comment is kept. Choose an answer${keys ? `: press 1–${n} or click one` : " below"}; this question has no recommended answer to send it with.</div>` : "");
   const comment = `<input type="text" id="${pre}-c-${esc(k)}" data-ans="${esc(ck)}" data-enter="comment" value="${esc(S.ans[ck] || "")}" placeholder="Add a comment (optional) — the next proposal reads it" style="width:100%;margin:4px 0" aria-label="Comment">` + hint;
   if (q.approvable) {
     if (q.approach) h += `<div class="sub" style="margin-bottom:4px">${esc(q.approach)}</div>`;
@@ -944,7 +949,8 @@ function questionCard(p, q, pre = "qa") {
   if (!q.answerable) { /* plan approvals are handled above */ }
   else if (q.options && q.options.length) {
     const acts = q.actions || {}, changes = o => Object.entries(acts[o] || {}).map(([f, v]) => `${f} → ${v}`).join(", ");
-    h += `<div class="flex">${q.options.map(o => `<button data-act="q-answer" data-id="${p.id}" data-where="${q.where}" data-q="${esc(q.id)}" data-kind="${esc(q.kind)}" data-val="${esc(o)}" data-changes="${esc(changes(o))}" ${o === dflt ? "data-default" : ""} ${acts[o] ? `title="Also changes Run configs: ${esc(changes(o))}"` : ""} ${busy ? "disabled" : ""} class="${o === q.default ? "primary" : ""}">${acts[o] ? "⚙ " : ""}${esc(q.kind === "submission_approval" ? ({ yes: "Approve & submit", no: "Don't submit" }[o] || o) : o)}</button>`).join("")}</div>`;
+    h += `<div class="flex">${q.options.map(o => `<button data-act="q-answer" data-id="${p.id}" data-where="${q.where}" data-q="${esc(q.id)}" data-kind="${esc(q.kind)}" data-val="${esc(o)}" data-changes="${esc(changes(o))}" ${o === dflt ? "data-default" : ""} ${o === rec ? "data-recommended" : ""} ${acts[o] ? `title="Also changes Run configs: ${esc(changes(o))}"` : o === rec ? `title="Recommended: ${esc(q.recommended_why)}"` : ""} ${busy ? "disabled" : ""} class="${o === (rec || q.default) ? "primary" : ""}">${acts[o] ? "⚙ " : ""}${esc(q.kind === "submission_approval" ? ({ yes: "Approve & submit", no: "Don't submit" }[o] || o) : o)}${o === rec ? ' <span class="rectag">Recommended</span>' : ""}</button>`).join("")}</div>`;
+    if (rec) h += `<div class="sub" style="margin-top:3px">Recommended: <b>${esc(rec)}</b> — ${esc(q.recommended_why)}</div>`;
     h += q.options.filter(o => acts[o]).map(o => `<div class="sub" style="margin-top:3px">⚙ <b>${esc(o)}</b> changes Run configs: ${esc(changes(o))}</div>`).join("");
   }
   else h += `<div class="flex"><input type="text" id="${pre}-${esc(k)}" data-ans="${esc(k)}" data-enter="answer" value="${esc(S.ans[k] ?? q.default ?? "")}" placeholder="Your answer" style="flex:1;min-width:180px" aria-label="Answer"><button class="primary" data-act="q-send" data-id="${p.id}" data-where="${q.where}" data-q="${esc(q.id)}" data-kind="${esc(q.kind)}" data-pre="${pre}" ${busy ? "disabled" : ""}>Send</button></div>`;
@@ -2248,13 +2254,25 @@ document.addEventListener("keydown", e => {
   if (e.key !== "Enter" || e.isComposing || e.shiftKey || !how) return;
   const card = t.closest(".qcard"); if (!card) return;
   e.preventDefault();
+  // The recommended answer first (0.4.58), then the free-text Send, then the default.
+  const rec = card.querySelector('[data-act="q-answer"][data-recommended]');
   const send = card.querySelector('[data-act="q-send"]'), dflt = card.querySelector('[data-act="q-answer"][data-default]');
-  if (send || dflt) { (send || dflt).click(); return; }
+  if (rec || send || dflt) { (rec || send || dflt).click(); return; }
   const first = card.querySelector('[data-act="q-answer"], [data-act="plan-decide"]');
   if (!first) return;
   S.qHint.add(t.dataset.ans.replace(/^c:/, ""));
   first.focus();  // the comment box loses focus, so the redraw that shows the hint can run
   render();  // redraws the inbox too
+});
+
+// Keys 1–9 pick a question's answer when its card (not a text box) has focus: after
+// Enter moved focus to the answers, "2" picks the second one.
+document.addEventListener("keydown", e => {
+  if (!/^[1-9]$/.test(e.key) || e.ctrlKey || e.metaKey || e.altKey) return;
+  const t = e.target; if (!t || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName) || t.isContentEditable) return;
+  const card = t.closest && t.closest(".qcard"); if (!card) return;
+  const b = card.querySelectorAll('[data-act="q-answer"]')[Number(e.key) - 1];
+  if (b && !b.disabled) { e.preventDefault(); b.click(); }
 });
 
 S.route = parseHash();
