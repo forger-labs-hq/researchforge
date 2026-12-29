@@ -499,6 +499,19 @@ def _respond(artifacts_dir: Path, interaction_id: str, answer: str, comment: str
     return match
 
 
+def reopen(artifacts_dir: Path, interaction_id: str, why: str) -> bool:
+    """Open an answered question again (a queued submission Kaggle refused)."""
+    with project_lock(artifacts_dir):
+        items = load_interactions(artifacts_dir)
+        hit = next((i for i in items if i.id == interaction_id and i.status == "answered"), None)
+        if hit is None:
+            return False
+        hit.status, hit.answer, hit.answered_at = "open", "", ""
+        hit.comment = why[:300]
+        _save_interactions(artifacts_dir, items)
+        return True
+
+
 def blocked_ideas(artifacts_dir: Path) -> set[str]:
     """Hypothesis ideas that wait on an unanswered question."""
     return {idea for i in open_interactions(artifacts_dir) for idea in i.blocks}

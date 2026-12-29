@@ -901,21 +901,47 @@ def _submit(artifacts_dir: Path, slug: str, round_num: int, title: str) -> str:
     return reply.splitlines()[-1] if reply else "submitted"
 
 
-def answer(artifacts_dir: Path, slug: str, qid: str, value: str, comment: str = "") -> str:
-    """Answer a submission question; "yes" submits first and is recorded only if it worked.
+def answer(
+    artifacts_dir: Path,
+    slug: str,
+    qid: str,
+    value: str,
+    comment: str = "",
+    *,
+    send_now: bool = True,
+) -> str:
+    """Answer a submission question. Returns a line for the person.
 
-    Returns a line for the person. Raises ValueError (question left open) when the
-    submission cannot be made, KeyError for an unknown question.
+    A "yes" is recorded and queued first, so it survives a closed page or a restart
+    (0.4.58: an approval used to be saved only once Kaggle had taken the file, so a
+    refresh during the upload, or a refusal shown only in a toast, left no trace).
+    ``send_now`` then sends it before returning (a terminal waits for Kaggle's reply);
+    without it the caller sends it in the background (the dashboard) and the queue
+    shows the result: sent, or refused with Kaggle's reason and the offer reopened.
+    Raises ValueError when it can't even be queued, KeyError for an unknown question.
     """
+    from researchforge.kaggle import submit_queue
     from researchforge.kaggle.workspace import project_lock
 
     # One answer at a time: reading the question, queueing and recording the yes are
     # one step, so a second approval in the same second can't drop this one.
     with project_lock(artifacts_dir):
-        return _answer(artifacts_dir, slug, qid, value, comment)
+        line, queued = _answer(artifacts_dir, slug, qid, value, comment)
+        if queued is None or not send_now:
+            return line
+        round_num, key = queued
+        submit_queue.process(artifacts_dir)
+        line = submit_queue.outcome_line(artifacts_dir, round_num, key)
+        done = submit_queue.entry(artifacts_dir, key)
+        if done is not None and done.state in ("refused", "cancelled"):
+            raise ValueError(line)  # the offer is open again, as before 0.4.58
+        return line
 
 
-def _answer(artifacts_dir: Path, slug: str, qid: str, value: str, comment: str) -> str:
+def _answer(
+    artifacts_dir: Path, slug: str, qid: str, value: str, comment: str
+) -> tuple[str, tuple[int, str] | None]:
+    """Record the answer; for a yes, queue the round. Returns (line, (round, queue key))."""
     from researchforge.kaggle import control, submit_queue
 
     item = next((q for q in control.open_interactions(artifacts_dir) if q.id == qid), None)
@@ -924,7 +950,7 @@ def _answer(artifacts_dir: Path, slug: str, qid: str, value: str, comment: str) 
     if value.strip().lower() != "yes":
         control.respond(artifacts_dir, qid, value, comment)
         submit_queue.withdraw(artifacts_dir, qid, f"you answered {value!r}")
-        return f"{qid} answered: {value} — nothing submitted"
+        return f"{qid} answered: {value} — nothing submitted", None
     if os.environ.get("RESEARCHFORGE_AUTO_RUN") == "1":
         raise ValueError("an unattended run may not approve a submission; only the person can")
     round_num = round_of(item.answer_key, item.question)
@@ -932,17 +958,29 @@ def _answer(artifacts_dir: Path, slug: str, qid: str, value: str, comment: str) 
         raise ValueError(f"cannot tell which round {qid} is about; nothing was submitted")
     quoted = _QUOTED_TITLE.search(item.question)  # for a round missing from the log
     title = round_title(artifacts_dir, round_num) or (quoted.group(1) if quoted else "")
-    if submit_queue.pending(artifacts_dir):
-        # Rounds approved earlier go first: this one waits its turn behind them. The
-        # yes is recorded first: the queue sends only a round whose offer says yes.
-        control.respond(artifacts_dir, qid, "yes", comment)
-        submit_queue.enqueue(artifacts_dir, round_num, title, qid, "earlier approvals go first")
-        return submit_queue.queued_line(artifacts_dir, round_num)
-    try:
-        reply = submit_round(artifacts_dir, slug, round_num, title)
-    except SubmitWait as wait:
-        control.respond(artifacts_dir, qid, "yes", comment)
-        submit_queue.enqueue(artifacts_dir, round_num, title, qid, str(wait))
-        return submit_queue.queued_line(artifacts_dir, round_num)
+    # Checks that need no call to Kaggle refuse at once, with the question left open.
+    done = next((e for e in _log_entries(artifacts_dir) if e.get("round") == round_num), None)
+    if done is not None:
+        raise ValueError(
+            f"R{round_num} was already submitted ({done.get('at')}); nothing was submitted again"
+        )
+    from researchforge.kaggle import blocked_inputs
+
+    blocked = blocked_inputs.blocking(artifacts_dir, round_num)
+    if blocked:
+        raise ValueError(
+            f"R{round_num} can't be submitted because {blocked_inputs.why(blocked)}. Nothing "
+            "was sent; a fix round makes a version without them."
+        )
+    # The yes is recorded, then queued: the queue sends only a round whose offer says yes,
+    # and rounds approved earlier go first.
+    ahead = bool(submit_queue.pending(artifacts_dir))
     control.respond(artifacts_dir, qid, "yes", comment)
-    return f"R{round_num} submitted to Kaggle: {reply}"
+    queued = submit_queue.enqueue(
+        artifacts_dir,
+        round_num,
+        title,
+        qid,
+        "earlier approvals go first" if ahead else "sending now",
+    )
+    return submit_queue.queued_line(artifacts_dir, round_num), (round_num, queued.key)

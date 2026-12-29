@@ -18,6 +18,7 @@ notifications, with what happens next.
 from __future__ import annotations
 
 import re
+import uuid
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
@@ -45,6 +46,7 @@ class Item:
     wait: str = ""  # why it is still waiting, in words
     detail: str = ""  # Kaggle's reply once sent, or why it was refused
     updated_at: str = ""
+    key: str = ""  # this approval's own id: a round approved again gets a new entry
 
 
 def _now() -> str:
@@ -68,7 +70,10 @@ def load(artifacts_dir: Path) -> list[Item]:
 def _save(artifacts_dir: Path, items: list[Item], **extra: Any) -> None:
     raw = _load_raw(artifacts_dir)
     queued = [i for i in items if i.state == "queued"]
-    done = [i for i in items if i.state != "queued"][-_KEEP_DONE:]
+    # Newest last, by when it changed: a round sent or refused just now is the newest,
+    # wherever it sat in the list, and the oldest are the ones trimmed.
+    done = sorted((i for i in items if i.state != "queued"), key=lambda i: i.updated_at)
+    done = done[-_KEEP_DONE:]
     raw.update(extra)
     raw["items"] = [asdict(i) for i in queued + done]
     atomic_write_json(artifacts_dir / FILE, raw)
@@ -99,7 +104,15 @@ def enqueue(artifacts_dir: Path, round_num: int, title: str, qid: str, reason: s
         for i in items:
             if i.round == round_num and i.state == "queued":
                 return i
-        item = Item(round_num, title, qid, _now(), wait=plain_wait(reason), updated_at=_now())
+        item = Item(
+            round_num,
+            title,
+            qid,
+            _now(),
+            wait=plain_wait(reason),
+            updated_at=_now(),
+            key=uuid.uuid4().hex[:10],
+        )
         items.append(item)
         _save(artifacts_dir, items)
         return item
@@ -139,8 +152,31 @@ def queued_line(artifacts_dir: Path, round_num: int) -> str:
     pos = next((n for n, i in enumerate(q, 1) if i.round == round_num), None)
     item = next((i for i in q if i.round == round_num), None)
     where = f" (#{pos} of {len(q)} in the queue)" if pos and len(q) > 1 else ""
+    if item is not None and item.wait == plain_wait("sending now"):
+        return (
+            f"R{round_num} is approved and queued{where}: RF is sending it to Kaggle now. "
+            "The result shows in the submission queue, also after a refresh."
+        )
     why = f" Waiting: {item.wait}." if item and item.wait else ""
     return f"R{round_num} is queued{where}: RF sends it as soon as Kaggle can take it.{why}"
+
+
+def entry(artifacts_dir: Path, key: str) -> Item | None:
+    return next((i for i in load(artifacts_dir) if key and i.key == key), None)
+
+
+def outcome_line(artifacts_dir: Path, round_num: int, key: str = "") -> str:
+    """What happened to a round just approved: sent, refused (and why), or still queued."""
+    last = entry(artifacts_dir, key)
+    if last is None:
+        return f"R{round_num} isn't in the submission queue"
+    if last.state == "sent":
+        return f"R{round_num} submitted to Kaggle: {last.detail}"
+    if last.state == "refused":
+        return f"R{round_num} was not submitted: {last.detail} Its offer is open again."
+    if last.state == "cancelled":
+        return f"R{round_num} was not submitted: {last.detail}"
+    return queued_line(artifacts_dir, round_num)
 
 
 def cancel(artifacts_dir: Path, round_num: int) -> Item:
@@ -219,6 +255,9 @@ def _process(artifacts_dir: Path) -> str:
     except ValueError as exc:
         item.state, item.detail, item.updated_at = "refused", str(exc), _now()
         _save(artifacts_dir, items)
+        # The offer opens again, so the person can approve it once the reason is fixed;
+        # the refusal and its reason stay in the queue's recent list.
+        control.reopen(artifacts_dir, item.qid, f"Not submitted: {exc}")
         rest = len(queue) - 1
         control.notify(
             artifacts_dir,
@@ -249,6 +288,11 @@ def view(artifacts_dir: Path) -> dict[str, Any]:
     items = load(artifacts_dir)
     return {
         "queued": [asdict(i) for i in pending(artifacts_dir)],
-        "recent": [asdict(i) for i in items if i.state != "queued"][-5:][::-1],
+        "recent": [
+            asdict(i)
+            for i in sorted(
+                (i for i in items if i.state != "queued"), key=lambda i: i.updated_at, reverse=True
+            )[:5]
+        ],
         "one_at_a_time": bool(_load_raw(artifacts_dir).get("one_at_a_time")),
     }

@@ -926,6 +926,7 @@ function questionCard(p, q, pre = "qa") {
   let h = `<div class="qcard"${steered ? ` style="border-left:3px solid ${STEER_COLOR}"` : ""}><div class="sub flex">${isNewQ(q) ? '<span class="new" title="new"></span>' : ""}<span><b>${esc(p.name)}</b>${meta ? " · " + meta : ""}</span>${steerTag(q.steered)}${x}</div><div class="q">${esc(q.question)}</div>`;
   if (steered) h += `<div class="sub" style="color:${STEER_COLOR};margin:2px 0">${esc(steerWhy(q.steered)).replace(/\n/g, "<br>")}</div>`;
   if (q.kind === "submission_approval") h += dailyNote(p);
+  if (q.note) h += `<div class="sub" style="margin:2px 0 4px;color:var(--amber)">Approved earlier, then: ${esc(q.note)}. Approve again once that's fixed.</div>`;
   // A comment travels with an answer, never alone: on a card with answer buttons the hint
   // says so, and Enter in the comment box sends it with the default answer when there is one.
   const ck = "c:" + k, picks = q.approvable || (q.answerable && q.options && q.options.length);

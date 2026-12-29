@@ -296,6 +296,7 @@ class DashboardService:
             str(body.get("comment") or ""),
             "kaggle" if str(body.get("where") or "kaggle") == "kaggle" else "repo",
             dismiss=bool(body.get("dismiss")),
+            send_in_background=True,
         )
 
     def action_plan_approve(self, project: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
