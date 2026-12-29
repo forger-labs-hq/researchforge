@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+## 0.4.57 — Approving a submission is saved at once; a refresh can't lose it (2026-12-27)
+
+- **Approving a submission on the dashboard is saved at once; a refresh can't lose it.**
+  You approved S6E12's R64 and R66, refreshed, and both offers were back with nothing
+  queued or sent. An approval was saved only after Kaggle had taken the file, which
+  happened inside the click. A refresh mid-upload, or a refusal shown only in a toast,
+  left no trace.
+  - Now the yes is recorded and the round queued first. The page says "R66 is approved
+    and queued: RF is sending it to Kaggle now" and the queue sends it in the
+    background.
+  - After a refresh the round shows in the submission queue, not as an offer, until it
+    is sent. Then it is listed under sent.
+  - If Kaggle (or a check before it) refuses it, the queue lists it as not submitted
+    with the reason, newest first. The offer opens again with "Approved earlier, then:
+    Not submitted: …", so it can be approved once that's fixed.
+  - If the dashboard stops mid-upload, the round stays queued and the monitor's next
+    pass sends it.
+  - `kaggle respond` in a terminal still waits for Kaggle's reply and prints it.
+  - The same applies to every competition's queue.
+
 ## 0.4.56 — The diagnosis says which best each line is about (2026-12-27)
 
 - **The diagnosis says which "best" each line is about.** Santa's sealed v1 showed two:

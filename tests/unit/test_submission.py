@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from typer.testing import CliRunner
@@ -159,7 +160,86 @@ def test_the_cli_and_the_dashboard_submit_on_yes(
     assert out.exit_code == 0 and "R7 submitted" in out.output, out.output
     project = {"slug": SLUG, "overnight": {"artifacts_dir": str(d)}}
     got = DashboardService.action_answer(None, project, {"id": _offer(d, 8), "answer": "yes"})  # type: ignore[arg-type]
-    assert "R8 submitted" in got["output"] and len(calls) == 2
+    # The dashboard records and queues the yes at once, then sends it in the background.
+    assert "R8 is approved and queued" in got["output"]
+    _wait_until(lambda: submit_queue_state(d, 8) == "sent")
+    assert len(calls) == 2
+
+
+def submit_queue_state(d: Path, round_num: int) -> str:
+    from researchforge.kaggle import submit_queue
+
+    items = [i for i in submit_queue.load(d) if i.round == round_num]
+    return items[-1].state if items else ""
+
+
+def _wait_until(ok: Any, seconds: float = 10) -> None:
+    import time
+
+    end = time.monotonic() + seconds
+    while not ok():
+        assert time.monotonic() < end, "timed out"
+        time.sleep(0.05)
+
+
+def test_an_approval_is_saved_before_kaggle_answers_and_survives_a_refresh(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """S6E12, 30 Dec: R64/R66 approved, page refreshed, the offers were back and nothing
+    was queued or sent: the yes was saved only once Kaggle had taken the file."""
+    import threading
+
+    from researchforge.kaggle import submit_queue
+    from researchforge.kaggle.dashboard import DashboardService
+    from researchforge.kaggle.dashboard_state import _questions
+
+    d = _project(tmp_path)
+    sub = tmp_path / "submission.csv"
+    sub.write_text("x")
+    submission.record_round_outputs(d, 66, {"submission_file": str(sub)})
+    gate = threading.Event()
+    calls: list[list[str]] = []
+
+    def slow_kaggle(cmd: list[str], **kw: object) -> SimpleNamespace:
+        calls.append(cmd)
+        gate.wait(10)  # Kaggle is slow: the person refreshes meanwhile
+        return SimpleNamespace(returncode=0, stdout="Successfully submitted", stderr="")
+
+    monkeypatch.setattr(submission.subprocess, "run", slow_kaggle)
+    qid = _offer(d, 66)
+    project = {"slug": SLUG, "overnight": {"artifacts_dir": str(d)}}
+    got = DashboardService.action_answer(None, project, {"id": qid, "answer": "yes"})  # type: ignore[arg-type]
+    assert "R66 is approved and queued" in got["output"]
+    # Before Kaggle has answered: the yes is saved, the round is queued, the offer is gone.
+    offer = next(i for i in control.load_interactions(d) if i.id == qid)
+    assert offer.status == "answered" and offer.answer == "yes"
+    assert [i.round for i in submit_queue.pending(d)] == [66]
+    assert all(q["id"] != qid for q in _questions(d, None, [], SLUG))
+    gate.set()
+    _wait_until(lambda: submit_queue_state(d, 66) == "sent")
+    assert submit_queue.view(d)["recent"][0]["round"] == 66
+
+
+def test_a_refusal_in_the_background_is_shown_and_the_offer_reopens(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from researchforge.kaggle import submit_queue
+    from researchforge.kaggle.dashboard import DashboardService
+
+    d = _project(tmp_path)
+    sub = tmp_path / "submission.csv"
+    sub.write_text("x")
+    submission.record_round_outputs(d, 64, {"submission_file": str(sub)})
+    _fake_kaggle(monkeypatch, "400 Client Error: Bad Request", code=1)
+    qid = _offer(d, 64)
+    project = {"slug": SLUG, "overnight": {"artifacts_dir": str(d)}}
+    DashboardService.action_answer(None, project, {"id": qid, "answer": "yes"})  # type: ignore[arg-type]
+    _wait_until(lambda: submit_queue_state(d, 64) == "refused")
+    refused = [i for i in submit_queue.load(d) if i.round == 64][-1]
+    assert refused.detail  # Kaggle's reason, kept in the queue's recent list
+    offer = next(i for i in control.load_interactions(d) if i.id == qid)
+    assert offer.status == "open" and offer.comment.startswith("Not submitted:")
+    assert submit_queue.view(d)["recent"][0]["round"] == 64  # newest first
 
 
 def test_a_local_round_keeps_the_file_it_wrote(tmp_path: Path) -> None:

@@ -1983,6 +1983,8 @@ def _questions(
                     "options": q.options,
                     "actions": q.actions,
                     "default": q.default,
+                    # Why an approved round came back: the send was refused (0.4.58).
+                    "note": q.comment if q.comment.startswith("Not submitted:") else "",
                     "blocks": q.blocks,
                     "holds_loop": q.holds_loop,
                     "source": q.source,

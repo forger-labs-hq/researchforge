@@ -100,8 +100,13 @@ def answer_question(
     comment: str = "",
     where: Where = "kaggle",
     dismiss: bool = False,
+    send_in_background: bool = False,
 ) -> dict[str, Any]:
-    """Answer (or dismiss) one open question — the same path as the dashboard's bell."""
+    """Answer (or dismiss) one open question — the same path as the dashboard's bell.
+
+    ``send_in_background``: an approved submission is recorded and queued, and this
+    returns at once; a thread sends it (the dashboard, so a page refresh can't lose it).
+    """
     from researchforge.kaggle import control
 
     answer = answer.strip()
@@ -129,7 +134,22 @@ def answer_question(
     elif item.kind == "submission_approval" and where == "kaggle":
         from researchforge.kaggle.submission import answer as answer_submission
 
-        line = answer_submission(d, str(project.get("slug") or ""), question_id, answer, comment)
+        line = answer_submission(
+            d,
+            str(project.get("slug") or ""),
+            question_id,
+            answer,
+            comment,
+            send_now=not send_in_background,
+        )
+        if send_in_background and answer.strip().lower() == "yes":
+            import threading
+
+            from researchforge.kaggle import submit_queue
+
+            # If this process stops mid-upload, the round stays queued and the monitor's
+            # next pass sends it.
+            threading.Thread(target=submit_queue.process, args=(d,), daemon=True).start()
         return {"answered": question_id, "answer": answer, "output": line}
     else:
         applied = control.respond(d, question_id, answer, comment).applied
