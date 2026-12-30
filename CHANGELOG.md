@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.76 — Queued submissions are paced; RF backs off on 429 (2026-12-30)
+
 - **Queued submissions are paced, and RF backs off when Kaggle says "too many
   requests".** At the person's suggestion (30 Dec, after S6E12's queue filled up):
   - two queued sends for one competition go out at least 2 minutes apart;
