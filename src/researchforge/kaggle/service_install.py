@@ -79,7 +79,9 @@ def install(
         target = systemd_dir()
         target.mkdir(parents=True, exist_ok=True)
         for filename, text in systemd_units(slug, python_exe, launcher, hours, log_path).items():
-            (target / filename).write_text(text, encoding="utf-8")
+            from researchforge.kaggle.service_keys import write_private
+
+            write_private(target / filename, text)
         for cmd in (
             ["systemctl", "--user", "daemon-reload"],
             ["systemctl", "--user", "enable", "--now", f"{unit_name(slug)}.timer"],

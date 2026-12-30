@@ -1152,7 +1152,9 @@ def install_service(root: Path) -> str:
     target.parent.mkdir(parents=True, exist_ok=True)
     if target.exists():
         subprocess.run(["launchctl", "unload", "-w", str(target)], capture_output=True, check=False)
-    target.write_text(plist, encoding="utf-8")
+    from researchforge.kaggle.service_keys import write_private
+
+    write_private(target, plist)
     res = subprocess.run(
         ["launchctl", "load", "-w", str(target)], capture_output=True, text=True, check=False
     )

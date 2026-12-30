@@ -248,6 +248,11 @@ def monitor_cmd(
     slug = OvernightOrchestrator._parse_slug(competition)
     artifacts_dir = resolve_artifacts_dir(slug)
     artifacts_dir.mkdir(parents=True, exist_ok=True)
+    from researchforge.kaggle.service_keys import apply_saved_keys
+
+    key_problem = apply_saved_keys()  # keys live in mode-600 files, not the service (0.4.64)
+    if key_problem:
+        typer.echo(f"[monitor] keys not read: {key_problem}", err=True)
 
     # monitor_state.json = runtime sensor state (what happened); sensor
     # enable/disable + custom sensors live in scheduler_config.json.
@@ -1983,28 +1988,12 @@ app(standalone_mode=True)
     launcher_path.write_text(launcher_code, encoding="utf-8")
     launcher_path.chmod(0o755)
 
-    # Inherit the current environment
-    env_vars = {
-        k: v
-        for k, v in _os.environ.items()
-        if k
-        in (
-            "PATH",
-            "HOME",
-            "KAGGLE_USERNAME",
-            "KAGGLE_KEY",
-            "NTFY_TOPIC",
-            "NTFY_SERVER",
-            "ANTHROPIC_API_KEY",
-            "GEMINI_API_KEY",
-            "OPENAI_API_KEY",
-            "RESEARCHFORGE_LLM",
-            "OLLAMA_HOST",
-            "TELEGRAM_BOT_TOKEN",
-            "TELEGRAM_CHAT_ID",
-        )
-        and v
-    }
+    # Settings from this terminal go in the plist; keys never do. A key set only here is
+    # saved to its mode-600 file, which the monitor reads when it starts (0.4.64).
+    from researchforge.kaggle import service_keys
+
+    env_vars = service_keys.plain(dict(_os.environ))
+    saved_keys, _kept = service_keys.save_secrets(dict(_os.environ))
     env_vars.setdefault("PATH", str(Path(python_exe).parent) + ":/usr/local/bin:/usr/bin:/bin")
     env_vars["HOME"] = str(Path.home())
 
@@ -2055,7 +2044,7 @@ app(standalone_mode=True)
     if plist_path.exists():
         _sp.run(["launchctl", "unload", "-w", str(plist_path)], capture_output=True, check=False)
 
-    plist_path.write_text(plist_content)
+    service_keys.write_private(plist_path, plist_content)
     result = _sp.run(
         ["launchctl", "load", "-w", str(plist_path)],
         capture_output=True,
@@ -2076,7 +2065,12 @@ app(standalone_mode=True)
     typer.echo(f"   Polls every     : {hours}h ({interval_secs}s)")
     typer.echo("   Runs at load    : yes (fires once immediately)")
     typer.echo(f"   Log file        : {log_path}")
-    typer.echo(f"   Plist           : {plist_path}")
+    typer.echo(f"   Plist           : {plist_path} (mode 600, no keys)")
+    if saved_keys:
+        typer.echo(
+            f"   Keys            : saved {', '.join(saved_keys)} from this terminal to "
+            f"{service_keys.env_file_path()} (mode 600); the monitor reads them there"
+        )
     typer.echo("\n   The watcher now runs 24/7 — survives Claude Code being closed.")
     typer.echo(f"   Check status    : launchctl list {label}")
     typer.echo(f"   View logs       : tail -f {log_path}")
@@ -2097,25 +2091,13 @@ def _install_service_non_macos(
     launcher_dir = Path.home() / ".local" / "share" / "researchforge" / "launchers"
     launcher_dir.mkdir(parents=True, exist_ok=True)
     launcher_path = launcher_dir / f"monitor_{slug}.py"
+    from researchforge.kaggle import service_keys
+
+    # Settings only: keys stay in their mode-600 files, read when the monitor starts.
     env = {
-        k: v
-        for k, v in _os.environ.items()
-        if k
-        in (
-            "KAGGLE_USERNAME",
-            "KAGGLE_KEY",
-            "NTFY_TOPIC",
-            "NTFY_SERVER",
-            "ANTHROPIC_API_KEY",
-            "GEMINI_API_KEY",
-            "OPENAI_API_KEY",
-            "RESEARCHFORGE_LLM",
-            "OLLAMA_HOST",
-            "TELEGRAM_BOT_TOKEN",
-            "TELEGRAM_CHAT_ID",
-        )
-        and v
+        k: v for k, v in service_keys.plain(dict(_os.environ)).items() if k not in ("PATH", "HOME")
     }
+    saved_keys, _kept = service_keys.save_secrets(dict(_os.environ))
     package_root = str(Path(_rf_pkg.__file__).resolve().parent.parent)
     # Windows has no StandardOutput= equivalent, so the launcher appends to the log itself.
     redirect = (
@@ -2141,7 +2123,7 @@ app(standalone_mode=True)
 """,
         encoding="utf-8",
     )
-    launcher_path.chmod(0o700)  # it holds the API keys the monitor needs
+    launcher_path.chmod(0o700)
 
     ok, detail = service_install.install(
         _sys.platform, slug, _sys.executable, launcher_path, hours, log_path
@@ -2152,6 +2134,11 @@ app(standalone_mode=True)
         raise typer.Exit(1)
     typer.secho(f"\n✅ Installed {detail}", fg=typer.colors.GREEN)
     typer.echo(f"   Polls every     : {hours}h")
+    if saved_keys:
+        typer.echo(
+            f"   Keys            : saved {', '.join(saved_keys)} from this terminal to "
+            f"{service_keys.env_file_path()} (mode 600); the monitor reads them there"
+        )
     typer.echo(f"   Log file        : {log_path}")
     typer.echo(f"   Remove service  : researchforge kaggle scheduler-uninstall {slug}")
 

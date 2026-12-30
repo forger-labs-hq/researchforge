@@ -254,6 +254,11 @@ def monitor_cmd(
     itself once the project is gone or there is nothing left to watch.
     """
     root = _root(path)
+    from researchforge.kaggle.service_keys import apply_saved_keys
+
+    key_problem = apply_saved_keys()  # keys live in mode-600 files, not the service (0.4.64)
+    if key_problem:
+        typer.echo(f"keys not read: {key_problem}", err=True)
     if not once:
         holder = ua.claim_monitor(root)
         if holder is not None:
