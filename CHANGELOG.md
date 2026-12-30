@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.72 — health --deep: new major versions (2026-12-30)
+
 - **`researchforge health --deep`: new major versions** (roadmap 8.4, "what's new").
   Each declared dependency's installed version is compared with its newest release on
   PyPI (public JSON API, free, no key). A new major is a finding to read about before
