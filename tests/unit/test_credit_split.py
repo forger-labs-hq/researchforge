@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -35,7 +36,7 @@ SANTA = [
 def _project(tmp_path: Path, rows: list[tuple], subs: list[dict]) -> Path:  # type: ignore[type-arg]
     d = tmp_path / ".overnight_santa-2026"
     d.mkdir()
-    with sqlite3.connect(d / "experiment_log.db") as conn:
+    with closing(sqlite3.connect(d / "experiment_log.db")) as conn, conn:
         conn.execute(
             "create table experiments (round_num integer, parent_round_num integer, "
             "source_credit text, patch_description text, full_passed integer, full_metric real)"

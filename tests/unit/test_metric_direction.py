@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -135,7 +136,7 @@ class TestCorrecting:
         loop = OvernightExperimentLoop.__new__(OvernightExperimentLoop)
         loop.db_path = d / "experiment_log.db"
         loop._init_database()
-        with sqlite3.connect(loop.db_path) as c:
+        with closing(sqlite3.connect(loop.db_path)) as c, c:
             c.execute(
                 "INSERT INTO experiments (round_num, patch_description, patch_code, "
                 "full_passed, full_metric, full_improved) VALUES (1, 'a', '', 1, 6.68, 1)"
@@ -217,7 +218,7 @@ def test_without_a_baseline_a_round_must_beat_the_best_so_far(tmp_path: Path) ->
 
     # No baseline and no earlier score: the first round is only the reference.
     assert not runner(MetricDirection.MINIMIZE, None)._metric_improved(22.25, 0.0)
-    with sqlite3.connect(loop.db_path) as c:
+    with closing(sqlite3.connect(loop.db_path)) as c, c:
         c.execute(
             "INSERT INTO experiments (round_num, patch_description, patch_code, full_passed, "
             "full_metric) VALUES (1, 'a', '', 1, 22.25), (2, 'b', '', 0, 0.0)"

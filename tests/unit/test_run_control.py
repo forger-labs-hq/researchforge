@@ -6,6 +6,7 @@ import json
 import os
 import sqlite3
 import time
+from contextlib import closing
 from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -70,7 +71,7 @@ def _project(root: Path, rounds: list[tuple[int, float]] = ()) -> Path:
     loop = OvernightExperimentLoop.__new__(OvernightExperimentLoop)
     loop.db_path = d / "experiment_log.db"
     loop._init_database()
-    with sqlite3.connect(loop.db_path) as c:
+    with closing(sqlite3.connect(loop.db_path)) as c, c:
         for num, metric in rounds:
             c.execute(
                 "INSERT INTO experiments (round_num, patch_description, patch_code, full_passed, "
@@ -248,7 +249,7 @@ class TestOneEngine:
         d = _project(tmp_path)
         repo = tmp_path / ".researchforge"
         repo.mkdir()
-        with sqlite3.connect(repo / "researchforge.db") as c:
+        with closing(sqlite3.connect(repo / "researchforge.db")) as c, c:
             c.execute("CREATE TABLE experiment_plans (plan_id TEXT, status TEXT, created_at TEXT)")
             c.execute("INSERT INTO experiment_plans VALUES ('plan-004', 'planned', '2026-11-07')")
         (d / "auto_run.json").write_text(json.dumps({"driver": "claude", "loop": "repo"}))

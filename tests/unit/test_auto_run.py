@@ -6,6 +6,7 @@ import json
 import os
 import sqlite3
 import sys
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -121,7 +122,7 @@ class TestGates:
         d = _project(tmp_path, ideas=0)
         cfg = ar.AutoRunConfig(max_rounds_per_day=1)
         (d / "execute_round.lock").write_text(json.dumps({"pid": os.getpid()}))  # alive
-        with sqlite3.connect(d / "experiment_log.db") as c:
+        with closing(sqlite3.connect(d / "experiment_log.db")) as c, c:
             c.execute(
                 "INSERT INTO experiments (round_num, patch_description, patch_code, started_at) "
                 "VALUES (1, 'a', '', datetime('now', 'localtime'))"
@@ -143,7 +144,7 @@ class TestGates:
         (d / "overnight_setup.json").write_text(json.dumps({**setup, "selected_gpu": "kaggle_gpu"}))
         cfg = ar.AutoRunConfig()
         assert ar.gates(d, cfg) == []
-        with sqlite3.connect(d / "experiment_log.db") as c:
+        with closing(sqlite3.connect(d / "experiment_log.db")) as c, c:
             c.execute(
                 "INSERT INTO experiments (round_num, patch_description, patch_code, "
                 "rejected_reason, started_at, completed_at) VALUES (195, 'r', '', ?, "
@@ -165,7 +166,7 @@ class TestGates:
         (d / "overnight_setup.json").write_text(json.dumps({**setup, "selected_gpu": "kaggle_gpu"}))
         cfg = ar.AutoRunConfig()
         assert ar.gates(d, cfg) == []
-        with sqlite3.connect(d / "experiment_log.db") as c:
+        with closing(sqlite3.connect(d / "experiment_log.db")) as c, c:
             c.execute(
                 "INSERT INTO experiments (round_num, patch_description, patch_code, "
                 "rejected_reason, started_at, completed_at) VALUES (174, 'r', '', ?, "
@@ -507,7 +508,7 @@ class TestRoundsAndStopping:
         monkeypatch.delenv("RESEARCHFORGE_AUTO_RUN")
         assert ar.record_round_driver(d, 2, "byok") == "byok"
         assert ar.record_round_driver(d, 3) == "manual"
-        with sqlite3.connect(d / "experiment_log.db") as c:
+        with closing(sqlite3.connect(d / "experiment_log.db")) as c, c:
             c.execute(
                 "INSERT INTO experiments (round_num, patch_description, patch_code) "
                 "VALUES (1, 'a', ''), (2, 'b', '')"

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -67,7 +68,7 @@ def art(tmp_path: Path) -> Path:
             "cos/casmi26-0532-repro-iter17-keep1",
         ),
     ]
-    with sqlite3.connect(a / "experiment_log.db") as conn:
+    with closing(sqlite3.connect(a / "experiment_log.db")) as conn, conn:
         conn.execute(
             "CREATE TABLE experiments (round_num INTEGER PRIMARY KEY, started_at TEXT, "
             "patch_description TEXT, full_metric REAL, full_improved INTEGER, "

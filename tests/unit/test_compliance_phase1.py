@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
+
+import pytest
 
 from researchforge.compliance.engine import run_compliance
 from researchforge.compliance.gate_impls.human_approval import HumanApprovalGate
@@ -26,10 +29,21 @@ from researchforge.storage.db import ensure_schema
 # ── helpers ──────────────────────────────────────────────────────────────────
 
 
+_OPEN: list[sqlite3.Connection] = []
+
+
+@pytest.fixture(autouse=True)
+def _close_memory_dbs() -> Iterator[None]:
+    yield
+    while _OPEN:
+        _OPEN.pop().close()
+
+
 def _memory_db() -> sqlite3.Connection:
     conn = sqlite3.connect(":memory:")
     conn.row_factory = sqlite3.Row
     ensure_schema(conn)
+    _OPEN.append(conn)
     return conn
 
 

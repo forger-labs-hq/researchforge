@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -244,7 +245,7 @@ def test_board_ranks_by_claimed_lb_and_links_our_rounds(
 
     d = _project(tmp_path)
     _log(d, [(21, None, 0, 0, UNSCORED_REASON)])
-    with sqlite3.connect(d / "experiment_log.db") as c:
+    with closing(sqlite3.connect(d / "experiment_log.db")) as c, c:
         c.execute("UPDATE experiments SET source_credit='x/b' WHERE round_num=21")
     _scores(d, [("RF R21: x/b verbatim", "0.47")])
     fetched: list[str] = []

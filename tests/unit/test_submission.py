@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -327,7 +328,7 @@ def test_a_failed_round_records_why(tmp_path: Path) -> None:
 
     d = _project(tmp_path)
     _log(d, [(1, None, 0, 0)])
-    with sqlite3.connect(d / "experiment_log.db") as conn:
+    with closing(sqlite3.connect(d / "experiment_log.db")) as conn, conn:
         (reason,) = conn.execute("SELECT rejected_reason FROM experiments").fetchone()
     assert reason == "Kernel ended with status: error"
 
@@ -382,7 +383,7 @@ def test_a_kaggle_round_that_outlives_its_wait_is_collected_and_offered(
     status["me/rf-r2"] = "complete"
     (line,) = late_rounds.collect(d)
     assert "R2 'idea 2' finished on Kaggle: 0.8500" in line and "improved" in line
-    with sqlite3.connect(d / "experiment_log.db") as conn:
+    with closing(sqlite3.connect(d / "experiment_log.db")) as conn, conn:
         row = conn.execute(
             "SELECT full_passed, full_metric, full_improved, rejected_reason "
             "FROM experiments WHERE round_num = 2"
@@ -623,7 +624,7 @@ def test_a_pending_round_whose_notebook_is_gone_is_closed_once_it_is_old(
     submission.record_round_outputs(d, 2, {"kernel_ref": "me/rf-r2", "pending": True})
     monkeypatch.setattr(api, "get_kernel_run_status", lambda ref: ("missing", "404"))
     assert late_rounds.collect(d) == []  # just pushed, Kaggle may not list it yet
-    with sqlite3.connect(d / "experiment_log.db") as conn:
+    with closing(sqlite3.connect(d / "experiment_log.db")) as conn, conn:
         conn.execute("UPDATE experiments SET started_at = '2026-01-01T00:00:00'")
     (line,) = late_rounds.collect(d)
     assert "no longer has the notebook me/rf-r2" in line
@@ -944,7 +945,7 @@ def test_an_offer_is_withdrawn_when_its_collection_found_no_file_and_kaggle_wont
 
     d = _project(tmp_path, code=True)
     _log(d, [(52, None, 0, 0), (53, None, 0, 0)], minimize=False)
-    with sqlite3.connect(d / "experiment_log.db") as conn:
+    with closing(sqlite3.connect(d / "experiment_log.db")) as conn, conn:
         conn.execute(
             "UPDATE experiments SET rejected_reason=? WHERE round_num=52", (NO_SUBMISSION_REASON,)
         )
@@ -1026,20 +1027,20 @@ def test_a_finished_round_whose_output_cannot_be_downloaded_stays_pending(
 
     assert "output couldn't be downloaded" in line
     assert 2 in late_rounds.pending_rounds(d)  # tried again next cycle, not closed
-    with sqlite3.connect(d / "experiment_log.db") as conn:
+    with closing(sqlite3.connect(d / "experiment_log.db")) as conn, conn:
         reason = conn.execute(
             "SELECT rejected_reason FROM experiments WHERE round_num = 2"
         ).fetchone()[0]
     assert "no metric found" not in str(reason)
 
     # Two days on and still refused: closed, and counted as Kaggle's failure, not the idea's.
-    with sqlite3.connect(d / "experiment_log.db") as conn:
+    with closing(sqlite3.connect(d / "experiment_log.db")) as conn, conn:
         conn.execute("UPDATE experiments SET started_at = '2026-01-01T00:00:00'")
     (line,) = late_rounds.collect(d)
     assert late_rounds.pending_rounds(d) == {}
     from researchforge.kaggle.idea_links import classify_outcome
 
-    with sqlite3.connect(d / "experiment_log.db") as conn:
+    with closing(sqlite3.connect(d / "experiment_log.db")) as conn, conn:
         reason = conn.execute(
             "SELECT rejected_reason FROM experiments WHERE round_num = 2"
         ).fetchone()[0]

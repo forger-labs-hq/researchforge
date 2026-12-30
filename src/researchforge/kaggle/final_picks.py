@@ -29,6 +29,7 @@ from __future__ import annotations
 import math
 import re
 import sqlite3
+from contextlib import closing
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -192,7 +193,7 @@ def _lineage(artifacts_dir: Path) -> dict[int, int | None]:
     if not db.exists():
         return {}
     try:
-        with sqlite3.connect(f"file:{db}?mode=ro", uri=True) as conn:
+        with closing(sqlite3.connect(f"file:{db}?mode=ro", uri=True)) as conn, conn:
             rows = conn.execute("SELECT round_num, parent_round_num FROM experiments").fetchall()
     except sqlite3.Error:
         return {}

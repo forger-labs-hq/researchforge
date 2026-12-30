@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## 0.4.68 — SQLite connections are closed, not only committed (2026-12-30)
+
+- **SQLite connections are closed, not only committed.** `with sqlite3.connect(...)`
+  commits on exit but never closes the connection, the cause of #79's "Too many open
+  files". The final-picks reminder (`kaggle/final_picks.py`) read the experiment log
+  that way on every monitor cycle, and the test suite did it in 36 places. All now
+  close their connection (`with closing(sqlite3.connect(...)) as conn, conn:`). The
+  whole suite had 114 "unclosed database" warnings; 94 traced to these sites, and the
+  changed test files now show none. The other 20 had no traceable source and are
+  still to be found.
+
 ## 0.4.67 — Successive halving on the screen, off by default (2026-12-30)
 
 - **Successive halving on the screen, off by default** (roadmap 3.1, part B). With
