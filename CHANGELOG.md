@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.71 — health --deep: flaky tests and performance (2026-12-30)
+
 - **`researchforge health --deep`: flaky tests and performance** (roadmap 8.4). Every test
   the fast tier saw fail, and every test named with `--flaky <node>`, is re-run on its
   own `--reruns` times (default 20). A test that both passes and fails is flaky, and
