@@ -53,8 +53,10 @@ def health_command(
     dependencies. No AI; results are cached until the code changes.
 
     --deep adds the deep tier (roadmap 8.4): every failing test, and every one named with
-    --flaky, re-run on its own --reruns times. A test that both passes and fails is
-    flaky, and the finding gives its pass rate.
+    --flaky, re-run on its own --reruns times (a test that both passes and fails is
+    flaky); and, in a ResearchForge project, HEAD measured three times with the
+    contract's benchmark against the stored baseline, a regression counting only beyond
+    the noise. That measurement is never stored as a baseline.
     """
     from researchforge.health import deep as deep_tier
     from researchforge.health import hooks
@@ -66,6 +68,8 @@ def health_command(
         report.checks.append(
             deep_tier.check_flaky(path.resolve(), nodes, reruns=max(2, min(reruns, 500)))
         )
+    if deep:
+        report.checks.append(deep_tier.check_performance(path.resolve()))
     proposed = hooks.below_threshold(path.resolve(), report)
     if hook:  # after a pull, from the post-merge hook: one line to the terminal
         _tell_terminal(path.resolve(), report, proposed)

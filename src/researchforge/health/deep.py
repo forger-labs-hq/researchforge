@@ -93,3 +93,87 @@ def failing_tests(checks: list[Check]) -> list[str]:
         for f in c.findings
         if f.startswith(prefix)
     ]
+
+
+# ---------------------------------------------------------------------------
+# Performance against the stored baseline (8.4, part two)
+# ---------------------------------------------------------------------------
+
+PERF_RUNS = 3
+
+
+def check_performance(root: Path, n_runs: int = PERF_RUNS) -> Check:
+    """Measure HEAD with the contract's benchmark and compare it with the stored
+    baseline. A regression counts only beyond the noise (1.4): two standard errors,
+    paired when both runs kept per-row scores, else the baseline's floor and this
+    measurement's own spread combined. The measurement is never stored as a baseline."""
+    import math
+    from contextlib import closing
+
+    from researchforge.domain.contract import MetricDirection
+    from researchforge.execution.baseline import BaselineBlockedError, run_baseline
+    from researchforge.execution.experiments import _noise_floor
+    from researchforge.execution.noise import compare
+    from researchforge.storage.baseline_repository import get_latest_baseline
+    from researchforge.storage.contract_repository import get_active_contract
+    from researchforge.storage.db import open_project_db
+
+    name, section = "performance", "performance"
+    if not (root / ".researchforge" / "researchforge.db").is_file():
+        return Check(
+            name, section, "skipped", "not a ResearchForge project: no baseline to compare"
+        )
+    t0 = time.time()
+    with closing(open_project_db(root)) as conn:
+        stored = get_latest_baseline(conn)
+        contract = get_active_contract(conn)
+        if stored is None or stored.metrics is None or contract is None:
+            return Check(name, section, "skipped", "no measured baseline to compare with")
+        try:
+            head = run_baseline(conn, n_runs=max(1, n_runs), ref="HEAD", record=False)
+        except BaselineBlockedError as exc:
+            return Check(name, section, "skipped", f"can't measure HEAD: {exc}")
+    took = round(time.time() - t0, 1)
+    if head.metrics is None:
+        return Check(
+            name, section, "skipped", f"HEAD didn't measure: {head.failure_reason}", seconds=took
+        )
+    metric = contract.spec.objective.primary_metric
+    base, now = stored.metrics.primary_metric.value, head.metrics.primary_metric.value
+    worse = now - base if metric.direction is MetricDirection.MINIMIZE else base - now
+    paired = compare(head.results_path, stored.results_path, "baseline")
+    margin: float | None
+    if paired is not None:
+        margin, source = paired.margin, paired.source
+    else:
+        sds = []
+        floor = _noise_floor(stored)
+        if floor is not None:
+            sds.append(floor.sd)
+        if head.repeats is not None and head.repeats.stdev and len(head.repeats.values) >= 2:
+            sds.append(head.repeats.stdev)
+        margin = 2 * math.sqrt(sum(s * s for s in sds)) if sds else None
+        source = "baseline floor and this measurement's spread" if sds else "no noise measured"
+    moved = f"{metric.name} {base:.6g} at the baseline, {now:.6g} at HEAD ({head.commit_sha[:12]})"
+    if margin is None:
+        return Check(
+            name,
+            section,
+            "skipped",
+            f"{moved}; no noise measured, so it isn't judged (run the baseline with --n-runs 3)",
+            seconds=took,
+        )
+    if worse > margin:
+        return Check(
+            name,
+            section,
+            "failed",
+            moved,
+            [
+                f"performance regression: {moved}, worse by {worse:.4g}, beyond two standard "
+                f"errors ({margin:.4g}; {source}) — find the commit with `git bisect`"
+            ],
+            took,
+        )
+    verdict = "better" if worse < -margin else "within noise"
+    return Check(name, section, "passed", f"{moved}: {verdict} ({margin:.4g}; {source})", [], took)

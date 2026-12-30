@@ -2,14 +2,19 @@
 
 ## Unreleased
 
-- **`researchforge health --deep`: flaky tests** (roadmap 8.4, part one). Every test
+- **`researchforge health --deep`: flaky tests and performance** (roadmap 8.4). Every test
   the fast tier saw fail, and every test named with `--flaky <node>`, is re-run on its
   own `--reruns` times (default 20). A test that both passes and fails is flaky, and
   the finding gives its pass rate. One that always fails is broken, not flaky. One that
   always passes is cleared as "not flaky", with its run count. On RF's own suspect,
   `test_auto_run_stop.py::test_a_launch_that_ignores_the_stop_is_killed_and_recorded`,
   50 re-runs passed 50 times: it is not flaky, and no stray process was left behind.
-  Performance against the baseline and "what's new" come next.
+  In a ResearchForge project, `--deep` also measures HEAD three times with the
+  contract's benchmark and compares it with the stored baseline. A regression counts
+  only beyond two standard errors (paired when both kept per-row scores, else the
+  baseline's floor and the new spread combined). That measurement is never stored as a
+  baseline (`run_baseline(..., ref=, record=False)`). "What's new" in dependencies and
+  papers comes next.
 
 ## 0.4.70 — Why does it work? experiment ablate (2026-12-30)
 
