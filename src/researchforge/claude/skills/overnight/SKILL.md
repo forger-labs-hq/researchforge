@@ -467,7 +467,10 @@ How these affect your loop:
   Kaggle takes — its Kaggle notebook or a submission file — wherever it ran; the monitor also
   asks about the best round if its question was missed). Only the user answers it: their "yes"
   (the dashboard's **Approve & submit**, or `kaggle respond <slug> <id> yes` typed by them)
-  submits that round's output to Kaggle. Never answer it for them, and never in an unattended run.
+  records the yes and puts the round in the submission queue, which sends it as soon as Kaggle
+  can take it: at once in the background from the dashboard, while `kaggle respond` waits for
+  Kaggle's reply. A round Kaggle refuses shows in the queue with the reason, and its question
+  opens again. Never answer it for them, and never in an unattended run.
 - **A round with no score but a submission** (a public notebook for a hidden test set prints
   none) is recorded *unscored*, keeps its file or notebook, and is offered for submission like
   an improved round: Kaggle's score is the only measure of it. To ask about a round yourself,
@@ -488,8 +491,8 @@ How these affect your loop:
 
 ## Submission (NEVER without the user's yes)
 
-The normal path is the user approving the round's submission question, which submits it. To
-submit by hand when they ask in this conversation:
+The normal path is the user approving the round's submission question, which queues it and
+sends it. To submit by hand when they ask in this conversation:
 
 For data competitions:
 ```bash
@@ -581,3 +584,4 @@ Cost: typically $0.15–$0.50/experiment on RunPod. Instance is always terminate
 | `No experiments improved` | Trigger `resynthesize` — it may suggest a completely new direction |
 | `resynthesize_due: true but I skipped it` | Always run `resynthesize` when the engine asks. The hypothesis pool goes stale without it. |
 | `Merge opportunity ignored` | Merges are the highest-priority move. Don't skip them. |
+| A background check never runs (news shows "never"), or a monitor keeps going after the competition ended | `researchforge kaggle monitors` shows which code each monitor runs and which should stop. It only looks; `--repair` restarts or stops their background services, so run it only on the user's clear yes. |

@@ -5,16 +5,26 @@ The skills live in the Python package (src/researchforge/claude/skills/), so
 `pip install researchforge` carries them for `researchforge claude install`.
 The Claude plugin directory accepts only Markdown, text, JSON, YAML and images
 in a plugin folder, so the plugin is a separate folder, plugins/researchforge/,
-holding a copy of each SKILL.md. Run this after editing a skill:
+holding a copy of each SKILL.md.
 
-    python scripts/sync_plugin.py           # copy package skills -> plugin
-    python scripts/sync_plugin.py --check   # exit 1 if the plugin is out of date
+The plugin is published on its own schedule (0.4.62): the Claude plugin directory
+reviews every new plugin version, and bumping it with every package release (every
+few hours) kept restarting that review. The package's skills move with each release;
+the plugin's copy moves only when someone publishes it:
 
-tests/unit/test_claude_plugin.py fails while the two differ.
+    python scripts/sync_plugin.py             # report how the plugin differs (changes nothing)
+    python scripts/sync_plugin.py --check     # the same, exit 1 if it differs
+    python scripts/sync_plugin.py --publish   # copy the skills, bump the plugin's version,
+                                              # and record what was published
+
+tests/unit/test_claude_plugin.py checks the plugin folder against that record, so a
+hand edit to the plugin without --publish fails, and the package may run ahead.
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
 import shutil
 import sys
 from pathlib import Path
@@ -22,6 +32,42 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PACKAGE_SKILLS = REPO_ROOT / "src" / "researchforge" / "claude" / "skills"
 PLUGIN_SKILLS = REPO_ROOT / "plugins" / "researchforge" / "skills"
+MANIFEST = REPO_ROOT / "plugins" / "researchforge" / ".claude-plugin" / "plugin.json"
+# What was last published, kept outside the plugin folder (the directory accepts only
+# a few file types there).
+RECORD = REPO_ROOT / "scripts" / "plugin_published.json"
+
+
+def skills_digest(skills: dict[str, bytes]) -> str:
+    h = hashlib.sha256()
+    for name in sorted(skills):
+        h.update(name.encode() + b"\0" + skills[name] + b"\0")
+    return h.hexdigest()
+
+
+def _bump(version: str) -> str:
+    parts = [int(x) for x in version.split(".")]
+    parts[-1] += 1
+    return ".".join(str(x) for x in parts)
+
+
+def publish() -> str:
+    """Copy the skills into the plugin, bump its version, record both. Returns the version."""
+    before = in_plugin()
+    sync()
+    after = in_plugin()
+    manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    if after != before:
+        manifest["version"] = _bump(str(manifest["version"]))
+        MANIFEST.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    RECORD.write_text(
+        json.dumps(
+            {"version": manifest["version"], "skills_sha256": skills_digest(after)}, indent=2
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    return str(manifest["version"])
 
 
 def packaged() -> dict[str, bytes]:
@@ -60,15 +106,21 @@ def sync() -> None:
 
 
 def main(argv: list[str]) -> int:
-    if "--check" in argv:
-        diffs = differences()
-        for line in diffs:
-            print(line)
-        print("plugin skills are up to date" if not diffs else "run: python scripts/sync_plugin.py")
-        return 1 if diffs else 0
-    sync()
-    print(f"copied {len(packaged())} skills to {PLUGIN_SKILLS.relative_to(REPO_ROOT)}")
-    return 0
+    if "--publish" in argv:
+        version = publish()
+        print(
+            f"plugin {version}: {len(packaged())} skills in {PLUGIN_SKILLS.relative_to(REPO_ROOT)}"
+        )
+        return 0
+    diffs = differences()
+    for line in diffs:
+        print(line)
+    print(
+        "plugin skills match the package"
+        if not diffs
+        else "the plugin runs behind the package; publish it with --publish when it should move"
+    )
+    return 1 if diffs and "--check" in argv else 0
 
 
 if __name__ == "__main__":

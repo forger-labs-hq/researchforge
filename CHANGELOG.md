@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+## 0.4.62 — The overnight skill describes today's flows; the plugin publishes on its own schedule (2026-12-30)
+
+- **The overnight skill describes today's flows.** An approved submission is queued
+  and sent (since 0.4.57), not sent inside the approval, and a refusal shows in the
+  queue with its question reopened. A new troubleshooting row points to
+  `researchforge kaggle monitors` when a background check never runs or a monitor
+  outlives its competition, and says `--repair` needs the user's yes. `pip install -U
+  researchforge` and `researchforge claude install` carry it.
+- **The Claude Code plugin is published on its own schedule.** The plugin directory
+  reviews every new plugin version, and the plugin's version moved with every package
+  release (every few hours), which kept restarting that review. Now
+  `scripts/sync_plugin.py` only reports how the plugin's copy differs from the
+  package. `--publish` copies the skills, bumps the plugin's own version and records
+  it, and the tests check the plugin folder against that record. This release leaves
+  the plugin as it was (0.4.61).
+
 ## 0.4.61 — kaggle monitors shows a retired monitor as retired (2026-12-30)
 
 - **`researchforge kaggle monitors` shows a retired monitor as retired.** After
