@@ -36,14 +36,40 @@ def health_command(
     fresh: Annotated[bool, typer.Option("--fresh", help="Ignore cached results")] = False,
     as_json: Annotated[bool, typer.Option("--json", help="Print JSON")] = False,
     hook: Annotated[bool, typer.Option("--hook", hidden=True)] = False,
+    deep: Annotated[
+        bool,
+        typer.Option("--deep", help="Also the deep tier: re-run failing or named tests for flakes"),
+    ] = False,
+    flaky: Annotated[
+        list[str] | None,
+        typer.Option("--flaky", help="A test to re-run for flakes (pytest node id; repeatable)"),
+    ] = None,
+    reruns: Annotated[
+        int, typer.Option("--reruns", help="How many times each test is re-run (--deep)")
+    ] = 20,
 ) -> None:
     """Score this repository on what's lacking: tests (with ResourceWarnings), eval
     integrity, the hygiene tools it already configures, and known-vulnerable
-    dependencies. No AI; results are cached until the code changes."""
+    dependencies. No AI; results are cached until the code changes.
+
+    --deep adds the deep tier (roadmap 8.4): every failing test, and every one named with
+    --flaky, re-run on its own --reruns times (a test that both passes and fails is
+    flaky); and, in a ResearchForge project, HEAD measured three times with the
+    contract's benchmark against the stored baseline, a regression counting only beyond
+    the noise. That measurement is never stored as a baseline.
+    """
+    from researchforge.health import deep as deep_tier
     from researchforge.health import hooks
 
     before = checks.previous(path.resolve()) if not fresh else None
     report = checks.run(path, tests=tests, use_cache=not fresh)
+    if deep or flaky:
+        nodes = deep_tier.failing_tests(report.checks) + list(flaky or [])
+        report.checks.append(
+            deep_tier.check_flaky(path.resolve(), nodes, reruns=max(2, min(reruns, 500)))
+        )
+    if deep:
+        report.checks.append(deep_tier.check_performance(path.resolve()))
     proposed = hooks.below_threshold(path.resolve(), report)
     if hook:  # after a pull, from the post-merge hook: one line to the terminal
         _tell_terminal(path.resolve(), report, proposed)

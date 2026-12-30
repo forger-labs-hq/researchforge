@@ -190,8 +190,14 @@ def run_baseline(
     docker: DockerProbe | None = None,
     on_phase: Callable[[str], None] | None = None,
     n_runs: int = 1,
+    ref: str | None = None,
+    record: bool = True,
 ) -> BaselineRun:
     """Run the baseline; persists a BaselineRun for every terminal status.
+
+    ``ref`` measures another commit the same way (the health check's performance
+    section measures HEAD), and ``record=False`` keeps the result out of the
+    project's baselines, so it can never become what experiments are judged against.
 
     `n_runs` above 1 measures the same commit repeatedly and stores the mean as
     the baseline, with the individual values kept in `repeats`. This is one
@@ -210,11 +216,15 @@ def run_baseline(
     if on_phase:
         on_phase("Creating isolated worktree…")
     manager = WorktreeManager(prep.repo_root)
-    worktree = manager.create(BASELINE_WORKTREE, spec.repository.baseline_ref, recreate=True)
-    commit_sha = manager.resolve_ref(spec.repository.baseline_ref)
+    target = ref or spec.repository.baseline_ref
+    worktree_name = BASELINE_WORKTREE if record else f"{BASELINE_WORKTREE}-measure"
+    worktree = manager.create(worktree_name, target, recreate=True)
+    commit_sha = manager.resolve_ref(target)
 
     baseline_id = uuid4().hex
-    run_artifacts = artifacts_dir(prep.repo_root) / "baseline" / baseline_id
+    run_artifacts = (
+        artifacts_dir(prep.repo_root) / ("baseline" if record else "measurements") / baseline_id
+    )
     run_artifacts.mkdir(parents=True, exist_ok=True)
 
     secrets = venv_exec.forwarded_values(spec.secrets.forward_environment_variables)
@@ -222,7 +232,7 @@ def run_baseline(
     started_at = datetime.now(UTC)
 
     warnings: list[str] = []
-    if commit_sha != prep.contract.baseline_commit:
+    if ref is None and commit_sha != prep.contract.baseline_commit:
         warnings.append(
             f"baseline_ref {spec.repository.baseline_ref!r} moved since approval "
             f"({prep.contract.baseline_commit[:12]} -> {commit_sha[:12]}); the current "
@@ -320,9 +330,10 @@ def run_baseline(
     (run_artifacts / "fingerprint.json").write_text(
         outcome.fingerprint.model_dump_json(indent=2), "utf-8"
     )
-    insert_baseline_run(conn, prep.project.id, run)
-    if status is BaselineStatus.SUCCEEDED:
-        touch_project_status(conn, ProjectStatus.BASELINED)
+    if record:
+        insert_baseline_run(conn, prep.project.id, run)
+        if status is BaselineStatus.SUCCEEDED:
+            touch_project_status(conn, ProjectStatus.BASELINED)
     return run
 
 
