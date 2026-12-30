@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.62 — The overnight skill describes today's flows; the plugin publishes on its own schedule (2026-12-30)
+
 - **The overnight skill describes today's flows.** An approved submission is queued
   and sent (since 0.4.57), not sent inside the approval, and a refusal shows in the
   queue with its question reopened. A new troubleshooting row points to
