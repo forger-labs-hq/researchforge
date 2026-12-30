@@ -7,12 +7,15 @@ and then runs the way a launch does, through `except Exception` handlers.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
+import signal
 import subprocess
 import sys
 import textwrap
 import time
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -45,6 +48,23 @@ def _alive(pid: int) -> bool:
     return ar._running(pid)
 
 
+_STARTED: list[subprocess.Popen[bytes]] = []
+
+
+@pytest.fixture(autouse=True)
+def _kill_what_the_test_started() -> Iterator[None]:
+    """Each launch child runs in its own session and one ignores SIGTERM, so a test that
+    fails or is interrupted before the stop must not leave it running: one did, from
+    1 Dec to 30 Dec (pid 34960). Its whole process group goes, grandchild included."""
+    yield
+    while _STARTED:
+        proc = _STARTED.pop()
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(proc.pid, signal.SIGKILL)
+        with contextlib.suppress(Exception):
+            proc.wait(timeout=5)
+
+
 def _start_child(d: Path, handler: str) -> tuple[subprocess.Popen[bytes], int]:
     """A launch child recorded as the current launch; returns it and its grandchild's pid."""
     d.mkdir(parents=True, exist_ok=True)
@@ -54,6 +74,7 @@ def _start_child(d: Path, handler: str) -> tuple[subprocess.Popen[bytes], int]:
         start_new_session=True,  # as both real launches are started
         env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)},
     )
+    _STARTED.append(proc)
     deadline = time.time() + 20
     while not (marker.is_file() and marker.read_text()) and time.time() < deadline:
         time.sleep(0.05)
