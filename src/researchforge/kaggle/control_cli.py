@@ -1370,6 +1370,60 @@ def idea_add_cmd(
     typer.echo(f"Added to the pool: {entry['idea']}  ({entry['credit']})")
 
 
+@kaggle_app.command("novelty")
+def novelty_cmd(
+    competition: SlugArg,
+    idea: Annotated[str, typer.Argument(help="The idea to check, or '' with --replay")] = "",
+    replay: Annotated[
+        str,
+        typer.Option("--replay", help="Check recorded rounds instead, e.g. 62-87 or 184"),
+    ] = "",
+    credit: Annotated[str, typer.Option("--credit", help="Who the idea came from, if anyone")] = "",
+) -> None:
+    """Has someone already done this? Check an idea against public notebooks (roadmap 3.3).
+
+    A public notebook counts only when the monitor saw it run before the idea (now, or
+    the round's start with --replay). Verdicts: public_rerun (runs a notebook's code;
+    copy budget), published (credited, ranked below untried ideas), tried (one of our
+    own earlier rounds), novel. Titles only: every flag names the notebook it matched.
+    Reads the project's files; changes nothing.
+    """
+    from datetime import datetime
+
+    from researchforge.kaggle import novelty
+
+    art = _artifacts(competition)
+    if replay:
+        first, _, last = replay.partition("-")
+        try:
+            lo, hi = int(first), int(last or first)
+        except ValueError:
+            typer.echo("--replay takes a round or a range, e.g. 62-87", err=True)
+            raise typer.Exit(1) from None
+        rows = novelty.replay(art, lo, hi)
+        if not rows:
+            typer.echo(f"No recorded rounds between {lo} and {hi}.")
+            return
+        for n, start, verdict in rows:
+            typer.echo(f"R{n} ({start[:16]}): {verdict.line()}")
+        kinds = [v.kind for _, _, v in rows]
+        typer.echo(
+            "\n"
+            + ", ".join(f"{kinds.count(k)} {k}" for k in dict.fromkeys(kinds))
+            + f" of {len(rows)} rounds"
+        )
+        return
+    if not idea.strip():
+        typer.echo("Give an idea to check, or --replay with rounds.", err=True)
+        raise typer.Exit(1)
+    verdict = novelty.check(art, idea, before=datetime.now().isoformat(), credit=credit)
+    typer.echo(verdict.line())
+    for m in verdict.matches:
+        typer.echo(
+            f"  · {m.ref}: seen {m.seen[:16] or '?'}" + (f", {m.result}" if m.result else "")
+        )
+
+
 @kaggle_app.command("github-ideas")
 def github_ideas_cmd(
     competition: SlugArg,
