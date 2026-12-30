@@ -568,6 +568,22 @@ def reopen(artifacts_dir: Path, interaction_id: str, why: str) -> bool:
         return True
 
 
+def restore_yes(artifacts_dir: Path, interaction_id: str, answered_at: str) -> bool:
+    """Undo a ``reopen`` that RF got wrong: the person's "yes" stands again.
+
+    Only for a question still open with RF's own "Not submitted:" note (nobody has
+    touched it since), whose submission failed for a reason that wasn't Kaggle's.
+    """
+    with project_lock(artifacts_dir):
+        items = load_interactions(artifacts_dir)
+        hit = next((i for i in items if i.id == interaction_id and i.status == "open"), None)
+        if hit is None or not (hit.comment or "").startswith("Not submitted:"):
+            return False
+        hit.status, hit.answer, hit.answered_at, hit.comment = "answered", "yes", answered_at, ""
+        _save_interactions(artifacts_dir, items)
+        return True
+
+
 def blocked_ideas(artifacts_dir: Path) -> set[str]:
     """Hypothesis ideas that wait on an unanswered question."""
     return {idea for i in open_interactions(artifacts_dir) for idea in i.blocks}

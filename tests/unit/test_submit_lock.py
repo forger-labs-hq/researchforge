@@ -252,3 +252,50 @@ def test_a_refused_round_that_kaggle_has_is_recorded_once(
     entry = submit_queue.load(art)[0]
     assert entry.state == "sent" and "Already on Kaggle as 60720635" in entry.detail
     assert submit_queue.reconcile(art) == "" and looked == [66]  # looked up once
+
+
+def test_approvals_closed_by_the_network_are_restored_untouched_ones_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from researchforge.kaggle import control, submit_queue
+
+    art = _art(tmp_path)
+    (art / "competition_metadata.json").write_text(json.dumps({"deadline": "2099-01-01"}))
+    monkeypatch.setattr(control, "notify", lambda a, kind, text, **k: None)
+
+    def offer(n: int) -> str:
+        qid = control.request_interaction(
+            art,
+            f"Submit R{n}?",
+            kind="submission_approval",
+            options=["yes", "no"],
+            default="no",
+            answer_key=f"submit:{n}",
+            source="submission offer",
+        ).id
+        control.respond(art, qid, "yes")
+        submit_queue.enqueue(art, n, f"R{n}", qid, "approved")
+        return qid
+
+    q58, q64 = offer(58), offer(64)
+    items = submit_queue.load(art)
+    for item in items:  # what the night of 30 Dec did to them
+        item.state, item.detail, item.updated_at = "refused", f"Kaggle refused: {DNS}", _now()
+        control.reopen(art, item.qid, f"Not submitted: {item.detail}")
+    submit_queue._save(art, items)
+    control.respond(art, q64, "no")  # the person said no to R64 since: left alone
+
+    monkeypatch.setattr(submission, "on_kaggle", lambda slug, n: [])
+    assert submit_queue.reconcile(art) == "restored R58 to the queue"
+    assert [i.round for i in submit_queue.pending(art)] == [58]
+    assert submit_queue.offer_still_yes(art, submit_queue.pending(art)[0]) == ""
+    states = {i.round: i.state for i in submit_queue.load(art)}
+    assert states[64] == "refused"
+    asked = {q.id: q.status for q in control.load_interactions(art)}
+    assert asked[q58] == "answered"
+
+
+def _now() -> str:
+    from researchforge.kaggle import submit_queue
+
+    return submit_queue._now()

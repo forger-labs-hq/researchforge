@@ -219,7 +219,10 @@ def reconcile(artifacts_dir: Path) -> str:
     checked = set(raw.get("reconciled_keys") or [])
     cutoff = (datetime.now() - timedelta(hours=RECONCILE_HOURS)).isoformat(timespec="seconds")
     slug = artifacts_dir.name.removeprefix(".overnight_")
+    from researchforge.kaggle.submission import _NETWORK
+
     fixed: list[str] = []
+    restored: list[str] = []
     for item in items:
         if item.state != "refused" or item.round in logged or item.updated_at < cutoff:
             continue
@@ -236,6 +239,14 @@ def reconcile(artifacts_dir: Path) -> str:
             item.updated_at = _now()
             logged.add(item.round)
             fixed.append(f"R{item.round}")
+        elif _NETWORK.search(item.detail) and control.restore_yes(
+            artifacts_dir, item.qid, item.approved_at
+        ):
+            # Refused only because the network failed, and the person hasn't touched the
+            # question since: their approval stands and the round goes back in line.
+            item.state, item.wait, item.updated_at = "queued", "", _now()
+            item.detail = "back in the queue: the network failed, not Kaggle"
+            restored.append(f"R{item.round}")
     _save(artifacts_dir, items, reconciled_keys=sorted(checked))
     if fixed:
         control.notify(
@@ -243,7 +254,16 @@ def reconcile(artifacts_dir: Path) -> str:
             "candidate",
             f"{', '.join(fixed)} were on Kaggle after all: recorded as submitted, not sent again.",
         )
-    return f"recorded {', '.join(fixed)} from Kaggle's list" if fixed else ""
+    if restored:
+        control.notify(
+            artifacts_dir,
+            "alert",
+            f"{', '.join(restored)} were closed by a network failure, not by Kaggle: your "
+            "approvals are back in the queue and go out in order.",
+        )
+    done = [f"recorded {', '.join(fixed)} from Kaggle's list"] if fixed else []
+    done += [f"restored {', '.join(restored)} to the queue"] if restored else []
+    return "; ".join(done)
 
 
 MIN_GAP_SECONDS = 120  # between two sends for one competition (the person, 30 Dec)

@@ -18,6 +18,10 @@
 - **Refused rounds that Kaggle has anyway are recorded as sent.** Once per round, the
   monitor looks up rounds refused in the last two days that aren't in the send log. One
   found on Kaggle becomes "sent", with its Kaggle ref (R66), and one notice says so.
+- **Approvals the network closed are restored.** A round refused only because the
+  network failed, and not on Kaggle, goes back in the queue with the person's yes, if
+  its question is still as RF left it ("Not submitted: …"). A question the person has
+  answered since stays as they left it. One notice says which rounds went back.
 
 - **An approved round waiting in the queue is checked every 5 minutes, not 15.** A
   monitor sent the queue one round per submission check, and only a submission Kaggle
