@@ -77,6 +77,10 @@ def _isolated_researchforge_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     from researchforge.kaggle import kernel_watcher
 
     monkeypatch.setattr(kernel_watcher, "_max_daily", lambda artifacts_dir: None)
+    # Nor read Kaggle's submission list before a send (0.4.75): nothing is listed.
+    from researchforge.kaggle import submission as _submission
+
+    monkeypatch.setattr(_submission, "on_kaggle", lambda slug, round_num: [])
     # Nor read its pages for the public-leaderboard share a submission question names.
     from researchforge.kaggle import public_share
 

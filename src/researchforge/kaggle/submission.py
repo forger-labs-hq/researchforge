@@ -716,11 +716,107 @@ def _limit_reached(artifacts_dir: Path) -> str:
     )
 
 
+# ---------------------------------------------------------------------------
+# One send at a time, and never the same round twice (30 Dec 2026)
+# ---------------------------------------------------------------------------
+# On 30 Dec the dashboard restarted itself onto new code 5 s after the person approved
+# S6E12's R66. Its `kaggle` child finished the send (Kaggle accepted R66), but the
+# process that would have recorded it was gone: no log line, and the lock left behind.
+# 15 min later the old rule took the lock for a crash's leftover and would have sent R66
+# again. Now the lock names its process; a restart waits for sends in flight; and before
+# any send, Kaggle's own list is checked for the round.
+
+LOCK_FILE = "submitting.lock"
+LOCK_STALE_SECONDS = 900  # for locks written before 0.4.75, which hold no process id
+_IN_FLIGHT: set[str] = set()  # sends this process has running, by project folder
+
+
+def sending_now() -> bool:
+    """Whether this process is sending a submission right now (restarts wait for it)."""
+    return bool(_IN_FLIGHT)
+
+
+def _pid_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def _lock_held(lock: Path) -> bool:
+    """Whether a live process holds the lock (or, for an old lock, it is recent)."""
+    try:
+        text = lock.read_text(encoding="utf-8").split()
+        mtime = lock.stat().st_mtime
+    except OSError:
+        return False
+    if len(text) >= 2 and text[1].isdigit():
+        return _pid_alive(int(text[1]))
+    return datetime.now().timestamp() - mtime < LOCK_STALE_SECONDS
+
+
+_ON_KAGGLE_SNIPPET = """
+import json, sys
+from kaggle.api.kaggle_api_extended import KaggleApi
+slug, prefix = sys.argv[1:3]
+api = KaggleApi()
+api.authenticate()
+try:
+    found = []
+    for s in api.competition_submissions(slug):
+        d = s if isinstance(s, dict) else {**getattr(s, "__dict__", {})}
+        desc = str(d.get("description") or d.get("_description") or "")
+        if desc.startswith(prefix):
+            ref = d.get("ref") or d.get("_ref") or ""
+            when = d.get("date") or d.get("_date") or ""
+            found.append({"ref": str(ref), "date": str(when), "description": desc})
+    print("RF_OK " + json.dumps(found))
+except Exception as exc:
+    print("RF_ERR " + json.dumps({"error": str(exc)[:500]}))
+"""
+
+
+def on_kaggle(slug: str, round_num: int) -> list[dict[str, str]] | None:
+    """Kaggle's own submissions for this round ("RF R<n>: ..."), or None if the list
+    couldn't be read."""
+    from researchforge.kaggle.competition_reader import run_on_kaggle_python
+
+    out = run_on_kaggle_python(_ON_KAGGLE_SNIPPET, slug, f"RF R{round_num}:", timeout=120)
+    for line in reversed(out.splitlines()):
+        if line.startswith("RF_OK "):
+            found = json.loads(line[6:])
+            return [x for x in found if isinstance(x, dict)]
+        if line.startswith("RF_ERR "):
+            return None
+    return None
+
+
+def _record_found(artifacts_dir: Path, round_num: int, found: dict[str, str]) -> str:
+    """Log a submission Kaggle already has, as if this process had sent it."""
+    reply = (
+        f"Already on Kaggle as {found.get('ref')} ({found.get('date')}): recorded, not sent again"
+    )
+    entry = {
+        "at": datetime.now().isoformat(timespec="seconds"),
+        "round": round_num,
+        "command": ["reconciled from Kaggle's submission list"],
+        "reply": reply,
+        "kaggle_ref": found.get("ref"),
+    }
+    with (artifacts_dir / LOG_FILE).open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps(entry) + "\n")
+    return reply
+
+
 def submit_round(artifacts_dir: Path, slug: str, round_num: int, title: str) -> str:
     """Submit one round. Returns Kaggle's reply; ValueError (nothing logged) on failure.
 
     Refused before calling Kaggle when the round was already submitted, another
-    submission for this project is in flight, or today's limit is used up.
+    submission for this project is in flight, or today's limit is used up. A round
+    Kaggle already lists ("RF R<n>: ...") is recorded, never sent again.
     """
     done = next((e for e in _log_entries(artifacts_dir) if e.get("round") == round_num), None)
     if done is not None:
@@ -735,24 +831,38 @@ def submit_round(artifacts_dir: Path, slug: str, round_num: int, title: str) -> 
             f"R{round_num} can't be submitted because {blocked_inputs.why(blocked)}. Nothing "
             "was sent; a fix round makes a version without them."
         )
-    limit = _limit_reached(artifacts_dir)
-    if limit:
-        raise SubmitWait(limit)
-    lock = artifacts_dir / "submitting.lock"
+    lock = artifacts_dir / LOCK_FILE
+    interrupted = False
     try:
         fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
     except FileExistsError:
-        if datetime.now().timestamp() - lock.stat().st_mtime < 900:
+        if _lock_held(lock):
             raise SubmitWait(
                 "another submission for this competition is being sent; wait for it to finish"
             ) from None
-        lock.unlink(missing_ok=True)  # left by a crash
+        interrupted = True  # its process is gone: the send may or may not have gone through
+        lock.unlink(missing_ok=True)
         fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    key = str(artifacts_dir)
+    _IN_FLIGHT.add(key)
     try:
-        os.write(fd, str(round_num).encode())
+        os.write(fd, f"{round_num} {os.getpid()}".encode())
         os.close(fd)
+        found = on_kaggle(slug, round_num)
+        if found:
+            return _record_found(artifacts_dir, round_num, found[0])
+        if found is None and interrupted:
+            raise SubmitWait(
+                f"an earlier send of a submission was interrupted, and Kaggle's list couldn't "
+                f"be read to see whether R{round_num} went through; it won't be sent again "
+                "until the list can be checked"
+            )
+        limit = _limit_reached(artifacts_dir)
+        if limit:
+            raise SubmitWait(limit)
         return _submit(artifacts_dir, slug, round_num, title)
     finally:
+        _IN_FLIGHT.discard(key)
         lock.unlink(missing_ok=True)
 
 
