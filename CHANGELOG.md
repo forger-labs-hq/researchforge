@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.77 — Per-row scores are kept for benchmarks that run here (2026-12-30)
+
 - **Per-row scores are kept for benchmarks that run on this machine** (3.1-A, option 3,
   the person's default). Each run keeps its `row_scores.json` next to its result, so
   later runs are compared with it row by row (0.4.66's paired noise), and the baseline's
