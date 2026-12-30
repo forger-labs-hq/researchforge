@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+## 0.4.70 — Why does it work? experiment ablate (2026-12-30)
+
+- **Why does it work? `researchforge experiment ablate <exp>`** (roadmap 2.4). It
+  writes and imports an ordinary plan:
+  - the winner's whole change against the baseline (ancestors included), re-measured
+    as the control;
+  - one variant per changed file, or per hunk for a one-file change, with that part
+    taken out.
+
+  Approve and run it like any plan. `researchforge experiment ablation <plan>` then
+  says, part by part, how much worse the score is without it. A part "carries the
+  score" when taking it out hurts by more than two standard errors: paired when both
+  runs kept per-row scores, else the baseline's measured floor. With no noise
+  measured, a part says so instead of guessing. The finding and the principle it
+  suggests ("the score comes from src/model.py; src/extra.py can go without loss")
+  are saved in `.researchforge/ablations/<plan>.json`. Not yet run on real data: the
+  Spooky seed1 acceptance (MLE-bench grader) needs a compute yes.
+
 ## 0.4.69 — Ideas from where the model is wrong (2026-12-30)
 
 - **Ideas from where the model is wrong** (roadmap 3.2). Inside the Kaggle notebook,
