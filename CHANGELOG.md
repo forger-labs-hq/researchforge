@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Two of RF's own tests no longer depend on luck.** The ablation (0.4.70) and
+  performance (0.4.71) integration tests added random noise to every benchmark run and
+  judged it against a spread measured from three runs, so now and then a 0.0001
+  change landed outside the noise (CI shard 4 on #144). Their benchmarks now take a
+  fixed run-to-run spread from a counter outside the worktree, so the verdicts are the
+  same every run.
+
 - **The demo's stricter-threshold line keeps its closing bracket.** Since 0.4.66 the
   screen's reason reads "(> 10.0% margin; no measured screening noise)", and the demo
   cut every reason at its first ";", so it printed "(> 10.0% margin" with no ")". It
