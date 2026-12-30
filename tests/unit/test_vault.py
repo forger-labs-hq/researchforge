@@ -117,6 +117,9 @@ class TestARound:
         assert done.returncode == 0, done.stderr
         assert result is not None and result["status"] == "measured"
         assert result["strategy"] == "rows" and result["fraction"] == pytest.approx(0.2, abs=0.03)
+        # Error groups (3.2), if any, are a table only: no rows or ids leave the notebook.
+        table = {"column", "kind", "group", "n", "share", "score", "impact"}
+        assert all(set(g) == table for g in result.get("groups", []))
         # The round trained without the vault rows...
         seen = int(
             next(x for x in done.stdout.splitlines() if x.startswith("training rows")).split()[-1]

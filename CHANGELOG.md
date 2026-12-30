@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+## 0.4.69 — Ideas from where the model is wrong (2026-12-30)
+
+- **Ideas from where the model is wrong** (roadmap 3.2). Inside the Kaggle notebook,
+  the vault now scores its held-back rows group by group: each value of a column with
+  few values, and the quartiles of numeric columns and of text lengths. Only a table
+  comes back with the vault's line (column, group, size, score, impact). No rows, ids
+  or predictions leave the notebook. After each measured round, the monitor turns the
+  group that costs the most into one idea for the pool, with its numbers as evidence:
+  "rows with `genre` = gothic (190 rows, 31% of the vault) score 0.52 log_loss against
+  0.41 overall". Nothing is proposed when no group is worse than the whole vault by
+  more than its noise. Not yet run on a real competition: that is the Enveda/Spooky
+  acceptance run, which needs a free Kaggle GPU or CPU session.
+
 ## 0.4.68 — SQLite connections are closed, not only committed (2026-12-30)
 
 - **SQLite connections are closed, not only committed.** `with sqlite3.connect(...)`
