@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **An approved round waiting in the queue is checked every 5 minutes, not 15.** A
+  monitor sent the queue one round per submission check, and only a submission Kaggle
+  was still scoring made those checks come every 5 minutes. On S6E12 that meant 15
+  minutes between queued sends on its last day. A queued approval now counts as pending
+  too (sends stay at least 2 minutes apart).
+
 ## 0.4.77 — Per-row scores are kept for benchmarks that run here (2026-12-30)
 
 - **Per-row scores are kept for benchmarks that run on this machine** (3.1-A, option 3,

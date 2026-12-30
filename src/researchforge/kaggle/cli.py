@@ -785,7 +785,12 @@ _NEWER_COPY_REPORTED: set[str] = set()
 
 
 def _submissions_pending(artifacts_dir: Path) -> bool:
-    """Whether Kaggle is still scoring one of this competition's submissions."""
+    """Whether Kaggle is still scoring one of this competition's submissions, or an
+    approved round waits in the submit queue: either way, check every few minutes."""
+    from researchforge.kaggle import submit_queue
+
+    if submit_queue.pending(artifacts_dir):
+        return True
     snap = read_json(artifacts_dir / "submissions.json", {}) or {}
     return any(
         "pending" in str(x.get("status", "")).lower()

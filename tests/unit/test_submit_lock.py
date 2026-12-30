@@ -177,3 +177,12 @@ def test_the_queue_spaces_sends_and_tells_once_about_the_daily_limit(
     submit_queue.process(art)
     notices = [t for t in told if "used up" in t]
     assert len(notices) == 1 and "R58, R64 stay queued" in notices[0] and "05:30" in notices[0]
+
+
+def test_a_queued_approval_makes_the_monitor_check_every_few_minutes(tmp_path: Path) -> None:
+    from researchforge.kaggle.cli import _submissions_pending
+
+    art = _art(tmp_path)
+    assert not _submissions_pending(art)
+    _queue(art, [58])
+    assert _submissions_pending(art)  # 5-minute checks, not 15, while one waits
