@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.67 — Successive halving on the screen, off by default (2026-12-30)
+
 - **Successive halving on the screen, off by default** (roadmap 3.1, part B). With
   `"screening_halving": true` in `.researchforge/config.json`, a plan with 3 or more
   variants and a screen screens every variant first. Only the top third of those that
