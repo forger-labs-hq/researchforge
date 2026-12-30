@@ -748,7 +748,10 @@ def _reload_if_updated(stamp: float) -> None:
 
     import researchforge
     from researchforge import background_code as bg
+    from researchforge.kaggle import submission
 
+    if submission.sending_now():
+        return  # never mid-send: the next check restarts it
     if _code_stamp() > stamp:
         typer.echo("[monitor] ResearchForge was updated; restarting on the new code")
     elif newer := bg.newer_copy():

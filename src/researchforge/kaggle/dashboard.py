@@ -1255,8 +1255,19 @@ def _watch_for_update(
     return updated
 
 
-def _restart_in_place() -> None:
-    """Run this dashboard's own command again, on the updated code, in the same process."""
+def _restart_in_place(wait_seconds: float = 900.0) -> None:
+    """Run this dashboard's own command again, on the updated code, in the same process.
+
+    Never while it is sending a submission: on 30 Dec a restart 5 s after an approval
+    killed the process that would have recorded the send, though Kaggle took it.
+    """
+    import time as _time
+
+    from researchforge.kaggle import submission
+
+    deadline = _time.monotonic() + wait_seconds
+    while submission.sending_now() and _time.monotonic() < deadline:
+        _time.sleep(1.0)
     argv = [sys.executable, "-m", "researchforge", *sys.argv[1:]]
     print("   ResearchForge was updated; restarting the dashboard on the new code.", flush=True)
     os.execv(sys.executable, argv)

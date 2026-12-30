@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **A submission is never sent twice.** On 30 Dec the dashboard restarted itself onto
+  new code 5 seconds after the person approved S6E12's R66. Its `kaggle` child finished
+  the send, and Kaggle accepted R66 (0.83881), but the process that would have recorded
+  it was gone. Nothing was logged and the lock stayed. Fifteen minutes later the old rule
+  would have taken the lock for a crash's leftover and sent R66 again. (It was stopped
+  by hand before that.) Now:
+  - the lock names its process, and counts as left over only once that process is gone;
+  - before any send, Kaggle's own list is checked for "RF R<n>: ...", and a round already
+    there is recorded instead of sent;
+  - after an interrupted send, nothing is sent while that list can't be read;
+  - neither the dashboard nor a monitor restarts itself while it is sending.
+
 ## 0.4.74 — health --auto: the repo loop on the top tasks, within a budget (2026-12-30)
 
 - **`researchforge health --auto --max-rounds N`** (roadmap 8.5). Below the
