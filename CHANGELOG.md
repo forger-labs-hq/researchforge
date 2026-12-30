@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.74 — health --auto: the repo loop on the top tasks, within a budget (2026-12-30)
+
 - **`researchforge health --auto --max-rounds N`** (roadmap 8.5). Below the
   threshold, proposing stays the default. `--auto` adds the top three tasks to the
   project as hypotheses (each with its finding as evidence), turns on repository
