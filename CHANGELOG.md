@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Background services hold no keys.** `researchforge kaggle scheduler-install`
+  used to copy API keys from the terminal (Anthropic, Gemini, OpenAI, Kaggle,
+  Telegram, the ntfy topic) into the launchd plist (mode 644) on macOS, or into the
+  launcher script on Linux and Windows. Now a service file holds settings only and is
+  written mode 600 (plists, systemd units). A key set only in the terminal is saved
+  to the auto-run env file (mode 600), or left to Kaggle's own files under
+  `~/.kaggle`, and the monitor reads it from there when it starts. After the upgrade,
+  the first command moves keys out of service files older versions wrote, once, and
+  says which names it moved (never the values). A running monitor keeps going.
+
 ## 0.4.63 — The audit says when it shortened a list (2026-12-30)
 
 - **The audit says when it shortened a list.** Enveda's audit read "7 of 7 rounds"

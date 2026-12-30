@@ -129,6 +129,10 @@ def _root(
             _offer_skills_once()
         with suppress(Exception):  # nor may keeping installed skills current
             _refresh_skills()
+        from researchforge.kaggle.service_keys import scrub_once
+
+        with suppress(Exception):  # nor may moving keys out of old service files (0.4.64)
+            scrub_once()
 
     if ctx.invoked_subcommand not in ("hub", "serve", None) and not os.environ.get(
         "RESEARCHFORGE_NO_HUB"
