@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.70 — Why does it work? experiment ablate (2026-12-30)
+
 - **Why does it work? `researchforge experiment ablate <exp>`** (roadmap 2.4). It
   writes and imports an ordinary plan:
   - the winner's whole change against the baseline (ancestors included), re-measured
