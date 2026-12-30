@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.64 — Background services hold no keys (2026-12-30)
+
 - **Background services hold no keys.** `researchforge kaggle scheduler-install`
   used to copy API keys from the terminal (Anthropic, Gemini, OpenAI, Kaggle,
   Telegram, the ntfy topic) into the launchd plist (mode 644) on macOS, or into the
