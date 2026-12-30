@@ -59,3 +59,12 @@ def test_what_counts_as_an_id_column() -> None:
         'torch.device("cuda"); dev = "device"; x = "part4_id"'
     )
     assert split_code.id_columns(tree) == ["patient_id", "user", "store_id", "inchikey14"]
+
+
+def test_a_cut_evidence_list_says_how_many_it_left_out() -> None:
+    """Enveda: "7 of 7 rounds", 6 rows listed and no sign of the seventh (0.4.63)."""
+    from researchforge.score_audit.run import _MAX_EVIDENCE, _capped
+
+    rows = [f"R{n}" for n in range(_MAX_EVIDENCE + 1)]
+    assert _capped(rows) == [*rows[:_MAX_EVIDENCE], "… and 1 more"]
+    assert _capped(rows[:_MAX_EVIDENCE]) == rows[:_MAX_EVIDENCE]
