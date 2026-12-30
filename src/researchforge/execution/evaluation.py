@@ -9,6 +9,7 @@ one timeout/fingerprint/artifact implementation.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 from collections.abc import Callable, Mapping
 from enum import StrEnum
@@ -47,16 +48,41 @@ class EvaluationOutcome(BaseModel):
         return self.status is EvaluationStatus.SUCCEEDED
 
 
+# A command that hands the benchmark to another machine: its per-row scores must stay
+# there (the standing rule: no competition data on the person's machine). Only the
+# paired stats it computes itself may come back, as a `paired` block in its result.
+_REMOTE_HANDOFF = re.compile(
+    r"(?i)\b(colab[_-]?run|colab|kaggle|ssh|scp|modal|runpod|skypilot|sky\s+launch|"
+    r"lambda[_-]?cloud|vast(ai)?|gcloud|aws\s+(ec2|batch|sagemaker))\b"
+)
+
+
+def runs_on_this_machine(command: str) -> bool:
+    """Whether the benchmark command runs here rather than handing off (3.1-A, option 3)."""
+    return not _REMOTE_HANDOFF.search(command or "")
+
+
 def _finalize_result(
-    spec: ContractSpec, worktree: Path, run_artifacts: Path
+    spec: ContractSpec, worktree: Path, run_artifacts: Path, command: str = ""
 ) -> tuple[EvaluationStatus, str | None, MetricResult | None, list[str], str | None]:
-    """Copy and parse the result file after a successful evaluation command."""
+    """Copy and parse the result file after a successful evaluation command.
+
+    The per-row scores next to it (``row_scores.json``) are kept too, so a later run
+    can be compared with this one row by row, but only when the benchmark ran on this
+    machine. A command that hands off to Colab, Kaggle or another host keeps nothing
+    per-row: its rows belong to the competition and stay where they were scored.
+    """
+    from researchforge.execution.noise import ROW_SCORES_FILE
+
     source = worktree / spec.execution.result_file
     copied: str | None = None
     if source.is_file():
         target = run_artifacts / "results.json"
         shutil.copyfile(source, target)
         copied = str(target)
+        rows = source.parent / ROW_SCORES_FILE
+        if rows.is_file() and runs_on_this_machine(command):
+            shutil.copyfile(rows, run_artifacts / ROW_SCORES_FILE)
     try:
         metrics, warnings = parse_result_file(source, spec)
     except MetricParseError as exc:
@@ -316,7 +342,7 @@ def _run_venv(
         )
 
     final_status, final_reason, metrics, metric_warnings, results_path = _finalize_result(
-        spec, worktree, run_artifacts
+        spec, worktree, run_artifacts, command
     )
     return EvaluationOutcome(
         status=final_status,
@@ -428,7 +454,7 @@ def _run_docker(
         )
 
     final_status, final_reason, metrics, metric_warnings, results_path = _finalize_result(
-        spec, worktree, run_artifacts
+        spec, worktree, run_artifacts, command
     )
     return EvaluationOutcome(
         status=final_status,
