@@ -53,6 +53,7 @@ from researchforge.execution.baseline import BaselineBlockedError, _redact_logs,
 from researchforge.execution.constraints import evaluate_constraints, violated
 from researchforge.execution.environment import probe_docker, resolve_environment
 from researchforge.execution.evaluation import EvaluationOutcome, EvaluationStatus, run_evaluation
+from researchforge.execution.halving import HALVING_MIN
 from researchforge.execution.log_signals import LogSignal, hidden_error, infrastructure_failure
 from researchforge.execution.metrics import MetricResult
 from researchforge.execution.noise import NoiseFloor, Paired, compare, noise_floor
@@ -1057,6 +1058,81 @@ def _infrastructure_decision(execution: ExperimentExecution, signal: LogSignal) 
     )
 
 
+def _screen_and_halve(
+    conn: sqlite3.Connection,
+    prep: RunPreparation,
+    run: ExperimentRunGroup,
+    experiments: list[Experiment],
+    screening_baseline: BaselineRun | None,
+    runner: CommandRunner,
+    on_phase: PhaseFn | None,
+    on_result: PhaseFn | None,
+) -> list[Experiment]:
+    """Screen every variant, then keep only the best few for full runs (3.1-B).
+
+    Variants the screen rejects, or that fail it, end here as before. Of those that
+    passed, the ones halving drops are rejected with their rank. Returns the ones that
+    go on, still ``running``, in their original order.
+    """
+    from researchforge.execution.halving import Screened, halving_keep
+
+    passed: list[Experiment] = []
+    for position, experiment in enumerate(experiments, start=1):
+        counted = f"{experiment.experiment_id} (screen {position}/{len(experiments)})"
+        _phase(on_phase, f"{counted} {experiment.title}")
+        result = _run_one_experiment(
+            conn,
+            prep,
+            run,
+            experiment,
+            screening_baseline,
+            runner,
+            on_phase=_prefixed(on_phase, counted),
+            stop_after_screen=True,
+        )
+        if result.status is ExperimentStatus.RUNNING:
+            passed.append(result)
+        else:
+            _phase(on_result, _verdict(conn, result, prep))
+    screens: dict[str, ExperimentExecution] = {}
+    for execution in list_executions(conn):
+        if (
+            execution.run_id == run.run_id
+            and execution.benchmark_stage is BenchmarkStage.SCREENING
+            and execution.status is ExecutionRecordStatus.SUCCEEDED
+            and execution.metrics is not None
+        ):
+            screens[execution.experiment_id] = execution  # the latest attempt stands
+    candidates = [
+        Screened(
+            e.experiment_id,
+            screens[e.experiment_id].metrics.primary_metric.value  # type: ignore[union-attr]
+            if e.experiment_id in screens
+            else None,
+            screens[e.experiment_id].artifacts.results_path if e.experiment_id in screens else None,
+        )
+        for e in passed
+    ]
+    goes_on, dropped = halving_keep(
+        candidates,
+        prep.contract.spec.objective.primary_metric.direction,
+        prep.settings.screening_keep_fraction,
+    )
+    kept: list[Experiment] = []
+    for experiment in passed:
+        if experiment.experiment_id in dropped:
+            result = _set_experiment(
+                conn,
+                experiment,
+                ExperimentStatus.REJECTED,
+                Decision(outcome=DecisionOutcome.REJECT, reason=dropped[experiment.experiment_id]),
+            )
+            _phase(on_result, _verdict(conn, result, prep))
+        elif experiment.experiment_id in goes_on:
+            kept.append(experiment)
+    return kept
+
+
 def _run_one_experiment(
     conn: sqlite3.Connection,
     prep: RunPreparation,
@@ -1067,18 +1143,26 @@ def _run_one_experiment(
     *,
     attempt: int = 1,
     on_phase: PhaseFn | None = None,
+    stop_after_screen: bool = False,
+    screened_already: bool = False,
 ) -> Experiment:
-    """Screening (if configured) then full benchmark for one experiment."""
+    """Screening (if configured) then full benchmark for one experiment.
+
+    Successive halving (3.1-B) splits the two: ``stop_after_screen`` leaves a variant
+    that passed its screen ``running`` for ranking, and ``screened_already`` takes a
+    promoted one straight to its full benchmark.
+    """
     spec = prep.contract.spec
     direction = spec.objective.primary_metric.direction
-    experiment = _set_experiment(conn, experiment, ExperimentStatus.PREPARING)
+    if not screened_already:
+        experiment = _set_experiment(conn, experiment, ExperimentStatus.PREPARING)
 
     def staged(stage: str) -> PhaseFn | None:
         if on_phase is None:
             return None
         return lambda message: on_phase(f"{stage}: {message}")
 
-    screened = spec.execution.screening_command is not None
+    screened = spec.execution.screening_command is not None and not screened_already
     if screened:
         experiment = _set_experiment(conn, experiment, ExperimentStatus.RUNNING)
         screening, machine = _stage_with_retry(
@@ -1155,6 +1239,8 @@ def _run_one_experiment(
             return _set_experiment(conn, experiment, ExperimentStatus.REJECTED, decision)
     elif experiment.status is not ExperimentStatus.RUNNING:  # no screen, or it didn't apply
         experiment = _set_experiment(conn, experiment, ExperimentStatus.RUNNING)
+    if stop_after_screen:
+        return experiment
 
     full, machine = _stage_with_retry(
         conn,
@@ -1361,6 +1447,22 @@ def execute_run(
         all_approved = [
             e for e in list_experiments(conn, run.plan_id) if e.status is ExperimentStatus.APPROVED
         ]
+        halved = (
+            prep.settings.screening_halving
+            and prep.contract.spec.execution.screening_command is not None
+            and len(all_approved) >= HALVING_MIN
+        )
+        if halved:
+            all_approved = _screen_and_halve(
+                conn,
+                prep,
+                run,
+                all_approved,
+                screening_baseline,
+                active_runner,
+                on_phase,
+                on_result,
+            )
         for position, experiment in enumerate(all_approved, start=1):
             if plateau is not None and improved == 0 and not_improved >= plateau:
                 _set_experiment(
@@ -1398,6 +1500,7 @@ def execute_run(
                 screening_baseline,
                 active_runner,
                 on_phase=_prefixed(on_phase, counted),
+                screened_already=halved,
             )
             _phase(on_result, _verdict(conn, result, prep))
             if result.status is ExperimentStatus.PROMISING:

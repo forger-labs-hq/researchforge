@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+## 0.4.67 — Successive halving on the screen, off by default (2026-12-30)
+
+- **Successive halving on the screen, off by default** (roadmap 3.1, part B). With
+  `"screening_halving": true` in `.researchforge/config.json`, a plan with 3 or more
+  variants and a screen screens every variant first. Only the top third of those that
+  passed get a full run (`screening_keep_fraction`, default 1/3). A variant whose screen
+  is within two paired standard errors of the last one kept goes on too, and so does
+  any variant the screen doesn't apply to. The others are rejected with their rank
+  ("screen halving: ranked 3 of 4 …"). It is off because, on Spooky seed1 and seed3's
+  recorded screens, keeping the top third loses the run's best full result in 2 of the
+  3 runs that screened several variants. In seed3 that variant (exp-029) is the parent
+  of the seed's eventual best. Turn it on only where the screen ranks variants like
+  the full run (`researchforge audit` shows the agreement) and the benchmark writes
+  per-row scores.
+
 ## 0.4.66 — A child is judged against its parent on the same rows (2026-12-30)
 
 - **A child is judged against its parent on the same rows** (roadmap 3.1, part A).

@@ -62,6 +62,10 @@ class ResearchSettings(BaseModel):
     where it came from. False keeps synthesis to ideas a retrieved paper supports."""
     report_dir: str = "reports"
     screening_reject_margin_pct: float = Field(default=10.0, ge=0.0)
+    # Successive halving on the screen (3.1-B): screen every variant first, then give
+    # only the top fraction a full run. Off: on Spooky it dropped the run's best in 2 of 3.
+    screening_halving: bool = False
+    screening_keep_fraction: float = Field(default=1 / 3, gt=0.0, le=1.0)
     # False = `autorun --no-metric-gate`: the local metric is a signal, not a gate —
     # nothing is rejected for a worse metric, only for violated hard constraints.
     metric_gate: bool = True
