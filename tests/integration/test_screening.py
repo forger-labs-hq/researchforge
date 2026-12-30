@@ -308,6 +308,49 @@ class TestAdoptedScreen:
         )
         assert by[(clash, BenchmarkStage.FULL)].status is ExecutionRecordStatus.SUCCEEDED
 
+    def test_halving_gives_only_the_best_screens_a_full_run(
+        self, cli_runner: CliRunner, slow_project: Path, isolated_project_dir: Path
+    ) -> None:
+        """Successive halving (3.1-B), switched on: four variants pass the screen, the
+        top third (two of four) and the one the screen can't apply to get full runs."""
+        from researchforge.storage.db import open_project_db
+        from researchforge.storage.experiment_repository import list_executions, list_experiments
+
+        (isolated_project_dir / ".researchforge" / "config.json").write_text(
+            json.dumps({"screening_halving": True})
+        )
+        _hypothesis()
+        _plan(
+            cli_runner,
+            isolated_project_dir,
+            {
+                "b3": _bonus_patch("0.03"),
+                "b5": _bonus_patch("0.05"),
+                "b2": _bonus_patch("0.02"),
+                "b4": _bonus_patch("0.04"),
+                "clash": CONFLICTING,
+            },
+        )
+        assert cli_runner.invoke(app, ["experiment", "approve", "plan-001", "--yes"]).exit_code == 0
+        code, out = _check(
+            cli_runner, "--command", SCREEN, "--patch", _write_patch(slow_project), "--adopt"
+        )
+        assert code == 0 and out["adopted"], out
+        assert cli_runner.invoke(app, ["contract", "approve", "--yes"]).exit_code == 0
+        run = cli_runner.invoke(app, ["experiment", "run", "plan-001"])
+        assert run.exit_code == 0, run.output
+
+        with closing(open_project_db()) as conn:
+            executions = list_executions(conn)
+            experiments = {e.experiment_id: e for e in list_experiments(conn, "plan-001")}
+        full = {e.experiment_id for e in executions if e.benchmark_stage is BenchmarkStage.FULL}
+        b3, b5, b2, b4, clash = "exp-001", "exp-002", "exp-003", "exp-004", "exp-005"
+        assert full == {b5, b4, clash}
+        for dropped, rank in ((b3, 3), (b2, 4)):
+            reason = experiments[dropped].decision.reason  # type: ignore[union-attr]
+            assert f"screen halving: ranked {rank} of 4" in reason
+            assert "only the top 2 went on" in reason
+
     def test_a_changed_patch_blocks_runs(
         self, cli_runner: CliRunner, slow_project: Path, isolated_project_dir: Path
     ) -> None:
