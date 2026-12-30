@@ -386,6 +386,80 @@ def import_command(
     echo_import_result(result.errors, result.warnings, summary, json_output)
 
 
+@experiment_app.command("ablate")
+def ablate_command(
+    experiment_id: Annotated[str, typer.Argument(help="The measured experiment to explain.")],
+) -> None:
+    """Why does it work? Plan switching off one part of a winner at a time (roadmap 2.4).
+
+    Writes and imports an ordinary plan: the winner's whole change as a control, and one
+    variant per changed file (or per hunk, for a one-file change) with that part taken
+    out. Approve and run it like any plan; then `researchforge experiment ablation
+    <plan>` says which parts carry the score, against the noise.
+    """
+    from researchforge.config.paths import experiments_dir
+    from researchforge.experiments.ablation import AblationError, plan_ablation, record_plan
+    from researchforge.storage.project_repository import get_project
+
+    with closing(open_project_db()) as conn:
+        project = get_project(conn)
+        repo_root = (
+            Path(project.repository.path)
+            if project is not None and project.repository.path
+            else Path.cwd()
+        )
+        staging = experiments_dir()
+        try:
+            plan_file, labels = plan_ablation(conn, repo_root, experiment_id, staging)
+        except AblationError as exc:
+            typer.echo(f"Can't ablate: {exc}", err=True)
+            raise typer.Exit(1) from None
+        result, plan = import_experiment_plan(conn, plan_file)
+        if plan is None:
+            echo_import_result(result.errors, result.warnings, "", False)
+            raise typer.Exit(1)
+        record_plan(Path.cwd(), plan.plan_id, plan_file)
+    typer.echo(f"Plan {plan.plan_id}: {experiment_id} as a control, then without each of:")
+    for i, label in enumerate(labels, start=1):
+        typer.echo(f"  {i}. {label}")
+    typer.echo(
+        f"Next: researchforge experiment approve {plan.plan_id}, run it, then "
+        f"researchforge experiment ablation {plan.plan_id}"
+    )
+
+
+@experiment_app.command("ablation")
+def ablation_command(
+    plan_id: Annotated[str, typer.Argument(help="The ablation plan (from `experiment ablate`).")],
+    json_output: JsonOption = False,
+) -> None:
+    """Which parts of a winner carry its score, judged against the noise (roadmap 2.4)."""
+    import json as _json
+
+    from researchforge.experiments.ablation import AblationError, report
+
+    with closing(open_project_db()) as conn:
+        try:
+            out = report(conn, Path.cwd(), plan_id)
+        except AblationError as exc:
+            typer.echo(f"No report: {exc}", err=True)
+            raise typer.Exit(1) from None
+    if json_output:
+        typer.echo(_json.dumps(out, indent=2))
+        return
+    typer.echo(f"Ablation of {out['experiment']} (control {out['control']}):")
+    for r in out["parts_measured"]:
+        if "contribution" not in r:
+            typer.echo(f"  · {r['part']}: {r['verdict']}")
+            continue
+        margin = f" (noise margin {r['margin']})" if r["margin"] is not None else ""
+        typer.echo(
+            f"  · {r['part']}: {r['verdict']}, without it {r['without']}, "
+            f"contribution {r['contribution']:+.6g}{margin}"
+        )
+    typer.echo(f"Principle: {out['principle']}")
+
+
 def _record_handshake_usage(conn: sqlite3.Connection, plan_file: Path) -> None:
     """Note the context volume of an IDE-authored plan, as an estimate.
 
