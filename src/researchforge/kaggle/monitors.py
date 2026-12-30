@@ -106,6 +106,10 @@ def inspect(launcher: Path, installed: str) -> Monitor:
         return mon
     ended = control.competition_ended(art)
     mon.ended = f"{ended:%Y-%m-%d}" if ended else ""
+    gone = control.retired(art)
+    if gone and not _installed(slug):
+        mon.action, mon.why = "ok", f"retired {str(gone['at'])[:10]}: {gone.get('reason', '')}"
+        return mon
     done = control.watcher_done(art) if ended else ""
     if done:
         mon.action, mon.why = "retire", done
