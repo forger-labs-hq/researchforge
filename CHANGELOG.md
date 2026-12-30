@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **`researchforge kaggle novelty`: has someone already done this?** (roadmap 3.3)
+  An idea is checked against what was public, and what we had tried, before it ran.
+  The verdict is `public_rerun` (runs a public notebook's code; copy budget),
+  `published` (a notebook run before it names the idea, or its credit cites one:
+  allowed and credited), `tried` (one of our own earlier rounds, with its result) or
+  `novel`. A notebook counts only when the monitor saw it run before the round, and
+  every flag names the notebook it matched. `--replay 62-87` checks recorded rounds as
+  of when each started. On Enveda, R184 is flagged as cosmorin's notebook, and of R62–R87
+  10 are re-runs, 7 published, 1 tried and 9 novel. R81's "evidence-gated" overlay
+  matches kozykappa's earlier notebook, which its credit doesn't name. Reads the
+  project's files only.
+
 ## 0.4.64 — Background services hold no keys (2026-12-30)
 
 - **Background services hold no keys.** `researchforge kaggle scheduler-install`
