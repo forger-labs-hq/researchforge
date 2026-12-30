@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.73 — The demo keeps its closing bracket (2026-12-30)
+
 - **Two of RF's own tests no longer depend on luck.** The ablation (0.4.70) and
   performance (0.4.71) integration tests added random noise to every benchmark run and
   judged it against a spread measured from three runs, so now and then a 0.0001
