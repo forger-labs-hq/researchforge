@@ -636,6 +636,7 @@ def _round_followups(artifacts_dir: Path) -> None:
     steps = (
         competition_reader.backfill,  # once: the competition's facts from Kaggle's API
         late_rounds.collect,
+        submit_queue.reconcile,  # 'refused' rounds that Kaggle has anyway (R66, 30 Dec)
         submit_queue.process,  # rounds the person approved while Kaggle couldn't take them
         blocked_inputs.withdraw_and_fix,  # offers Kaggle would refuse: datasets it won't take
         calibration.apply,  # local scores that stopped predicting the leaderboard

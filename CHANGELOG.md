@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- **A night without DNS no longer closes approved submissions.** On 30–31 Dec this
+  Mac lost DNS for hours. Each queued S6E12 send failed with "NameResolutionError" and
+  was marked refused, which closed it and reopened its question: R58, R64, R56, R48 and
+  R41, all approved. A network failure (DNS, a dropped connection, a timeout) is now a
+  wait, retried at the next check, and the approval stays.
+- **Nothing is sent without reading Kaggle's list first.** 0.4.75 checked Kaggle's list
+  before sending, but sent anyway when the list couldn't be read, unless the same
+  attempt had found an abandoned lock. The first wait removed that lock, so the next
+  attempt skipped the check: R66, already on Kaggle, was then marked "refused: left no
+  submission file". Now an unreadable list always means wait. A 429 on that check feeds
+  the shared back-off.
+- **Refused rounds that Kaggle has anyway are recorded as sent.** Once per round, the
+  monitor looks up rounds refused in the last two days that aren't in the send log. One
+  found on Kaggle becomes "sent", with its Kaggle ref (R66), and one notice says so.
+
 - **An approved round waiting in the queue is checked every 5 minutes, not 15.** A
   monitor sent the queue one round per submission check, and only a submission Kaggle
   was still scoring made those checks come every 5 minutes. On S6E12 that meant 15

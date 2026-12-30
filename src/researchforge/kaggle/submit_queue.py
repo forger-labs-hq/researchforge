@@ -199,6 +199,53 @@ def _waiting_for_scores(artifacts_dir: Path) -> str:
     return f"Kaggle is still scoring {busy}; this competition takes one at a time" if busy else ""
 
 
+RECONCILE_HOURS = 48
+
+
+def reconcile(artifacts_dir: Path) -> str:
+    """Rounds marked refused that Kaggle has anyway: recorded as sent, once each.
+
+    On 30 Dec S6E12's R66 reached Kaggle while the process sending it was restarted,
+    then showed as "refused: left no submission file" because its local copy had been
+    cleared after scoring. Each recently refused round not in the send log is looked up
+    on Kaggle's list once; one that is there becomes "sent", with its Kaggle ref.
+    """
+    from researchforge.kaggle import control
+    from researchforge.kaggle.submission import _log_entries, _record_found, on_kaggle
+
+    items = load(artifacts_dir)
+    logged = {e.get("round") for e in _log_entries(artifacts_dir)}
+    raw = _load_raw(artifacts_dir)
+    checked = set(raw.get("reconciled_keys") or [])
+    cutoff = (datetime.now() - timedelta(hours=RECONCILE_HOURS)).isoformat(timespec="seconds")
+    slug = artifacts_dir.name.removeprefix(".overnight_")
+    fixed: list[str] = []
+    for item in items:
+        if item.state != "refused" or item.round in logged or item.updated_at < cutoff:
+            continue
+        mark = item.key or f"{item.round}@{item.updated_at}"
+        if mark in checked:
+            continue
+        found = on_kaggle(slug, item.round)
+        if found is None:
+            return ""  # Kaggle's list unreadable: try again at the next check
+        checked.add(mark)
+        if found:
+            item.state = "sent"
+            item.detail = _record_found(artifacts_dir, item.round, found[0])
+            item.updated_at = _now()
+            logged.add(item.round)
+            fixed.append(f"R{item.round}")
+    _save(artifacts_dir, items, reconciled_keys=sorted(checked))
+    if fixed:
+        control.notify(
+            artifacts_dir,
+            "candidate",
+            f"{', '.join(fixed)} were on Kaggle after all: recorded as submitted, not sent again.",
+        )
+    return f"recorded {', '.join(fixed)} from Kaggle's list" if fixed else ""
+
+
 MIN_GAP_SECONDS = 120  # between two sends for one competition (the person, 30 Dec)
 
 
