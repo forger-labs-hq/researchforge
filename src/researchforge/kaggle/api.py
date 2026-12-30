@@ -46,7 +46,15 @@ def list_competition_kernels(
     sort_by: str = "scoreDescending",
     page_size: int = 20,
 ) -> list[PublicKernel]:
-    """List public kernels for a competition, sorted by preference."""
+    """List public kernels for a competition, sorted by preference.
+
+    Backs off machine-wide when Kaggle answers 429 (``rate_limit``)."""
+    from researchforge.kaggle import rate_limit
+
+    if rate_limit.wait_left():
+        raise KaggleAPIError(
+            f"Kaggle asked for fewer requests (429); next try after {rate_limit.next_try()}"
+        )
     try:
         result = subprocess.run(
             [
@@ -67,8 +75,14 @@ def list_competition_kernels(
             check=False,
         )
         if result.returncode != 0:
-            raise KaggleAPIError(f"Failed to list kernels: {result.stderr.strip()}")
-
+            said = (result.stderr or result.stdout or "").strip()
+            if rate_limit.is_rate_limit(said):
+                wait = rate_limit.hit()
+                raise KaggleAPIError(
+                    f"Kaggle asked for fewer requests (429); backing off {wait / 60:.0f} min"
+                )
+            raise KaggleAPIError(f"Failed to list kernels: {said}")
+        rate_limit.ok()
         return _parse_kernel_csv(result.stdout)
     except subprocess.TimeoutExpired as exc:
         raise KaggleAPIError("Kernel listing timed out") from exc

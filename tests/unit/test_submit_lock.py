@@ -97,3 +97,83 @@ def test_the_dashboard_restart_waits_for_a_send(monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setattr(dashboard.os, "execv", lambda exe, argv: ran.append(argv))
     dashboard._restart_in_place()
     assert ran and next(checks, "done") == "done"
+
+
+# ---------------------------------------------------------------------------
+# Pacing (0.4.76): a gap between sends, backing off on 429, one daily-limit notice
+# ---------------------------------------------------------------------------
+
+
+def test_backoff_doubles_from_two_minutes_and_resets() -> None:
+    from researchforge.kaggle import rate_limit
+
+    assert rate_limit.wait_left() == 0
+    assert rate_limit.hit() == 120 and rate_limit.hit() == 240 and rate_limit.hit() == 480
+    assert rate_limit.wait_left() > 400
+    rate_limit.ok()
+    assert rate_limit.wait_left() == 0
+    assert rate_limit.is_rate_limit("429 Client Error: Too Many Requests for url")
+
+
+def test_kernel_listing_waits_out_a_429_without_calling_kaggle(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import subprocess
+
+    from researchforge.kaggle import api, rate_limit
+
+    calls: list[object] = []
+
+    def fake_run(*a: object, **k: object) -> subprocess.CompletedProcess[str]:
+        calls.append(a)
+        return subprocess.CompletedProcess(a, 1, "", "429 Client Error: Too Many Requests")
+
+    monkeypatch.setattr(api.subprocess, "run", fake_run)
+    with pytest.raises(api.KaggleAPIError, match="backing off 2 min"):
+        api.list_competition_kernels(SLUG)
+    with pytest.raises(api.KaggleAPIError, match="next try after"):
+        api.list_competition_kernels(SLUG)
+    assert len(calls) == 1  # the second didn't reach Kaggle
+    assert rate_limit.wait_left() > 0
+
+
+def _queue(art: Path, rounds: list[int]) -> None:
+    from researchforge.kaggle import submit_queue
+
+    for n in rounds:
+        submit_queue.enqueue(art, n, f"R{n}", f"q-{n}", "approved")
+
+
+def test_the_queue_spaces_sends_and_tells_once_about_the_daily_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sends: list[int]
+) -> None:
+    from researchforge.kaggle import control, submit_queue
+
+    art = _art(tmp_path)
+    monkeypatch.setattr(submit_queue, "MIN_GAP_SECONDS", 120)
+    monkeypatch.setattr(submit_queue, "offer_still_yes", lambda a, item: "")
+    monkeypatch.setattr(control, "competition_ended", lambda a: None)
+    told: list[str] = []
+    monkeypatch.setattr(control, "notify", lambda a, kind, text, **k: told.append(text))
+    _queue(art, [58, 64])
+    (art / submission.LOG_FILE).write_text(
+        json.dumps({"at": submission.datetime.now().isoformat(timespec="seconds"), "round": 66})
+        + "\n"
+    )
+    assert submit_queue.process(art) == ""
+    head = submit_queue.pending(art)[0]
+    assert head.round == 58 and "spacing sends 2 min apart" in head.wait and sends == []
+
+    left = {
+        "remaining": 0,
+        "max": 5,
+        "after_round": 66,
+        "at": "2026-12-30T18:36:34",
+        "resets_at": "2026-12-31T05:30:00",
+    }
+    monkeypatch.setattr(submission, "daily_allowance", lambda a: left)
+    monkeypatch.setattr(submission, "_limit_reached", lambda a: "the daily limit is used up")
+    submit_queue.process(art)
+    submit_queue.process(art)
+    notices = [t for t in told if "used up" in t]
+    assert len(notices) == 1 and "R58, R64 stay queued" in notices[0] and "05:30" in notices[0]

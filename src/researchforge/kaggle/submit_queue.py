@@ -20,7 +20,7 @@ from __future__ import annotations
 import re
 import uuid
 from dataclasses import asdict, dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -199,6 +199,59 @@ def _waiting_for_scores(artifacts_dir: Path) -> str:
     return f"Kaggle is still scoring {busy}; this competition takes one at a time" if busy else ""
 
 
+MIN_GAP_SECONDS = 120  # between two sends for one competition (the person, 30 Dec)
+
+
+def _rate_limited() -> str:
+    from researchforge.kaggle import rate_limit
+
+    if rate_limit.wait_left():
+        return (
+            f"Kaggle asked for fewer requests (429); the next try is after {rate_limit.next_try()}"
+        )
+    return ""
+
+
+def _too_soon(artifacts_dir: Path) -> str:
+    """A short gap between two sends, so a burst of approvals doesn't hit Kaggle at once."""
+    from researchforge.kaggle.submission import _log_entries
+
+    sent = [str(e.get("at") or "") for e in _log_entries(artifacts_dir)]
+    if not sent:
+        return ""
+    try:
+        last = datetime.fromisoformat(max(sent))
+    except ValueError:
+        return ""
+    gap = (datetime.now() - last).total_seconds()
+    if gap >= MIN_GAP_SECONDS:
+        return ""
+    after = (last + timedelta(seconds=MIN_GAP_SECONDS)).strftime("%H:%M:%S")
+    return f"spacing sends {MIN_GAP_SECONDS // 60} min apart; this one goes after {after}"
+
+
+def _tell_once_about_limit(artifacts_dir: Path, queue: list[Item], limit: str) -> None:
+    """One notice per reset: which approved rounds wait for tomorrow's submissions."""
+    from researchforge.kaggle import control
+    from researchforge.kaggle.submission import daily_allowance
+
+    left = daily_allowance(artifacts_dir) or {}
+    resets = str(left.get("resets_at") or "")
+    raw = _load_raw(artifacts_dir)
+    if not resets or raw.get("limit_notice_for") == resets:
+        return
+    raw["limit_notice_for"] = resets
+    atomic_write_json(artifacts_dir / FILE, raw)
+    rounds = ", ".join(f"R{i.round}" for i in queue)
+    at = resets[11:16] if len(resets) >= 16 else "the reset"
+    control.notify(
+        artifacts_dir,
+        "alert",
+        f"Today's Kaggle submissions are used up. {rounds} stay queued, in order, and go out "
+        f"after the reset at {at}: no need to approve them again.",
+    )
+
+
 def process(artifacts_dir: Path) -> str:
     """Send the oldest queued round if Kaggle can take it. Returns what it did, or ""."""
     with project_lock(artifacts_dir):
@@ -240,7 +293,12 @@ def _process(artifacts_dir: Path) -> str:
         )
         return f"R{item.round} not sent: {stale}"
     # Waits that need no call to Kaggle to see.
-    wait = _limit_reached(artifacts_dir) or _waiting_for_scores(artifacts_dir)
+    limit = _limit_reached(artifacts_dir)
+    if limit:
+        _tell_once_about_limit(artifacts_dir, queue, limit)
+    wait = (
+        limit or _waiting_for_scores(artifacts_dir) or _rate_limited() or _too_soon(artifacts_dir)
+    )
     if wait:
         item.wait, item.updated_at = plain_wait(wait), _now()
         _save(artifacts_dir, items)
