@@ -81,3 +81,86 @@ def noise_floor(
         found.append(NoiseFloor(se, f"standard error over {len(rows):,} eval rows"))
     found = [f for f in found if f.sd > 0]
     return max(found, key=lambda f: f.sd) if found else None
+
+
+# ---------------------------------------------------------------------------
+# Paired: a candidate against its reference on the same rows (roadmap 3.1-A)
+# ---------------------------------------------------------------------------
+
+PAIRED_KEY = "paired"
+"""A result file's block of paired stats a benchmark computed where its rows live."""
+
+
+@dataclass(frozen=True)
+class Paired:
+    """How far a candidate moved from its reference, row by row, and how sure that is.
+
+    Two models scored on the same rows share each row's difficulty, so the spread
+    of their per-row differences is usually far smaller than either score's own
+    standard error. On Spooky every child moved its parent by 0.0001–0.005 against
+    an unpaired floor of 0.011, so the unpaired floor called every step noise.
+    """
+
+    n: int
+    mean_diff: float  # candidate minus reference, per row
+    se: float
+    source: str
+
+    @property
+    def margin(self) -> float:
+        return MARGIN_SDS * self.se
+
+    def within(self) -> bool:
+        return abs(self.mean_diff) <= self.margin
+
+
+def paired(candidate: list[float], reference: list[float]) -> Paired | None:
+    """Paired standard error of the per-row differences, when both cover the same rows.
+
+    Rows pair by position, so both lists must have the same length (the same eval
+    rows, written in the same order).
+    """
+    if len(candidate) != len(reference) or len(candidate) < 2:
+        return None
+    diffs = [c - r for c, r in zip(candidate, reference, strict=True)]
+    se = statistics.stdev(diffs) / math.sqrt(len(diffs))
+    return Paired(
+        len(diffs), statistics.fmean(diffs), se, f"paired SE over {len(diffs):,} eval rows"
+    )
+
+
+def paired_block(results_path: str | Path | None, reference: str) -> Paired | None:
+    """Paired stats a benchmark computed itself (where the rows live) against ``reference``.
+
+    For compute where per-row scores must stay remote: the result file carries
+    ``"paired": {"reference": ..., "n": ..., "mean_diff": ..., "se": ...}`` and no rows.
+    """
+    if not results_path:
+        return None
+    try:
+        raw: Any = json.loads(Path(results_path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    block = raw.get(PAIRED_KEY) if isinstance(raw, dict) else None
+    blocks = block if isinstance(block, list) else [block]
+    for b in blocks:
+        if not isinstance(b, dict) or str(b.get("reference", "")) != reference:
+            continue
+        try:
+            n, mean_diff, se = int(b["n"]), float(b["mean_diff"]), float(b["se"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if n >= 2 and math.isfinite(mean_diff) and math.isfinite(se) and se >= 0:
+            return Paired(n, mean_diff, se, f"paired SE over {n:,} eval rows (benchmark's own)")
+    return None
+
+
+def compare(
+    candidate_results: str | Path | None,
+    reference_results: str | Path | None,
+    reference: str,
+) -> Paired | None:
+    """The paired comparison of a run against its reference: from both runs' per-row
+    scores when both were kept, else from the benchmark's own paired block."""
+    found = paired(row_scores(candidate_results), row_scores(reference_results))
+    return found or paired_block(candidate_results, reference)

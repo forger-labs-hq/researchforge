@@ -1,0 +1,726 @@
+{
+ "source": "Spooky Author Identification, ResearchForge seed1 and seed3 projects (benchmarks chat), read with mode=ro on 2026-12-30. Scores and run hours only: no rows, predictions or data.",
+ "metric": "log_loss",
+ "direction": "minimize",
+ "seeds": {
+  "seed1": {
+   "full_baseline": 0.3605124093514167,
+   "screening_baseline": 0.5642971645,
+   "experiments": [
+    {
+     "run": "run-001",
+     "experiment": "exp-001",
+     "parents": [],
+     "screen": null,
+     "full": 0.35803825393700445,
+     "full_hours": 0.1619,
+     "status": "promising"
+    },
+    {
+     "run": "run-002",
+     "experiment": "exp-002",
+     "parents": [
+      "exp-001"
+     ],
+     "screen": null,
+     "full": 0.35720274466211543,
+     "full_hours": 0.2466,
+     "status": "promising"
+    },
+    {
+     "run": "run-003",
+     "experiment": "exp-003",
+     "parents": [
+      "exp-002"
+     ],
+     "screen": null,
+     "full": 0.34269376713101135,
+     "full_hours": 0.3232,
+     "status": "promising"
+    },
+    {
+     "run": "run-004",
+     "experiment": "exp-004",
+     "parents": [
+      "exp-003"
+     ],
+     "screen": 0.5313287372490269,
+     "full": 0.34274088138642783,
+     "full_hours": 0.3271,
+     "status": "rejected"
+    },
+    {
+     "run": "run-005",
+     "experiment": "exp-005",
+     "parents": [
+      "exp-003"
+     ],
+     "screen": 0.5296868581373103,
+     "full": 0.3395218180368162,
+     "full_hours": 0.3404,
+     "status": "promising"
+    },
+    {
+     "run": "run-006",
+     "experiment": "exp-006",
+     "parents": [
+      "exp-005"
+     ],
+     "screen": 0.5274934460578681,
+     "full": 0.3387776904141449,
+     "full_hours": 0.344,
+     "status": "promising"
+    },
+    {
+     "run": "run-007",
+     "experiment": "exp-007",
+     "parents": [
+      "exp-005"
+     ],
+     "screen": 0.527716630454223,
+     "full": 0.33987549230512104,
+     "full_hours": 0.3397,
+     "status": "rejected"
+    },
+    {
+     "run": "run-007",
+     "experiment": "exp-008",
+     "parents": [
+      "exp-005"
+     ],
+     "screen": 0.5247157064556487,
+     "full": 0.33802680158173726,
+     "full_hours": 0.3397,
+     "status": "promising"
+    },
+    {
+     "run": "run-007",
+     "experiment": "exp-009",
+     "parents": [
+      "exp-005"
+     ],
+     "screen": 0.5026457062386229,
+     "full": 0.3116302559650212,
+     "full_hours": 0.3402,
+     "status": "promising"
+    },
+    {
+     "run": "run-007",
+     "experiment": "exp-010",
+     "parents": [
+      "exp-005"
+     ],
+     "screen": 0.5302208030949902,
+     "full": 0.33922067301867465,
+     "full_hours": 0.3567,
+     "status": "promising"
+    },
+    {
+     "run": "run-008",
+     "experiment": "exp-011",
+     "parents": [
+      "exp-003"
+     ],
+     "screen": null,
+     "full": 0.3358328629755348,
+     "full_hours": 0.4198,
+     "status": "promising"
+    },
+    {
+     "run": "run-008",
+     "experiment": "exp-012",
+     "parents": [
+      "exp-003"
+     ],
+     "screen": null,
+     "full": 0.3354789856395656,
+     "full_hours": 0.3945,
+     "status": "promising"
+    },
+    {
+     "run": "run-008",
+     "experiment": "exp-013",
+     "parents": [
+      "exp-003"
+     ],
+     "screen": null,
+     "full": 0.3367627886041911,
+     "full_hours": 0.3734,
+     "status": "promising"
+    },
+    {
+     "run": "run-009",
+     "experiment": "exp-014",
+     "parents": [
+      "exp-012"
+     ],
+     "screen": null,
+     "full": 0.3377492678639867,
+     "full_hours": 0.3947,
+     "status": "rejected"
+    },
+    {
+     "run": "run-010",
+     "experiment": "exp-015",
+     "parents": [
+      "exp-011"
+     ],
+     "screen": null,
+     "full": 0.3345951989603792,
+     "full_hours": 0.4241,
+     "status": "promising"
+    },
+    {
+     "run": "run-011",
+     "experiment": "exp-016",
+     "parents": [
+      "exp-011"
+     ],
+     "screen": null,
+     "full": 0.3375746059422872,
+     "full_hours": 0.4242,
+     "status": "rejected"
+    },
+    {
+     "run": "run-011",
+     "experiment": "exp-017",
+     "parents": [
+      "exp-011"
+     ],
+     "screen": null,
+     "full": 0.32990722774489795,
+     "full_hours": 0.5214,
+     "status": "promising"
+    },
+    {
+     "run": "run-011",
+     "experiment": "exp-018",
+     "parents": [
+      "exp-011"
+     ],
+     "screen": null,
+     "full": 0.33567907757754745,
+     "full_hours": 0.7077,
+     "status": "promising"
+    },
+    {
+     "run": "run-011",
+     "experiment": "exp-019",
+     "parents": [
+      "exp-011"
+     ],
+     "screen": null,
+     "full": 0.3093646413646407,
+     "full_hours": 0.4294,
+     "status": "promising"
+    },
+    {
+     "run": "run-012",
+     "experiment": "exp-020",
+     "parents": [
+      "exp-013"
+     ],
+     "screen": null,
+     "full": 0.33840461877881856,
+     "full_hours": 0.3744,
+     "status": "rejected"
+    },
+    {
+     "run": "run-013",
+     "experiment": "exp-021",
+     "parents": [
+      "exp-004"
+     ],
+     "screen": 0.5289441536104653,
+     "full": 0.33915844725068667,
+     "full_hours": 0.3528,
+     "status": "promising"
+    },
+    {
+     "run": "run-014",
+     "experiment": "exp-022",
+     "parents": [
+      "exp-004"
+     ],
+     "screen": 0.5276493242992459,
+     "full": 0.3385387076026279,
+     "full_hours": 0.3613,
+     "status": "promising"
+    },
+    {
+     "run": "run-014",
+     "experiment": "exp-023",
+     "parents": [
+      "exp-004"
+     ],
+     "screen": 0.5295222370433574,
+     "full": 0.3337941176490772,
+     "full_hours": 0.4289,
+     "status": "promising"
+    },
+    {
+     "run": "run-014",
+     "experiment": "exp-024",
+     "parents": [
+      "exp-004"
+     ],
+     "screen": 0.5262284738685091,
+     "full": 0.33589390882052855,
+     "full_hours": 0.3868,
+     "status": "promising"
+    },
+    {
+     "run": "run-015",
+     "experiment": "exp-025",
+     "parents": [
+      "exp-002"
+     ],
+     "screen": 0.5428314192843743,
+     "full": 0.3572337110315261,
+     "full_hours": 0.247,
+     "status": "rejected"
+    },
+    {
+     "run": "run-016",
+     "experiment": "exp-026",
+     "parents": [
+      "exp-002"
+     ],
+     "screen": null,
+     "full": 0.3528781774302877,
+     "full_hours": 0.2807,
+     "status": "promising"
+    },
+    {
+     "run": "run-017",
+     "experiment": "exp-027",
+     "parents": [
+      "exp-026"
+     ],
+     "screen": null,
+     "full": null,
+     "full_hours": 0.2678,
+     "status": "failed_execution"
+    }
+   ]
+  },
+  "seed3": {
+   "full_baseline": 0.35372174002753287,
+   "screening_baseline": 0.5059039468,
+   "experiments": [
+    {
+     "run": "run-001",
+     "experiment": "exp-001",
+     "parents": [],
+     "screen": null,
+     "full": null,
+     "full_hours": 0.01,
+     "status": "failed_execution"
+    },
+    {
+     "run": "run-002",
+     "experiment": "exp-002",
+     "parents": [],
+     "screen": null,
+     "full": 0.42169584997650145,
+     "full_hours": 0.01,
+     "status": "rejected"
+    },
+    {
+     "run": "run-003",
+     "experiment": "exp-003",
+     "parents": [],
+     "screen": null,
+     "full": 0.31417619495865184,
+     "full_hours": 0.0778,
+     "status": "promising"
+    },
+    {
+     "run": "run-004",
+     "experiment": "exp-004",
+     "parents": [
+      "exp-003"
+     ],
+     "screen": null,
+     "full": 0.3074914134033661,
+     "full_hours": 0.0737,
+     "status": "promising"
+    },
+    {
+     "run": "run-005",
+     "experiment": "exp-005",
+     "parents": [
+      "exp-004"
+     ],
+     "screen": null,
+     "full": 0.30763103853041135,
+     "full_hours": 0.0612,
+     "status": "rejected"
+    },
+    {
+     "run": "run-006",
+     "experiment": "exp-006",
+     "parents": [
+      "exp-004"
+     ],
+     "screen": null,
+     "full": 0.33856585925312677,
+     "full_hours": 0.0566,
+     "status": "rejected"
+    },
+    {
+     "run": "run-007",
+     "experiment": "exp-007",
+     "parents": [
+      "exp-004"
+     ],
+     "screen": null,
+     "full": null,
+     "full_hours": 0.0143,
+     "status": "failed_execution"
+    },
+    {
+     "run": "run-008",
+     "experiment": "exp-008",
+     "parents": [
+      "exp-003"
+     ],
+     "screen": null,
+     "full": 0.3021271244076078,
+     "full_hours": 0.0738,
+     "status": "promising"
+    },
+    {
+     "run": "run-008",
+     "experiment": "exp-009",
+     "parents": [
+      "exp-003"
+     ],
+     "screen": null,
+     "full": 0.3081867506872285,
+     "full_hours": 0.0739,
+     "status": "promising"
+    },
+    {
+     "run": "run-008",
+     "experiment": "exp-010",
+     "parents": [
+      "exp-003"
+     ],
+     "screen": null,
+     "full": 0.2919762302288848,
+     "full_hours": 0.074,
+     "status": "promising"
+    },
+    {
+     "run": "run-009",
+     "experiment": "exp-011",
+     "parents": [
+      "exp-010"
+     ],
+     "screen": null,
+     "full": 0.2913946954707717,
+     "full_hours": 0.0779,
+     "status": "promising"
+    },
+    {
+     "run": "run-010",
+     "experiment": "exp-012",
+     "parents": [
+      "exp-011"
+     ],
+     "screen": null,
+     "full": 0.29717926871599204,
+     "full_hours": 0.0736,
+     "status": "rejected"
+    },
+    {
+     "run": "run-011",
+     "experiment": "exp-013",
+     "parents": [
+      "exp-011"
+     ],
+     "screen": null,
+     "full": null,
+     "full_hours": 0.0184,
+     "status": "failed_execution"
+    },
+    {
+     "run": "run-012",
+     "experiment": "exp-014",
+     "parents": [
+      "exp-010"
+     ],
+     "screen": null,
+     "full": 0.29454956721995723,
+     "full_hours": 0.0609,
+     "status": "rejected"
+    },
+    {
+     "run": "run-012",
+     "experiment": "exp-015",
+     "parents": [
+      "exp-010"
+     ],
+     "screen": null,
+     "full": 0.293970737650961,
+     "full_hours": 0.1075,
+     "status": "rejected"
+    },
+    {
+     "run": "run-013",
+     "experiment": "exp-017",
+     "parents": [
+      "exp-011"
+     ],
+     "screen": null,
+     "full": 0.27942536473362667,
+     "full_hours": 0.12,
+     "status": "promising"
+    },
+    {
+     "run": "run-014",
+     "experiment": "exp-018",
+     "parents": [
+      "exp-017"
+     ],
+     "screen": null,
+     "full": 0.27795736511267277,
+     "full_hours": 0.196,
+     "status": "promising"
+    },
+    {
+     "run": "run-015",
+     "experiment": "exp-019",
+     "parents": [
+      "exp-018"
+     ],
+     "screen": null,
+     "full": 0.27615702692951605,
+     "full_hours": 0.2721,
+     "status": "promising"
+    },
+    {
+     "run": "run-016",
+     "experiment": "exp-020",
+     "parents": [
+      "exp-019"
+     ],
+     "screen": null,
+     "full": 0.2823298853803909,
+     "full_hours": 0.3188,
+     "status": "rejected"
+    },
+    {
+     "run": "run-017",
+     "experiment": "exp-021",
+     "parents": [
+      "exp-019"
+     ],
+     "screen": null,
+     "full": 0.2631497945246681,
+     "full_hours": 0.3104,
+     "status": "promising"
+    },
+    {
+     "run": "run-018",
+     "experiment": "exp-022",
+     "parents": [
+      "exp-021"
+     ],
+     "screen": null,
+     "full": 0.2641430692833441,
+     "full_hours": 0.3107,
+     "status": "rejected"
+    },
+    {
+     "run": "run-019",
+     "experiment": "exp-023",
+     "parents": [
+      "exp-021"
+     ],
+     "screen": 0.41527363750644114,
+     "full": 0.2589182535105692,
+     "full_hours": 0.4587,
+     "status": "promising"
+    },
+    {
+     "run": "run-020",
+     "experiment": "exp-024",
+     "parents": [
+      "exp-023"
+     ],
+     "screen": 0.40457356710257875,
+     "full": 0.25405935115864686,
+     "full_hours": 0.4629,
+     "status": "promising"
+    },
+    {
+     "run": "run-021",
+     "experiment": "exp-025",
+     "parents": [
+      "exp-024"
+     ],
+     "screen": 0.395629118363293,
+     "full": 0.25294173648899976,
+     "full_hours": 0.484,
+     "status": "promising"
+    },
+    {
+     "run": "run-022",
+     "experiment": "exp-026",
+     "parents": [
+      "exp-025"
+     ],
+     "screen": null,
+     "full": null,
+     "full_hours": 0.0,
+     "status": "failed_execution"
+    },
+    {
+     "run": "run-023",
+     "experiment": "exp-027",
+     "parents": [
+      "exp-024"
+     ],
+     "screen": 0.3989730045177226,
+     "full": 0.25290417917031877,
+     "full_hours": 0.5008,
+     "status": "promising"
+    },
+    {
+     "run": "run-023",
+     "experiment": "exp-028",
+     "parents": [
+      "exp-024"
+     ],
+     "screen": 0.40234462436975177,
+     "full": 0.25316094646060133,
+     "full_hours": 0.5093,
+     "status": "promising"
+    },
+    {
+     "run": "run-023",
+     "experiment": "exp-029",
+     "parents": [
+      "exp-024"
+     ],
+     "screen": 0.4029058024968237,
+     "full": 0.2522285228899279,
+     "full_hours": 0.5727,
+     "status": "promising"
+    },
+    {
+     "run": "run-024",
+     "experiment": "exp-030",
+     "parents": [
+      "exp-029"
+     ],
+     "screen": null,
+     "full": null,
+     "full_hours": 0.0,
+     "status": "failed_execution"
+    },
+    {
+     "run": "run-025",
+     "experiment": "exp-031",
+     "parents": [
+      "exp-029"
+     ],
+     "screen": 0.40098357074254987,
+     "full": 0.24779004937230167,
+     "full_hours": 0.5861,
+     "status": "promising"
+    },
+    {
+     "run": "run-026",
+     "experiment": "exp-032",
+     "parents": [
+      "exp-031"
+     ],
+     "screen": null,
+     "full": null,
+     "full_hours": 0.0,
+     "status": "failed_execution"
+    },
+    {
+     "run": "run-027",
+     "experiment": "exp-033",
+     "parents": [
+      "exp-031"
+     ],
+     "screen": 0.39922241168658146,
+     "full": 0.24770790175342938,
+     "full_hours": 0.5566,
+     "status": "promising"
+    },
+    {
+     "run": "run-028",
+     "experiment": "exp-034",
+     "parents": [
+      "exp-033"
+     ],
+     "screen": null,
+     "full": null,
+     "full_hours": 0.0,
+     "status": "failed_execution"
+    },
+    {
+     "run": "run-029",
+     "experiment": "exp-035",
+     "parents": [
+      "exp-033"
+     ],
+     "screen": 0.3948365612131655,
+     "full": 0.2462898086246783,
+     "full_hours": 0.4932,
+     "status": "promising"
+    },
+    {
+     "run": "run-030",
+     "experiment": "exp-036",
+     "parents": [
+      "exp-035"
+     ],
+     "screen": 0.3990912165328214,
+     "full": 0.24559090836312453,
+     "full_hours": 0.4973,
+     "status": "promising"
+    },
+    {
+     "run": "run-031",
+     "experiment": "exp-037",
+     "parents": [
+      "exp-036"
+     ],
+     "screen": null,
+     "full": null,
+     "full_hours": 0.0,
+     "status": "failed_execution"
+    },
+    {
+     "run": "run-032",
+     "experiment": "exp-038",
+     "parents": [
+      "exp-036"
+     ],
+     "screen": 0.39797651686822466,
+     "full": 0.24627912670434182,
+     "full_hours": 0.5822,
+     "status": "rejected"
+    },
+    {
+     "run": "run-033",
+     "experiment": "exp-039",
+     "parents": [
+      "exp-036"
+     ],
+     "screen": null,
+     "full": null,
+     "full_hours": 0.0,
+     "status": "failed_execution"
+    }
+   ]
+  }
+ }
+}
