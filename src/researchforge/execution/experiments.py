@@ -55,7 +55,7 @@ from researchforge.execution.environment import probe_docker, resolve_environmen
 from researchforge.execution.evaluation import EvaluationOutcome, EvaluationStatus, run_evaluation
 from researchforge.execution.log_signals import LogSignal, hidden_error, infrastructure_failure
 from researchforge.execution.metrics import MetricResult
-from researchforge.execution.noise import NoiseFloor, noise_floor
+from researchforge.execution.noise import NoiseFloor, Paired, compare, noise_floor
 from researchforge.execution.path_guard import check_changed_paths, evaluation_files
 from researchforge.execution.runner import CommandRunner, SubprocessRunner
 from researchforge.execution.screening import (
@@ -448,9 +448,16 @@ def _screening_decision(
     screening_baseline: BaselineRun | None,
     direction: MetricDirection,
     settings: ResearchSettings,
+    results_path: str | None = None,
 ) -> Decision:
     """Shortlist rule: valid metrics, no violated evaluated constraint, and
-    primary not catastrophically worse than the screening baseline."""
+    primary not clearly worse than the screening baseline.
+
+    "Clearly worse" is the measured noise when there is one (3.1-A): more than two
+    paired standard errors when both screens kept their per-row scores, else more
+    than two of the screening baseline's own floor. Only without either does the
+    fixed ``screening_reject_margin_pct`` apply, and the reason says which it was.
+    """
     assert metrics is not None  # caller checks evaluation succeeded
     bad = violated(constraint_results)
     if bad:
@@ -465,6 +472,35 @@ def _screening_decision(
     ):
         base_value = screening_baseline.metrics.primary_metric.value
         candidate = metrics.primary_metric.value
+        worse_by = (
+            candidate - base_value
+            if direction is MetricDirection.MINIMIZE
+            else (base_value - candidate)
+        )
+        vs_base = compare(results_path, screening_baseline.results_path, "screening baseline")
+        floor = None if vs_base is not None else _noise_floor(screening_baseline)
+        noise = (
+            (vs_base.margin, vs_base.source)
+            if vs_base is not None
+            else (floor.margin, f"floor {floor.sd:.4g} from {floor.source}")
+            if floor is not None
+            else None
+        )
+        if noise is not None:
+            if worse_by > noise[0]:
+                return Decision(
+                    outcome=DecisionOutcome.REJECT,
+                    reason=(
+                        f"screening primary metric {candidate} is worse than the screening "
+                        f"baseline {base_value} by {worse_by:.4g}, more than two standard "
+                        f"errors ({noise[0]:.4g}; {noise[1]})"
+                    ),
+                )
+            return Decision(
+                outcome=DecisionOutcome.KEEP,
+                reason=f"passed screening (within {noise[0]:.4g} of the screening baseline; "
+                f"{noise[1]})",
+            )
         margin = settings.screening_reject_margin_pct / 100.0
         if base_value != 0:
             if direction is MetricDirection.MAXIMIZE:
@@ -477,7 +513,8 @@ def _screening_decision(
                     reason=(
                         f"screening primary metric {candidate} is {worse * 100.0:.1f}% worse "
                         f"than the screening baseline {base_value} "
-                        f"(> {settings.screening_reject_margin_pct}% margin)"
+                        f"(> {settings.screening_reject_margin_pct}% margin; no measured "
+                        "screening noise)"
                     ),
                 )
     return Decision(outcome=DecisionOutcome.KEEP, reason="passed screening")
@@ -494,6 +531,7 @@ class ParentReference:
     value: float
     log_paths: tuple[str, ...]
     metrics: MetricResult | None = None
+    results_path: str | None = None  # its full run's result file, for a paired comparison
 
 
 def parent_reference(
@@ -515,7 +553,14 @@ def parent_reference(
         latest = latest_full_execution(executions, parent_id)
         if latest is not None:
             logs += [latest.artifacts.stdout_path, latest.artifacts.stderr_path]
-    return ParentReference(best, values[best], tuple(logs), all_metrics.get(best))
+    best_run = latest_full_execution(executions, best)
+    return ParentReference(
+        best,
+        values[best],
+        tuple(logs),
+        all_metrics.get(best),
+        best_run.artifacts.results_path if best_run is not None else None,
+    )
 
 
 def _unchanged(metrics: MetricResult, value: float, reference: MetricResult | None) -> bool:
@@ -550,6 +595,7 @@ def _full_decision(
     *,
     parent: ParentReference | None = None,
     hidden: LogSignal | None = None,
+    results_path: str | None = None,
 ) -> tuple[Decision, ExperimentStatus]:
     """Judge a successful full benchmark against the baseline and its parent.
 
@@ -608,13 +654,30 @@ def _full_decision(
             ExperimentStatus.REJECTED,
         )
     improved = _better(candidate, base_value, direction)
+    # Same rows, row by row, when both runs kept their per-row scores (3.1-A): far
+    # tighter than the unpaired floor, which called every Spooky step noise.
+    vs_base = compare(results_path, full_baseline.results_path, "baseline")
     floor = _noise_floor(full_baseline)
-    if improved and floor is not None and abs(candidate - base_value) <= floor.margin:
+    if improved and vs_base is not None and vs_base.within():
+        reason = (
+            f"within noise: beat the baseline by {abs(candidate - base_value):.4g} "
+            f"({base_value} -> {candidate}), not more than two paired standard errors "
+            f"({vs_base.margin:.4g}; {vs_base.source})"
+        )
+    elif (
+        improved
+        and vs_base is None
+        and floor is not None
+        and (abs(candidate - base_value) <= floor.margin)
+    ):
         reason = (
             f"within noise: beat the baseline by {abs(candidate - base_value):.4g} "
             f"({base_value} -> {candidate}), not more than two noise floors "
             f"({floor.margin:.4g}; floor {floor.sd:.4g} from {floor.source})"
         )
+    else:
+        reason = ""
+    if reason:
         outcome = DecisionOutcome.INVESTIGATE if not metric_gate else DecisionOutcome.REJECT
         if not metric_gate:
             reason += "; metric gate off — kept for validation against the real score"
@@ -644,12 +707,32 @@ def _full_decision(
             ),
             ExperimentStatus.REJECTED,
         )
+    vs_parent: Paired | None = (
+        compare(results_path, parent.results_path, parent.experiment_id)
+        if improved and parent is not None
+        else None
+    )
+    if parent is not None and vs_parent is not None and vs_parent.within():
+        reason = (
+            f"within noise of its parent {parent.experiment_id}: moved it by "
+            f"{abs(candidate - parent.value):.4g} ({parent.value} -> {candidate}), not more "
+            f"than two paired standard errors ({vs_parent.margin:.4g}; {vs_parent.source})"
+        )
+        outcome = DecisionOutcome.INVESTIGATE if not metric_gate else DecisionOutcome.REJECT
+        if not metric_gate:
+            reason += "; metric gate off — kept for validation against the real score"
+        return (
+            Decision(outcome=outcome, reason=reason, flag=DecisionFlag.WITHIN_NOISE),
+            ExperimentStatus.REJECTED,
+        )
     if improved:
         versus = (
             f"; and its parent {parent.experiment_id} ({parent.value})"
             if parent is not None
             else ""
         )
+        if vs_parent is not None:
+            versus += f", by more than two paired standard errors ({vs_parent.margin:.4g})"
         return (
             Decision(
                 outcome=DecisionOutcome.KEEP,
@@ -1064,6 +1147,7 @@ def _run_one_experiment(
             screening_baseline,
             direction,
             prep.settings,
+            screening.artifacts.results_path,
         )
         screening = screening.model_copy(update={"decision": decision})
         update_execution(conn, screening)
@@ -1176,6 +1260,7 @@ def _run_one_experiment(
         prep.settings.metric_gate,
         parent=parent,
         hidden=hidden,
+        results_path=full.artifacts.results_path,
     )
     full = full.model_copy(update={"decision": decision})
     update_execution(conn, full)

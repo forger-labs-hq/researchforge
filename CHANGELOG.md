@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- **A child is judged against its parent on the same rows** (roadmap 3.1, part A).
+  The noise floor RF used was unpaired: how much a score moves on a different draw of
+  rows. On Spooky that floor (2 × 0.011 log loss) called 18 of 19 child-vs-parent
+  steps noise, including every step of seed3's winning line. When a run and its
+  reference both kept per-row scores (`row_scores.json` next to the result file), RF now
+  uses the paired standard error of their per-row differences, which is usually far
+  tighter. A child that beats its parent only within that is "within noise of its
+  parent". A benchmark whose rows must stay remote can instead write a `paired` block
+  (`reference`, `n`, `mean_diff`, `se`) into its result file. Without either, the
+  decisions are unchanged.
+- **The screen's reject margin is the measured noise.** A screen is rejected when it
+  is worse than the screening baseline by more than two (paired, else the baseline's
+  own) standard errors. The fixed 10% margin applies only when no screening noise was
+  measured, and the reason now says so. Replaying Spooky seed1 and seed3's recorded
+  results still promotes each seed's best (exp-019, exp-036). It saves 0 of 9.6 and
+  8.1 full-run hours, because neither run kept per-row scores; keeping them is next.
+
 ## 0.4.65 — kaggle novelty: has someone already done this? (2026-12-30)
 
 - **`researchforge kaggle novelty`: has someone already done this?** (roadmap 3.3)
