@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **The demo's stricter-threshold line keeps its closing bracket.** Since 0.4.66 the
+  screen's reason reads "(> 10.0% margin; no measured screening noise)", and the demo
+  cut every reason at its first ";", so it printed "(> 10.0% margin" with no ")". It
+  now cuts only at a ";" outside brackets. Found by the videos chat's release check.
+
 ## 0.4.72 — health --deep: new major versions (2026-12-30)
 
 - **`researchforge health --deep`: new major versions** (roadmap 8.4, "what's new").
