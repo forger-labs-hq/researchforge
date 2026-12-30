@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.75 — A submission is never sent twice (2026-12-30)
+
 - **A submission is never sent twice.** On 30 Dec the dashboard restarted itself onto
   new code 5 seconds after the person approved S6E12's R66. Its `kaggle` child finished
   the send, and Kaggle accepted R66 (0.83881), but the process that would have recorded
