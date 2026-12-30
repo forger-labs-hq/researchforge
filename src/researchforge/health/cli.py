@@ -70,6 +70,7 @@ def health_command(
         )
     if deep:
         report.checks.append(deep_tier.check_performance(path.resolve()))
+        report.checks.append(deep_tier.check_new_majors(path.resolve()))
     proposed = hooks.below_threshold(path.resolve(), report)
     if hook:  # after a pull, from the post-merge hook: one line to the terminal
         _tell_terminal(path.resolve(), report, proposed)

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **`researchforge health --deep`: new major versions** (roadmap 8.4, "what's new").
+  Each declared dependency's installed version is compared with its newest release on
+  PyPI (public JSON API, free, no key). A new major is a finding to read about before
+  it arrives by accident. On RF's own development environment, it found `anthropic`
+  1.0.0 installed with 2.25.0 out, and `google-genai` 2.19.0 with 3.12.0 out. When PyPI
+  is unreachable the check is skipped, not failed. Deprecated APIs and newer methods
+  from papers (through the AI driver) are still to come.
+
 ## 0.4.71 — health --deep: flaky tests and performance (2026-12-30)
 
 - **`researchforge health --deep`: flaky tests and performance** (roadmap 8.4). Every test
