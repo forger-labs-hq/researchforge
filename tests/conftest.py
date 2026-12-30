@@ -81,6 +81,15 @@ def _isolated_researchforge_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     from researchforge.kaggle import submission as _submission
 
     monkeypatch.setattr(_submission, "on_kaggle", lambda slug, round_num: [])
+    # Kaggle's machine-wide 429 back-off (0.4.76) lives in a temporary file, never the
+    # person's, which their monitors read.
+    from researchforge.kaggle import rate_limit
+
+    monkeypatch.setattr(rate_limit, "_path", lambda: tmp_path / "rf-config" / "kaggle_backoff.json")
+    # Queued sends are spaced 2 min apart in use; tests that check other waits send at once.
+    from researchforge.kaggle import submit_queue as _submit_queue
+
+    monkeypatch.setattr(_submit_queue, "MIN_GAP_SECONDS", 0)
     # Nor read its pages for the public-leaderboard share a submission question names.
     from researchforge.kaggle import public_share
 

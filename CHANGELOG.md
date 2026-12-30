@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **Queued submissions are paced, and RF backs off when Kaggle says "too many
+  requests".** At the person's suggestion (30 Dec, after S6E12's queue filled up):
+  - two queued sends for one competition go out at least 2 minutes apart;
+  - a "429 Too Many Requests" from Kaggle, on a submission or on the notebook listing
+    every monitor makes, pauses Kaggle calls machine-wide, so all the monitors slow down
+    together: 2 minutes, then 4, 8, up to 30, reset by the next call that succeeds;
+  - when today's submissions are used up, the queued rounds keep their order and go out
+    after the reset. One notice says which ones wait, and there's nothing to approve
+    again;
+  - a round found on Kaggle's list is recorded and the list refreshed, so today's count
+    includes it.
+
 ## 0.4.75 — A submission is never sent twice (2026-12-30)
 
 - **A submission is never sent twice.** On 30 Dec the dashboard restarted itself onto

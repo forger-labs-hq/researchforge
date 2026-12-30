@@ -712,7 +712,7 @@ def _limit_reached(artifacts_dir: Path) -> str:
         used = f"none are left after R{left['after_round']} ({left['at'][11:16]})"
     return (
         f"Kaggle's daily submission limit is used up: {used}. It resets at 00:00 UTC "
-        f"({resets} here); the question stays open, approve it again then"
+        f"({resets} here)"
     )
 
 
@@ -808,6 +808,11 @@ def _record_found(artifacts_dir: Path, round_num: int, found: dict[str, str]) ->
     }
     with (artifacts_dir / LOG_FILE).open("a", encoding="utf-8") as fh:
         fh.write(json.dumps(entry) + "\n")
+    # Refresh the list, so today's count includes it.
+    with contextlib.suppress(Exception):
+        from researchforge.kaggle.cli import _submission_check
+
+        _submission_check(artifacts_dir.name.removeprefix(".overnight_"), artifacts_dir)
     return reply
 
 
@@ -943,6 +948,14 @@ def _submit(artifacts_dir: Path, slug: str, round_num: int, title: str) -> str:
     refused = re.search(r"\b(error|forbidden|exceeded|not allowed|failed)\b", reply, re.I)
     if proc.returncode != 0 or (refused and "Successfully" not in reply):
         said = _OUTDATED_CLI.sub("", reply).strip()
+        from researchforge.kaggle import rate_limit
+
+        if rate_limit.is_rate_limit(said):
+            wait = rate_limit.hit()
+            raise SubmitWait(
+                f"Kaggle asked for fewer requests (429): R{round_num} waits {wait / 60:.0f} min "
+                "and is tried again then"
+            )
         with (artifacts_dir / REFUSED_FILE).open("a", encoding="utf-8") as fh:
             refusal = {
                 "at": datetime.now().isoformat(timespec="seconds"),
