@@ -60,3 +60,22 @@ def test_nothing_to_rerun_is_skipped_and_failures_come_from_the_fast_tier(
     assert deep.failing_tests([fast]) == ["tests/a.py::t"]
     missing = deep.check_flaky(_repo(tmp_path), ["tests/test_x.py::nope"], reruns=2)
     assert missing.status == "skipped" and "no such test" in missing.summary
+
+
+def test_new_major_versions_of_declared_dependencies(tmp_path: Path) -> None:
+    from importlib import metadata
+
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "x"\ndependencies = ["typer>=0.9", "httpx", "not-installed-pkg"]\n'
+    )
+    typer_major = int(metadata.version("typer").split(".")[0])
+    latest = {"typer": f"{typer_major + 1}.0.0", "httpx": metadata.version("httpx")}
+    check = deep.check_new_majors(tmp_path, fetch=latest.get)
+    assert check.status == "failed"
+    assert len(check.findings) == 1 and check.findings[0].startswith("typer ")
+    assert f"(major {typer_major} → {typer_major + 1})" in check.findings[0]
+
+    def offline(pkg: str) -> str:
+        raise OSError("no network")
+
+    assert deep.check_new_majors(tmp_path, fetch=offline).status == "skipped"

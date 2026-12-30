@@ -177,3 +177,75 @@ def check_performance(root: Path, n_runs: int = PERF_RUNS) -> Check:
         )
     verdict = "better" if worse < -margin else "within noise"
     return Check(name, section, "passed", f"{moved}: {verdict} ({margin:.4g}; {source})", [], took)
+
+
+# ---------------------------------------------------------------------------
+# What's new (8.4, part three): new major versions of the declared dependencies
+# ---------------------------------------------------------------------------
+
+PYPI_JSON = "https://pypi.org/pypi/{name}/json"
+
+
+def _major(version: str) -> int | None:
+    import re
+
+    m = re.match(r"\s*(\d+)", version)
+    return int(m.group(1)) if m else None
+
+
+def check_new_majors(root: Path, fetch: object = None) -> Check:
+    """Declared dependencies whose newest release on PyPI is a new major version.
+
+    Asks PyPI's public JSON API (free, no key) for each package's latest release and
+    compares its major number with the installed one. A new major usually means a
+    breaking change worth reading about before it arrives by accident.
+    """
+    from importlib import metadata
+
+    from researchforge.health.checks import declared_deps
+
+    name, section = "new major versions", "what's new"
+    installed = []
+    for dep in declared_deps(root):
+        try:
+            installed.append((dep, metadata.version(dep)))
+        except metadata.PackageNotFoundError:
+            continue
+    if not installed:
+        return Check(name, section, "skipped", "no installed declared dependencies")
+    t0 = time.time()
+
+    def latest(pkg: str) -> str | None:
+        if callable(fetch):
+            return fetch(pkg)  # type: ignore[no-any-return]
+        import httpx
+
+        r = httpx.get(PYPI_JSON.format(name=pkg), timeout=15)
+        r.raise_for_status()
+        return str(r.json().get("info", {}).get("version") or "") or None
+
+    findings: list[str] = []
+    asked = 0
+    for pkg, have in installed:
+        try:
+            newest = latest(pkg)
+        except Exception:  # offline or rate-limited: that package stays undecided
+            continue
+        asked += 1
+        mine, theirs = _major(have), _major(newest or "")
+        if mine is not None and theirs is not None and theirs > mine:
+            findings.append(
+                f"{pkg} {have} installed; {newest} is out (major {mine} → {theirs}): read its "
+                "changelog for breaking changes before upgrading"
+            )
+    took = round(time.time() - t0, 1)
+    if not asked:
+        return Check(name, section, "skipped", "PyPI unreachable", seconds=took)
+    return Check(
+        name,
+        section,
+        "failed" if findings else "passed",
+        f"{asked} installed dependencies compared with PyPI's latest",
+        findings,
+        took,
+    )
