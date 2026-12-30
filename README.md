@@ -4,23 +4,43 @@
 
 <h1>ResearchForge</h1>
 
-<p><strong>A refereed overnight experiment loop for Kaggle competitions and your repositories.</strong></p>
+<p><strong>A refereed overnight experiment loop for Kaggle competitions and your repositories.</strong><br>
+It proposes experiments, runs them on the compute you pick, and keeps only the ones that hold up. Nothing is submitted or shipped without your yes.</p>
 
-<p>Every round is measured against your best and kept only if it holds up:<br>
-<b>noise bars</b> on every score · a <b>vault</b> of held-back rows (a <b>holdout</b> for repos) · a <b>leak audit</b> of your validation split · <b>whose work</b> each score is (public notebook, blend or your own) · a <b>shake-up warning</b> before the deadline · suggested <b>final picks</b> · <b>every failed idea recorded</b> with its reason · <b>nothing submitted or shipped without your yes</b>.</p>
+<p>No Kaggle competition open? <code>pip install researchforge &amp;&amp; researchforge demo</code> runs the whole loop on a toy project in a minute: no GPU, no API key, no Kaggle account.</p>
 
-<img src="https://raw.githubusercontent.com/forger-labs-hq/researchforge/main/assets/screenshots/readme-hero.png" alt="The ResearchForge dashboard's Runs page: each round with its score beside the leaderboard and the vault, kept or rejected, with the reason" width="820">
+</div>
+
+<h2>Your first two minutes</h2>
+
+<b>1. Install</b> (Python 3.12+ and git): <code>pip install researchforge</code>
+
+<b>2. Pick where you'll drive it from, and run its one command</b> in a folder for the competition:
 
 <table>
-<tr><th>Claude Code</th><th>Cursor</th><th>Terminal</th></tr>
+<tr><th width="33%">Claude Code</th><th width="33%">Cursor</th><th width="33%">Terminal</th></tr>
 <tr>
-<td><code>researchforge claude install --user</code><br>then <code>/overnight &lt;competition-url&gt;</code></td>
+<td><code>researchforge claude install --user</code><br>then <code>/overnight &lt;competition-url&gt;</code><br><sub>or as a plugin: <code>/plugin marketplace add forger-labs-hq/researchforge</code>, <code>/plugin install researchforge@researchforge</code>, then <code>/researchforge:overnight &lt;url&gt;</code></sub></td>
 <td><code>researchforge cursor install --user</code><br>then <code>@overnight &lt;competition-url&gt;</code></td>
-<td>an API key, or a local model with <a href="https://ollama.com">Ollama</a><br>then <code>researchforge kaggle overnight &lt;competition-url&gt;</code></td>
+<td>an API key (<code>ANTHROPIC_API_KEY</code>, <code>GEMINI_API_KEY</code> or <code>OPENAI_API_KEY</code>) or a local model with <a href="https://ollama.com">Ollama</a><br>then <code>researchforge kaggle overnight &lt;competition-url&gt;</code></td>
 </tr>
 </table>
 
-<p><code>pip install researchforge</code> first (Python 3.12+ and git). Not ready to point it at anything? <code>researchforge demo</code> runs the whole loop on a toy project in a minute, with no GPU, API key or Kaggle account.</p>
+It reads the competition and your machine, asks where to run (your GPU, Kaggle's, Colab, …) and for how long, measures a baseline, and starts.
+
+<b>3. Watch it on the dashboard</b>: <code>researchforge dashboard</code>, then open http://localhost:7842. Each round appears with its score beside your best, the leaderboard and the vault, kept or rejected with the reason. When a round beats your best, a <b>Submit?</b> question waits for your yes.
+
+<p align="center"><img src="https://raw.githubusercontent.com/forger-labs-hq/researchforge/main/assets/screenshots/readme-hero.png" alt="The ResearchForge dashboard's Runs page: each round with its score beside the leaderboard and the vault, kept or rejected, with the reason" width="820"></p>
+
+<b>Questions people ask first</b>
+
+- **Do I need an API key?** No, with Claude Code or Cursor: your plan is the AI. The terminal path needs a key, or none with a local Ollama model.
+- **Does it submit for me?** Never without your yes. Every submission waits for you to click **Approve & submit**, and unattended runs can't approve one.
+- **Does it touch my data?** Competition data stays on the compute you pick. On Kaggle or Colab it stays there, and only scores and logs come back to your machine.
+
+<b>What makes it refereed</b>: <b>noise bars</b> on every score · a <b>vault</b> of held-back rows (a <b>holdout</b> for repos) · a <b>leak audit</b> of your validation split · <b>whose work</b> each score is (public notebook, blend or your own) · a <b>shake-up warning</b> before the deadline · suggested <b>final picks</b> · <b>every failed idea recorded</b> with its reason.
+
+<div align="center">
 
 <p><a href="https://github.com/forger-labs-hq/researchforge/discussions/126">Ask about your audit result</a> · <a href="https://www.researchforgehq.com/guides/kaggle-tools">How it compares with other Kaggle tools</a> · <a href="https://www.researchforgehq.com/blog/kaggle-standings-december-2026">Our Kaggle standings, December 2026</a> · <a href="https://www.researchforgehq.com/benchmarks">MLE-bench results, where plain Claude Code still leads</a></p>
 
