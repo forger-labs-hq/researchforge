@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.4.63 — The audit says when it shortened a list (2026-12-30)
+
+- **The audit says when it shortened a list.** Enveda's audit read "7 of 7 rounds"
+  and listed 6, with nothing to show a seventh existed. Every evidence list the audit
+  cuts at 6 lines now ends with "… and N more".
+
 ## 0.4.62 — The overnight skill describes today's flows; the plugin publishes on its own schedule (2026-12-30)
 
 - **The overnight skill describes today's flows.** An approved submission is queued
