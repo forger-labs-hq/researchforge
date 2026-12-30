@@ -12,7 +12,7 @@
   `novel`. A notebook counts only when the monitor saw it run before the round, and
   every flag names the notebook it matched. `--replay 62-87` checks recorded rounds as
   of when each started. On Enveda, R184 is flagged as cosmorin's notebook, and of R62–R87
-  10 are re-runs, 7 published, 1 tried and 9 novel. R81's "evidence-gated" overlay
+  (26 rounds) 9 are re-runs, 7 published, 1 tried and 9 novel. R81's "evidence-gated" overlay
   matches kozykappa's earlier notebook, which its credit doesn't name. Reads the
   project's files only.
 
