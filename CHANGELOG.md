@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.4.61 — kaggle monitors shows a retired monitor as retired (2026-12-30)
+
+- **`researchforge kaggle monitors` shows a retired monitor as retired.** After
+  `--repair` stopped Enveda's, Gemma's and S6E11's monitors, the check still proposed
+  retiring them, because their launcher files remain. It now reads the retirement
+  record: "ok: retired 2026-12-30: the competition ended …".
+
 ## 0.4.60 — arXiv searches fit each competition, and monitors run current code (2026-12-30)
 
 - **arXiv searches fit each competition.** Every project searched arXiv for

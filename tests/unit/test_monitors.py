@@ -93,3 +93,8 @@ def test_an_ended_competition_with_its_scores_in_retires(
     monkeypatch.setattr(control, "retire_watcher", lambda a, s, why: retired.append(s) or "removed")
     assert monitors.repair([m]) == ["enveda: removed"] and retired == ["enveda"]
     assert art.exists()
+    # Once retired, the check says so instead of proposing it again.
+    (art / control.RETIRED_FILE).write_text('{"at": "2026-12-30T03:00:00", "reason": "ended"}')
+    monkeypatch.setattr(monitors, "_installed", lambda s: False)
+    again = monitors.inspect(monitors.LAUNCHERS / "monitor_enveda.py", "0.4.60")
+    assert again.action == "ok" and again.why.startswith("retired 2026-12-30")
