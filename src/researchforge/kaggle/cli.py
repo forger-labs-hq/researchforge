@@ -623,6 +623,7 @@ def _round_followups(artifacts_dir: Path) -> None:
         calibration,
         close_report,
         competition_reader,
+        error_ideas,
         final_picks,
         fixes,
         late_rounds,
@@ -641,6 +642,7 @@ def _round_followups(artifacts_dir: Path) -> None:
         shakeup.refresh,  # the public board's top entries, every 12 h (roadmap 1.6)
         final_picks.remind,  # the suggested finals, once, 48 h before the deadline (1.7)
         vault_gate.apply,  # local scores drifting from the vault's (roadmap 1.5b)
+        error_ideas.apply,  # the vault's worst error group becomes an idea (3.2)
         submission.forget_scored_files,  # no local copy once Kaggle has scored it
         close_report.apply,  # ended, private scores out: what the competition taught
         fixes.answered,  # "try another fix" answers: one more fix round

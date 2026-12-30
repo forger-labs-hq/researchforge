@@ -281,6 +281,9 @@ def prepare(cfg: dict[str, Any]) -> dict[str, Any] | None:
         "targets": targets,
         "label_col": label_col,
         "solution": solution,
+        # The vault rows' features, for grouping its errors (3.2). Never leaves the kernel:
+        # only each group's size and score do.
+        "features": vault[list(test.columns)].assign(**{id_col: vault_ids}),
         "vault_ids": set(vault_ids),
         "test_ids": set(test_ids),
         "n_test": len(test),
@@ -479,10 +482,104 @@ def finish(state: dict[str, Any], cfg: dict[str, Any]) -> dict[str, Any]:
         return emit("unmeasured", reason="the metric returned no finite value", **meta)
     contaminated = str(cfg.get("contaminated") or "")
     status = "contaminated" if contaminated else "measured"
-    extra = {"reason": contaminated} if contaminated else {}
+    extra: dict[str, Any] = {"reason": contaminated} if contaminated else {}
+    if not contaminated and state.get("features") is not None:
+        try:
+            groups = error_groups(metric, solution.reset_index(drop=True), preds, state, value)
+        except Exception:
+            groups = []
+        if groups:
+            extra["groups"] = groups
     return emit(
         status, vault=round(value, 6), noise=noise, n=len(solution), file=name, **extra, **meta
     )
+
+
+# ---------------------------------------------------------------------------
+# Where the vault's errors are (roadmap 3.2)
+# ---------------------------------------------------------------------------
+
+GROUP_MAX_LEVELS = 30  # a column with more distinct values is binned, or skipped
+GROUP_MIN_SHARE = 0.02  # a group must hold at least 2% of the vault rows (and 20 rows)
+GROUP_TOP = 6
+GROUP_SECONDS = 90.0
+_LABEL_CHARS = 40
+
+
+def _keys(series: Any) -> tuple[str, Any] | None:
+    """How to group rows by this column: (kind, one key per row), or None to skip it."""
+    pd = _pd()
+    nunique = series.nunique(dropna=False)
+    if nunique < 2:
+        return None
+    if nunique <= GROUP_MAX_LEVELS:
+        return "value", series.astype(str).str.slice(0, _LABEL_CHARS)
+    if pd.api.types.is_numeric_dtype(series):
+        return "quartile", pd.qcut(series, 4, duplicates="drop").astype(str)
+    lengths = series.astype(str).str.len()
+    if lengths.nunique() >= 4:
+        return "length quartile", pd.qcut(lengths, 4, duplicates="drop").astype(str)
+    return None  # an id-like text column: one value per row says nothing
+
+
+def error_groups(
+    metric: Any, solution: Any, preds: Any, state: dict[str, Any], overall: float
+) -> list[dict[str, Any]]:
+    """The vault's groups whose score differs most from the whole vault's.
+
+    Groups come from the rows' own columns: each value of a column with few values,
+    or the quartiles of a numeric column or of a text column's length. Each group is
+    scored with the competition's metric. What leaves the notebook is a table: the
+    column, the group's label, its size and its score. No rows, ids or predictions.
+    The impact is (group score - overall) x the group's share, so a large group a
+    little worse counts as much as a small one much worse; RF reads its sign with
+    the metric's direction.
+    """
+    id_col = state["id_col"]
+    feats = state["features"]
+    order = _ids(solution[id_col])
+    feats = feats.set_index(feats[id_col].astype(str)).loc[order].reset_index(drop=True)
+    n = len(order)
+    floor = max(20, int(GROUP_MIN_SHARE * n))
+    deadline = time.time() + GROUP_SECONDS
+    out: list[dict[str, Any]] = []
+    for col in [c for c in feats.columns if c != id_col][:60]:
+        if time.time() > deadline:
+            break
+        keyed = _keys(feats[col])
+        if keyed is None:
+            continue
+        kind, keys = keyed
+        for level in keys.unique():
+            mask = (keys == level).to_numpy()
+            size = int(mask.sum())
+            if size < floor or size > n - floor:
+                continue
+            try:
+                value = float(
+                    metric(
+                        solution[mask].reset_index(drop=True),
+                        preds[mask].reset_index(drop=True),
+                        id_col,
+                    )
+                )
+            except Exception:
+                continue
+            if not math.isfinite(value):
+                continue
+            out.append(
+                {
+                    "column": str(col)[:_LABEL_CHARS],
+                    "kind": kind,
+                    "group": str(level)[:_LABEL_CHARS],
+                    "n": size,
+                    "share": round(size / n, 4),
+                    "score": round(value, 6),
+                    "impact": round((value - overall) * size / n, 6),
+                }
+            )
+    out.sort(key=lambda g: -abs(g["impact"]))
+    return out[: GROUP_TOP * 2]
 
 
 def bootstrap_sd(metric: Any, solution: Any, preds: Any, id_col: str) -> float | None:
