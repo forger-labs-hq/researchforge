@@ -12,11 +12,15 @@ from researchforge.cli import app
 from researchforge.health import deep
 
 MODEL = "BONUS = 0.0\n"
-BENCH = """import json, pathlib, random, sys
+BENCH = """import json, pathlib, sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 from src.model import BONUS
 pathlib.Path("artifacts").mkdir(exist_ok=True)
-value = 0.80 + BONUS + random.gauss(0, 0.001)
+# The same noise every time: each block of three runs measures +0.001, -0.001 and 0.
+counter = pathlib.Path(COUNTER)
+n = int(counter.read_text()) if counter.exists() else 0
+counter.write_text(str(n + 1))
+value = 0.80 + BONUS + [0.001, -0.001, 0.0][n % 3]
 pathlib.Path("artifacts/results.json").write_text(json.dumps(
     {"schema_version": 1, "primary_metric": {"name": "acc", "value": value}}))
 """
@@ -77,7 +81,8 @@ def test_a_regression_beyond_the_noise_is_flagged_and_nothing_is_stored(
     (repo / "benchmarks").mkdir()
     (repo / "src" / "__init__.py").write_text("")
     (repo / "src" / "model.py").write_text(MODEL)
-    (repo / "benchmarks" / "bench.py").write_text(BENCH)
+    counter = isolated_project_dir / "runs.txt"  # outside every worktree
+    (repo / "benchmarks" / "bench.py").write_text(f"COUNTER = {str(counter)!r}\n" + BENCH)
     (repo / "researchforge.yaml").write_text(CONTRACT)
     (repo / "requirements.txt").write_text("# standard library only\n")
     (repo / ".gitignore").write_text(".researchforge/\nartifacts/\n__pycache__/\n")

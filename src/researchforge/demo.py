@@ -275,8 +275,18 @@ def _mark_as_demo(target: Path) -> None:
 
 
 def _reason(row: dict[str, Any]) -> str:
+    """The reason's first clause: up to the first ";" outside parentheses, so a
+    bracketed aside such as "(> 10.0% margin; no measured screening noise)" stays whole."""
     reason = str((row.get("decision") or {}).get("reason") or row.get("status") or "")
-    return reason.split(";")[0]
+    depth = 0
+    for i, ch in enumerate(reason):
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth = max(0, depth - 1)
+        elif ch == ";" and depth == 0:
+            return reason[:i]
+    return reason
 
 
 def demo_command(

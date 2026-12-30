@@ -20,12 +20,17 @@ EXTRA = '''"""A helper."""
 BONUS_B = 0.0
 '''
 BENCH = '''"""The benchmark (protected)."""
-import json, pathlib, random, sys
+import json, pathlib, sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 from src.model import BONUS_A
 from src.extra import BONUS_B
 pathlib.Path("artifacts").mkdir(exist_ok=True)
-value = 0.80 + BONUS_A + BONUS_B + random.gauss(0, 0.001)  # a little run-to-run noise
+# Run-to-run noise, the same every time this test runs: the three baseline repeats
+# measure +0.001, -0.001 and 0 (a spread to judge against), later runs measure exactly.
+counter = pathlib.Path(COUNTER)
+n = int(counter.read_text()) if counter.exists() else 0
+counter.write_text(str(n + 1))
+value = 0.80 + BONUS_A + BONUS_B + ([0.001, -0.001, 0.0][n] if n < 3 else 0.0)
 pathlib.Path("artifacts/results.json").write_text(json.dumps(
     {"schema_version": 1, "primary_metric": {"name": "acc", "value": value}}))
 '''
@@ -97,7 +102,8 @@ def project(cli_runner: CliRunner, isolated_project_dir: Path) -> Path:
     (repo / "src" / "__init__.py").write_text("")
     (repo / "src" / "model.py").write_text(MODEL)
     (repo / "src" / "extra.py").write_text(EXTRA)
-    (repo / "benchmarks" / "bench.py").write_text(BENCH)
+    counter = isolated_project_dir / "runs.txt"  # outside every worktree
+    (repo / "benchmarks" / "bench.py").write_text(f"COUNTER = {str(counter)!r}\n" + BENCH)
     (repo / "researchforge.yaml").write_text(CONTRACT)
     (repo / "requirements.txt").write_text("# standard library only\n")
     (repo / ".gitignore").write_text(".researchforge/\nartifacts/\n__pycache__/\n")
