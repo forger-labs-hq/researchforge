@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.78 — Network failures wait; nothing is sent blind (2026-12-31)
+
 - **A night without DNS no longer closes approved submissions.** On 30–31 Dec this
   Mac lost DNS for hours. Each queued S6E12 send failed with "NameResolutionError" and
   was marked refused, which closed it and reopened its question: R58, R64, R56, R48 and
