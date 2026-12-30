@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -39,7 +40,7 @@ SQUARES = [
 
 def _log(d: Path, rows: list[tuple[int, int | None, str, str]]) -> Path:
     d.mkdir(parents=True, exist_ok=True)
-    with sqlite3.connect(d / "experiment_log.db") as conn:
+    with closing(sqlite3.connect(d / "experiment_log.db")) as conn, conn:
         conn.execute(
             "create table experiments (round_num integer, parent_round_num integer, "
             "source_credit text, patch_description text)"

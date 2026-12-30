@@ -7,6 +7,7 @@ import sqlite3
 import threading
 import urllib.error
 import urllib.request
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -42,7 +43,7 @@ def _overnight(root: Path, slug: str, *, setup: bool = True, baseline: float | N
 
 
 def _db(d: Path, rows: list[tuple], *, old_schema: bool = False) -> None:
-    with sqlite3.connect(d / "experiment_log.db") as c:
+    with closing(sqlite3.connect(d / "experiment_log.db")) as c, c:
         if old_schema:
             c.execute(
                 "CREATE TABLE experiments (round_num INTEGER PRIMARY KEY, patch_description TEXT "
@@ -303,7 +304,7 @@ class TestState:
     def test_node_patch_proposal_merge_candidate_and_stalled(self, tmp_path: Path) -> None:
         d = _overnight(tmp_path, "merge")
         _db(d, [])
-        with sqlite3.connect(d / "experiment_log.db") as c:
+        with closing(sqlite3.connect(d / "experiment_log.db")) as c, c:
             for num, tag, metric in ((1, "features", 0.61), (2, "model", 0.63), (3, "model", 0.62)):
                 c.execute(
                     "INSERT INTO experiments (round_num, branch_tag, patch_description, "

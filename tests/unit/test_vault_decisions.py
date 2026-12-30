@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -31,7 +32,7 @@ def _project(tmp_path: Path, rounds: list[tuple[int, float, bool, float | None]]
     loop.db_path = d / "experiment_log.db"
     loop._init_database()
     outputs: dict[str, Any] = {}
-    with sqlite3.connect(loop.db_path) as c:
+    with closing(sqlite3.connect(loop.db_path)) as c, c:
         for num, metric, kept, v in rounds:
             c.execute(
                 "INSERT INTO experiments (round_num, patch_description, patch_code, full_passed, "

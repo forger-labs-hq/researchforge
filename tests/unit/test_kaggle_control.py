@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -243,7 +244,7 @@ def test_watcher_ideas_are_tagged_by_relation_to_the_experiment_path(overnight: 
 
     from researchforge.kaggle.kernel_watcher import idea_relevance
 
-    with sqlite3.connect(overnight / "experiment_log.db") as c:
+    with closing(sqlite3.connect(overnight / "experiment_log.db")) as c, c:
         c.execute(
             "CREATE TABLE experiments (round_num INTEGER PRIMARY KEY, patch_description TEXT, "
             "full_improved INTEGER)"
@@ -278,7 +279,7 @@ def _round(overnight: Path, num: int, reason: str, completed_at: str) -> None:
     loop = OvernightExperimentLoop.__new__(OvernightExperimentLoop)
     loop.db_path = overnight / "experiment_log.db"
     loop._init_database()
-    with sqlite3.connect(overnight / "experiment_log.db") as c:
+    with closing(sqlite3.connect(overnight / "experiment_log.db")) as c, c:
         c.execute(
             "INSERT INTO experiments (round_num, patch_description, patch_code, rejected_reason, "
             "started_at, completed_at) VALUES (?, 'r', '', ?, ?, ?)",
@@ -336,7 +337,7 @@ class TestGpuQuotaPause:
         (overnight / "proposal.json").write_text(json.dumps({"title": "x", "code_changes": ""}))
         code, out = _run("execute-round", SLUG)
         assert code == 1 and "weekly GPU quota" in out
-        with sqlite3.connect(overnight / "experiment_log.db") as c:
+        with closing(sqlite3.connect(overnight / "experiment_log.db")) as c, c:
             assert c.execute("SELECT MAX(round_num) FROM experiments").fetchone() == (195,)
 
 
@@ -378,7 +379,7 @@ class TestGpuSessionWait:
         (overnight / "proposal.json").write_text(json.dumps({"title": "x", "code_changes": ""}))
         code, out = _run("execute-round", SLUG)
         assert code == 1 and "GPU sessions are all in use" in out
-        with sqlite3.connect(overnight / "experiment_log.db") as c:
+        with closing(sqlite3.connect(overnight / "experiment_log.db")) as c, c:
             assert c.execute("SELECT MAX(round_num) FROM experiments").fetchone() == (174,)
 
 

@@ -1,5 +1,6 @@
 """Repo auto-run pieces that need no project: settings, approval, the driver wrapper."""
 
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -214,13 +215,13 @@ def test_a_project_left_without_papers_is_told_once_and_retried_hourly(
     root = tmp_path / "repo"
     ua.rf_dir(root).mkdir(parents=True)
     db = ua.rf_dir(root) / "researchforge.db"
-    with sqlite3.connect(db) as c:
+    with closing(sqlite3.connect(db)) as c, c:
         c.execute("CREATE TABLE papers (paper_id TEXT)")
     outcome = {"code": 1}
 
     def fake_search(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
         if outcome["code"] == 0:
-            with sqlite3.connect(db) as c:
+            with closing(sqlite3.connect(db)) as c, c:
                 c.execute("INSERT INTO papers VALUES ('arxiv:2401.00001')")
         return subprocess.CompletedProcess(
             cmd, outcome["code"], "", "Error: arXiv refused the request (HTTP 403) 4 times"

@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
+from contextlib import closing
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -48,7 +49,7 @@ SLACK_LOG = [
 def _project(tmp_path: Path) -> Path:
     art = tmp_path / ".overnight_santa-2026"
     art.mkdir()
-    with sqlite3.connect(art / "experiment_log.db") as conn:
+    with closing(sqlite3.connect(art / "experiment_log.db")) as conn, conn:
         conn.execute(
             "create table experiments (round_num integer, parent_round_num integer, "
             "patch_description text, source_credit text, full_passed integer, "

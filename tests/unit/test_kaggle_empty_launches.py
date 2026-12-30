@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from contextlib import closing
 from datetime import datetime, timedelta
 from pathlib import Path
 from statistics import median
@@ -79,7 +80,7 @@ def _project(tmp_path: Path, max_experiments: int = 20, last_round: int = 0) -> 
     d = tmp_path / ".overnight_demo"
     d.mkdir()
     (d / "overnight_setup.json").write_text(json.dumps({"max_experiments": max_experiments}))
-    with sqlite3.connect(d / "experiment_log.db") as conn:
+    with closing(sqlite3.connect(d / "experiment_log.db")) as conn, conn:
         conn.execute("CREATE TABLE experiments (round_num INTEGER, started_at TEXT)")
         for n in range(1, last_round + 1):
             conn.execute("INSERT INTO experiments VALUES (?, '2026-12-01')", (n,))

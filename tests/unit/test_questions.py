@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -108,7 +109,7 @@ def test_only_plans_still_waiting_ask_for_a_typed_approval(tmp_path: Path) -> No
 
     repo = tmp_path / ".researchforge"
     repo.mkdir()
-    with sqlite3.connect(repo / "researchforge.db") as c:
+    with closing(sqlite3.connect(repo / "researchforge.db")) as c, c:
         c.execute("CREATE TABLE experiment_plans (plan_id TEXT, status TEXT, created_at TEXT)")
         c.executemany(
             "INSERT INTO experiment_plans VALUES (?,?,?)",
@@ -146,7 +147,7 @@ def test_a_waiting_plan_is_approved_only_on_the_typed_word(
 
     repo = tmp_path / ".researchforge"
     repo.mkdir()
-    with sqlite3.connect(repo / "researchforge.db") as c:
+    with closing(sqlite3.connect(repo / "researchforge.db")) as c, c:
         c.execute(
             "CREATE TABLE experiment_plans "
             "(plan_id TEXT, status TEXT, created_at TEXT, record TEXT)"
@@ -188,7 +189,7 @@ def test_comments_travel_with_answers_and_plans_to_the_next_proposal(
     control.respond(d, q.id, "no", comment="the adapter is broken, stop trying LoRA")
     repo = tmp_path / ".researchforge"
     repo.mkdir()
-    with sqlite3.connect(repo / "researchforge.db") as c:
+    with closing(sqlite3.connect(repo / "researchforge.db")) as c, c:
         c.execute(
             "CREATE TABLE experiment_plans "
             "(plan_id TEXT, status TEXT, created_at TEXT, record TEXT)"
@@ -217,7 +218,7 @@ def test_a_competition_has_no_repo_plans_to_approve(tmp_path: Path) -> None:
     d = _project(tmp_path)
     repo = tmp_path / ".researchforge"
     repo.mkdir()
-    with sqlite3.connect(repo / "researchforge.db") as c:
+    with closing(sqlite3.connect(repo / "researchforge.db")) as c, c:
         c.execute(
             "CREATE TABLE experiment_plans "
             "(plan_id TEXT, status TEXT, created_at TEXT, record TEXT)"

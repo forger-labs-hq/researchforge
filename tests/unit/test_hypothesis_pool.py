@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -142,7 +143,7 @@ class TestHistoryAndResume:
         loop = OvernightExperimentLoop.__new__(OvernightExperimentLoop)
         loop.db_path = tmp_path / "experiment_log.db"
         loop._init_database()
-        with sqlite3.connect(loop.db_path) as c:
+        with closing(sqlite3.connect(loop.db_path)) as c, c:
             c.execute(
                 "INSERT INTO experiments (round_num, patch_description, patch_code, "
                 "full_passed, full_metric, full_improved) VALUES (1, 'a', '', 1, 0.2, 1), "
