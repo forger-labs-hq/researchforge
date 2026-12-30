@@ -30,7 +30,7 @@ It reads the competition and your machine, asks where to run (your GPU, Kaggle's
 
 <b>3. Watch it on the dashboard</b>: <code>researchforge dashboard</code>, then open http://localhost:7842. Each round appears with its score beside your best, the leaderboard and the vault, kept or rejected with the reason. When a round beats your best, a <b>Submit?</b> question waits for your yes.
 
-<p align="center"><img src="https://raw.githubusercontent.com/forger-labs-hq/researchforge/main/assets/screenshots/readme-hero.png" alt="The ResearchForge dashboard on the demo project: from a 0.75 baseline, one change kept at 0.90 and two rejected; the selected one scored higher but broke the 200 ms latency budget (p95 432 ms), and the reason is recorded" width="820"><br><sub>The dashboard on <code>researchforge demo</code> (0.4.61): one change kept, two rejected, each with its reason. This one scored higher but broke the latency budget.</sub></p>
+<p align="center"><img src="https://raw.githubusercontent.com/forger-labs-hq/researchforge/main/assets/screenshots/readme-hero.png" alt="The ResearchForge dashboard on the demo project: from a 0.75 baseline, one change kept at 0.90 and two rejected; the selected one scored higher but broke the 200 ms latency budget (p95 432 ms), and the reason is recorded" width="820"><br><sub>One change kept, two rejected: the bigram idea raised F1 to 0.82 but broke the 200 ms latency rule (p95 432 ms), so ResearchForge stopped it at screening. From <code>researchforge demo</code>, offline.</sub></p>
 
 <b>Questions people ask first</b>
 
