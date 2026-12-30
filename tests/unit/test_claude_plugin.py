@@ -4,7 +4,6 @@ import json
 import struct
 from pathlib import Path
 
-from researchforge import __version__
 from researchforge.claude.installer import list_packaged_skills
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -52,16 +51,30 @@ class TestClaudePlugin:
     def test_plugin_source_is_the_plugin_folder(self) -> None:
         assert _plugin_root().resolve() == PLUGIN_DIR.resolve()
 
-    def test_plugin_skills_match_the_packaged_skills(self) -> None:
-        """The plugin carries the same SKILL.md files pip installs (scripts/sync_plugin.py)."""
-        packaged = list_packaged_skills()
-        on_disk = {
-            p.parent.name: p.read_text(encoding="utf-8")
-            for p in (PLUGIN_DIR / "skills").glob("*/SKILL.md")
-        }
-        assert set(on_disk) == set(packaged), "run: python scripts/sync_plugin.py"
-        stale = [name for name in packaged if on_disk[name] != packaged[name]]
-        assert not stale, f"plugin skills out of date: {stale}; run: python scripts/sync_plugin.py"
+    def test_the_plugin_carries_every_packaged_skill(self) -> None:
+        """The same skills by name; their text may run behind the package's until the
+        plugin is published (scripts/sync_plugin.py --publish)."""
+        on_disk = {p.parent.name for p in (PLUGIN_DIR / "skills").glob("*/SKILL.md")}
+        assert on_disk == set(list_packaged_skills()), (
+            "run: python scripts/sync_plugin.py --publish"
+        )
+
+    def test_the_plugin_folder_is_what_was_published(self) -> None:
+        """A change to the plugin's skills moves its version, through --publish only."""
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(
+            "sync_plugin", REPO_ROOT / "scripts" / "sync_plugin.py"
+        )
+        assert spec and spec.loader
+        sync = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(sync)
+        record = json.loads((REPO_ROOT / "scripts" / "plugin_published.json").read_text())
+        manifest = json.loads((PLUGIN_DIR / ".claude-plugin" / "plugin.json").read_text())
+        assert record["skills_sha256"] == sync.skills_digest(sync.in_plugin()), (
+            "the plugin's skills changed without a publish: python scripts/sync_plugin.py --publish"
+        )
+        assert record["version"] == manifest["version"]
 
     def test_plugin_folder_holds_only_files_the_directory_accepts(self) -> None:
         bad = [
@@ -86,10 +99,9 @@ class TestClaudePlugin:
         manifest = json.loads((PLUGIN_DIR / ".claude-plugin" / "plugin.json").read_text())
         assert set(manifest) - known == set()
 
-    def test_manifest_version_matches_the_package(self) -> None:
+    def test_manifest_names_the_plugin(self) -> None:
         manifest = json.loads((PLUGIN_DIR / ".claude-plugin" / "plugin.json").read_text())
         assert manifest["name"] == "researchforge"
-        assert manifest["version"] == __version__
 
     def test_icon_is_a_square_png_the_directory_accepts(self) -> None:
         icon = PLUGIN_DIR / ".claude-plugin" / "icon.png"
