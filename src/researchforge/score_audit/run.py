@@ -11,6 +11,17 @@ from researchforge.score_audit.models import AuditReport, Finding, FindingStatus
 _MAX_EVIDENCE = 6
 
 
+def _capped(lines: list[str]) -> list[str]:
+    """At most _MAX_EVIDENCE lines, and a last one saying how many were left out.
+
+    Enveda's audit said "7 of 7 rounds" and listed 6, with nothing to say a seventh
+    existed (0.4.63).
+    """
+    if len(lines) <= _MAX_EVIDENCE:
+        return lines
+    return [*lines[:_MAX_EVIDENCE], f"… and {len(lines) - _MAX_EVIDENCE} more"]
+
+
 def _num(v: float) -> str:
     """A score as Kaggle shows it: four decimals between 0 and 1, else as it is."""
     return f"{v:.4f}" if 0.0 <= v <= 1.0 else f"{v:g}"
@@ -94,8 +105,8 @@ def _no_leak_pattern(scan: split_code.SplitScan, where: str) -> Finding:
     patient or a user). Only a group-aware (or time-ordered) split earns ✅.
     """
     read = f"{len(scan.files)} file(s) read"
-    unreadable = [f"unreadable: {u}" for u in scan.unreadable[:_MAX_EVIDENCE]]
-    at = [f"{c.file}:{c.line} {c.call}" for c in scan.splits[:_MAX_EVIDENCE]]
+    unreadable = _capped([f"unreadable: {u}" for u in scan.unreadable])
+    at = _capped([f"{c.file}:{c.line} {c.call}" for c in scan.splits])
     grouped = [c for c in scan.splits if c.grouped]
     rows = [c for c in scan.splits if not c.grouped]
     if grouped and not rows:
@@ -447,10 +458,13 @@ def _leaderboard_finding(d: Path) -> Finding:
                 "something the leaderboard doesn't (a leak, another metric, or a "
                 "validation set unlike the test set)." + rho_text + share
             ),
-            evidence=[
-                f"R{p.round_num} ({p.date[:16]}): local {_num(p.local)}, public {_num(p.public)}"
-                for p in cmp.beyond[:_MAX_EVIDENCE]
-            ],
+            evidence=_capped(
+                [
+                    f"R{p.round_num} ({p.date[:16]}): local {_num(p.local)}, "
+                    f"public {_num(p.public)}"
+                    for p in cmp.beyond
+                ]
+            ),
         )
     if rho is not None and len(cmp.pairs) >= 5 and rho < 0.3 and spread_matters:
         return Finding(
@@ -542,7 +556,7 @@ def _noise_finding(root: Path, has_repo: bool, kdirs: list[Path]) -> Finding:
                 "a different draw of eval rows would move it is still unknown: have the "
                 "benchmark write row_scores.json (one score per eval row) next to its result."
             ),
-            evidence=[f"{n.source}: stdev 0, score {n.mean:.4g}" for n in recorded[:_MAX_EVIDENCE]],
+            evidence=_capped([f"{n.source}: stdev 0, score {n.mean:.4g}" for n in recorded]),
         )
     if spreads:
         widest = max(spreads, key=lambda n: n.stdev)
@@ -551,10 +565,9 @@ def _noise_finding(root: Path, has_repo: bool, kdirs: list[Path]) -> Finding:
             status=FindingStatus.OK,
             title=f"Run-to-run spread measured: up to {widest.stdev:.4g} ({widest.source})",
             detail=("A gain smaller than about twice this spread can't be told from luck."),
-            evidence=[
-                f"{n.source}: stdev {n.stdev:.4g}, mean {n.mean:.4g}"
-                for n in spreads[:_MAX_EVIDENCE]
-            ],
+            evidence=_capped(
+                [f"{n.source}: stdev {n.stdev:.4g}, mean {n.mean:.4g}" for n in spreads]
+            ),
         )
     detail = (
         "Nothing was measured more than once, so a small gain can't be told from luck. "
@@ -582,9 +595,7 @@ def _screening_finding(root: Path) -> Finding | None:
     if not agree.pairs:
         return None
     n = len(agree.pairs)
-    evidence = [
-        f"{name}: screen {s:.4g}, full {f:.4g}" for name, s, f in agree.pairs[:_MAX_EVIDENCE]
-    ]
+    evidence = _capped([f"{name}: screen {s:.4g}, full {f:.4g}" for name, s, f in agree.pairs])
     if agree.rho is None or n < screening.MIN_PAIRS:
         return Finding(
             check="screening vs full",
@@ -638,10 +649,9 @@ def _grader_finding(spec_files: list[repo.ScoreFile]) -> Finding:
         check="grader safety",
         status=FindingStatus.OK,
         title="No experiment may change the benchmark, its tests or its result file",
-        evidence=[
-            f"{f.path} ({f.role}): an experiment can't change it"
-            for f in spec_files[:_MAX_EVIDENCE]
-        ],
+        evidence=_capped(
+            [f"{f.path} ({f.role}): an experiment can't change it" for f in spec_files]
+        ),
     )
 
 
