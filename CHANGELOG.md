@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.63 — The audit says when it shortened a list (2026-12-30)
+
 ## 0.4.62 — The overnight skill describes today's flows; the plugin publishes on its own schedule (2026-12-30)
 
 - **The overnight skill describes today's flows.** An approved submission is queued
