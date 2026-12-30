@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.65 — kaggle novelty: has someone already done this? (2026-12-30)
+
 - **`researchforge kaggle novelty`: has someone already done this?** (roadmap 3.3)
   An idea is checked against what was public, and what we had tried, before it ran.
   The verdict is `public_rerun` (runs a public notebook's code; copy budget),
