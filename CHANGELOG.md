@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.66 — A child is judged against its parent on the same rows (2026-12-30)
+
 - **A child is judged against its parent on the same rows** (roadmap 3.1, part A).
   The noise floor RF used was unpaired: how much a score moves on a different draw of
   rows. On Spooky that floor (2 × 0.011 log loss) called 18 of 19 child-vs-parent
