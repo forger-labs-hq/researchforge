@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## 0.4.74 — health --auto: the repo loop on the top tasks, within a budget (2026-12-30)
+
+- **`researchforge health --auto --max-rounds N`** (roadmap 8.5). Below the
+  threshold, proposing stays the default. `--auto` adds the top three tasks to the
+  project as hypotheses (each with its finding as evidence), turns on repository
+  auto-run with at most N rounds today, and starts one launch through the usual
+  gates. It refuses without `--max-rounds`. The approval mode is never changed: with
+  "ask", the default, every plan still waits for Approve plan. Each fix is judged like
+  any experiment, and a human merges. Not yet run end to end on RF's pre-#79 commit or
+  networkx: those acceptance runs need the person's yes.
+
 ## 0.4.73 — The demo keeps its closing bracket (2026-12-30)
 
 - **Two of RF's own tests no longer depend on luck.** The ablation (0.4.70) and
