@@ -47,6 +47,16 @@ def health_command(
     reruns: Annotated[
         int, typer.Option("--reruns", help="How many times each test is re-run (--deep)")
     ] = 20,
+    auto: Annotated[
+        bool,
+        typer.Option(
+            "--auto", help="Below the threshold, start the repo loop on the top tasks (8.5)"
+        ),
+    ] = False,
+    max_rounds: Annotated[
+        int | None,
+        typer.Option("--max-rounds", help="With --auto: the most rounds it may run today"),
+    ] = None,
 ) -> None:
     """Score this repository on what's lacking: tests (with ResourceWarnings), eval
     integrity, the hygiene tools it already configures, and known-vulnerable
@@ -72,6 +82,10 @@ def health_command(
         report.checks.append(deep_tier.check_performance(path.resolve()))
         report.checks.append(deep_tier.check_new_majors(path.resolve()))
     proposed = hooks.below_threshold(path.resolve(), report)
+    if auto:
+        from researchforge.health import auto as auto_mode
+
+        typer.echo(f"--auto: {auto_mode.start(path.resolve(), report, max_rounds)}")
     if hook:  # after a pull, from the post-merge hook: one line to the terminal
         _tell_terminal(path.resolve(), report, proposed)
         return
