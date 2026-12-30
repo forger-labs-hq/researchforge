@@ -4,17 +4,27 @@
 
 <h1>ResearchForge</h1>
 
-<p><strong>Run experiments on your code overnight. Keep only what beats the baseline.</strong></p>
+<p><strong>A refereed overnight experiment loop for Kaggle competitions and your repositories.</strong></p>
 
-<img src="https://raw.githubusercontent.com/forger-labs-hq/researchforge/main/assets/demo/quickstart.gif" alt="A real terminal run of pip install researchforge &amp;&amp; researchforge demo: it keeps one change (F1 0.75 to 0.90) and rejects two, one for breaking the 200 ms latency budget and one for making F1 worse" width="780">
+<p>Every round is measured against your best and kept only if it holds up:<br>
+<b>noise bars</b> on every score · a <b>vault</b> of held-back rows (a <b>holdout</b> for repos) · a <b>leak audit</b> of your validation split · <b>whose work</b> each score is (public notebook, blend or your own) · a <b>shake-up warning</b> before the deadline · suggested <b>final picks</b> · <b>every failed idea recorded</b> with its reason · <b>nothing submitted or shipped without your yes</b>.</p>
 
-<p><code>pip install researchforge &amp;&amp; researchforge demo</code><br><sub>A real run, recorded as it printed. One minute, no GPU, no API key, no Kaggle account.</sub></p>
+<img src="https://raw.githubusercontent.com/forger-labs-hq/researchforge/main/assets/screenshots/readme-hero.png" alt="The ResearchForge dashboard's Runs page: each round with its score beside the leaderboard and the vault, kept or rejected, with the reason" width="820">
 
-<p>⭐ If ResearchForge saves you a night of babysitting experiments, <a href="https://github.com/forger-labs-hq/researchforge">a star</a> helps other researchers find it.</p>
+<table>
+<tr><th>Claude Code</th><th>Cursor</th><th>Terminal</th></tr>
+<tr>
+<td><code>researchforge claude install --user</code><br>then <code>/overnight &lt;competition-url&gt;</code></td>
+<td><code>researchforge cursor install --user</code><br>then <code>@overnight &lt;competition-url&gt;</code></td>
+<td>an API key, or a local model with <a href="https://ollama.com">Ollama</a><br>then <code>researchforge kaggle overnight &lt;competition-url&gt;</code></td>
+</tr>
+</table>
 
-<p>Results we publish, including the losses: <a href="https://www.researchforgehq.com/benchmarks">MLE-bench, where plain Claude Code still leads</a> · <a href="https://www.researchforgehq.com/blog/kaggle-standings-december-2026">our Kaggle standings, December 2026</a></p>
+<p><code>pip install researchforge</code> first (Python 3.12+ and git). Not ready to point it at anything? <code>researchforge demo</code> runs the whole loop on a toy project in a minute, with no GPU, API key or Kaggle account.</p>
 
-<p>Give it a Kaggle competition or your repository before bed. On Kaggle it keeps your score current: every hour it finds the public notebooks scoring above you and turns them into rounds, then auto-run keeps experimenting on top of them. On your repository, an AI proposes experiments and ResearchForge measures each one against a frozen baseline, keeping only real wins. Nothing is submitted or shipped without your yes. Inspired by https://github.com/karpathy/autoresearch . </p>
+<p><a href="https://github.com/forger-labs-hq/researchforge/discussions/126">Ask about your audit result</a> · <a href="https://www.researchforgehq.com/guides/kaggle-tools">How it compares with other Kaggle tools</a> · <a href="https://www.researchforgehq.com/blog/kaggle-standings-december-2026">Our Kaggle standings, December 2026</a> · <a href="https://www.researchforgehq.com/benchmarks">MLE-bench results, where plain Claude Code still leads</a></p>
+
+<p>⭐ If it saves you a night of babysitting experiments, <a href="https://github.com/forger-labs-hq/researchforge">a star</a> helps other people find it. Built by a solo founder; inspired by <a href="https://github.com/karpathy/autoresearch">karpathy/autoresearch</a>.</p>
 
 <p>
   <a href="https://pypi.org/project/researchforge/"><img src="https://img.shields.io/pypi/v/researchforge?color=7C3AED&label=PyPI" alt="PyPI"></a>
@@ -43,6 +53,8 @@ https://github.com/user-attachments/assets/4ac96b88-c16d-4332-a660-534ccc3bdec1
 pip install researchforge
 researchforge demo
 ```
+
+<img src="https://raw.githubusercontent.com/forger-labs-hq/researchforge/main/assets/demo/quickstart.gif" alt="A real terminal run of pip install researchforge &amp;&amp; researchforge demo: it keeps one change (F1 0.75 to 0.90) and rejects two, one for breaking the 200 ms latency budget and one for making F1 worse" width="780">
 
 It copies a small sentiment classifier into `./researchforge-demo`, approves its contract (raise F1, keep p95 latency at or under 200 ms), freezes the baseline, and tests three changes, each in its own git worktree. This is the real funnel a project uses, and the numbers are the same on every machine:
 
