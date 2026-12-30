@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.69 — Ideas from where the model is wrong (2026-12-30)
+
 - **Ideas from where the model is wrong** (roadmap 3.2). Inside the Kaggle notebook,
   the vault now scores its held-back rows group by group: each value of a column with
   few values, and the quartiles of numeric columns and of text lengths. Only a table
