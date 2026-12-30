@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+## 0.4.77 — Per-row scores are kept for benchmarks that run here (2026-12-30)
+
+- **Per-row scores are kept for benchmarks that run on this machine** (3.1-A, option 3,
+  the person's default). Each run keeps its `row_scores.json` next to its result, so
+  later runs are compared with it row by row (0.4.66's paired noise), and the baseline's
+  row-level floor (1.4) now works as designed: before, it was lost with the worktree. A
+  command that hands the benchmark to Colab, Kaggle or another host (`colab_run`,
+  `kaggle`, `ssh`, cloud CLIs) keeps nothing per-row. Its rows stay where they were
+  scored, and only a `paired` block it writes itself comes back. In a test, a change
+  0.002 better on every row is now kept; the old unpaired floor (about 2 × 0.007) would
+  have rejected it as noise.
+- **RF's own stop test can't leave a process running.** One of its launch children,
+  which ignores SIGTERM on purpose, outlived a test run from 1 Dec to 30 Dec. Now every
+  child's process group is killed at teardown, whether the test passes or fails.
+
 ## 0.4.76 — Queued submissions are paced; RF backs off on 429 (2026-12-30)
 
 - **Queued submissions are paced, and RF backs off when Kaggle says "too many
