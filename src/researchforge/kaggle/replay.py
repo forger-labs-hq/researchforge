@@ -70,7 +70,10 @@ def refusal(art: Path) -> str:
 
 def _slug(competition: str, round_num: int) -> str:
     tag = hashlib.md5(f"{competition}{round_num}{time.time()}".encode()).hexdigest()[:6]
-    return re.sub(r"[^a-z0-9-]", "-", f"rf-replay-{competition[:24]}-r{round_num}-{tag}".lower())
+    raw = re.sub(r"[^a-z0-9-]", "-", f"rf-replay-{competition[:24]}-r{round_num}-{tag}".lower())
+    # Kaggle folds repeated hyphens, so a slug with "--" is pushed under another name and
+    # every later status call asks for a notebook that doesn't exist.
+    return re.sub(r"-{2,}", "-", raw).strip("-")
 
 
 def _notebook(
@@ -149,21 +152,8 @@ def record(art: Path, entry: dict[str, Any]) -> None:
     atomic_write_json(art / REPLAYS_FILE, {"replays": runs})
 
 
-def replay(
-    art: Path, competition: str, round_num: int, *, gpu: bool = False, minutes: int = 120
-) -> dict[str, Any]:
-    """Run the replay and record it. Returns the entry written to replays.json."""
-    from researchforge.kaggle.api import (
-        KaggleAPIError,
-        poll_kernel_until_complete,
-        push_kernel_versioned,
-    )
-
-    why = refusal(art)
-    if why:
-        raise ValueError(why)
-    started = time.monotonic()
-    entry: dict[str, Any] = {
+def _entry(round_num: int, gpu: bool) -> dict[str, Any]:
+    return {
         "round": round_num,
         "at": datetime.now().isoformat(timespec="seconds"),
         "compute": "kaggle_gpu" if gpu else "kaggle_cpu",
@@ -174,6 +164,49 @@ def replay(
         "idea": None,
         "framing": "acceptance replay: an idea from the vault's errors, not a score claim",
     }
+
+
+def collect(
+    art: Path, round_num: int, ref: str, *, gpu: bool = False, minutes: int = 120
+) -> dict[str, Any]:
+    """Wait for a pushed replay notebook, read its vault line and record the result.
+
+    Also how a replay is picked up later (``--collect REF``): after a timeout, a sleep, or
+    a poll that lost its notebook.
+    """
+    from researchforge.kaggle.api import poll_kernel_until_complete
+
+    why = refusal(art)
+    if why:
+        raise ValueError(why)
+    started = time.monotonic()
+    entry = {**_entry(round_num, gpu), "kernel_ref": ref}
+    status = poll_kernel_until_complete(ref, timeout_seconds=minutes * 60, poll_interval_seconds=60)
+    entry["minutes"] = round((time.monotonic() - started) / 60, 1)
+    if not status.startswith("complete"):
+        entry.update(status="not complete", detail=status[:300])
+        record(art, entry)
+        return entry
+    found, detail = _vault_from_log(ref)
+    entry["vault"] = found
+    if found is not None:
+        entry["status"] = f"vault {found.get('status')}"
+        entry["idea"] = idea(art, round_num, found)
+    else:
+        entry.update(status="no vault result", detail=detail)
+    record(art, entry)
+    return entry
+
+
+def replay(
+    art: Path, competition: str, round_num: int, *, gpu: bool = False, minutes: int = 120
+) -> dict[str, Any]:
+    """Run the replay and record it. Returns the entry written to replays.json."""
+    from researchforge.kaggle.api import KaggleAPIError, push_kernel_versioned
+
+    why = refusal(art)
+    if why:
+        raise ValueError(why)
     with tempfile.TemporaryDirectory() as tmp:
         kernel_dir = Path(tmp) / _slug(competition, round_num)
         kernel_dir.mkdir()
@@ -181,23 +214,11 @@ def replay(
         try:
             ref, _version = push_kernel_versioned(kernel_dir)
         except KaggleAPIError as exc:
-            entry.update(status="push failed", detail=str(exc)[:300])
+            entry = {**_entry(round_num, gpu), "status": "push failed", "detail": str(exc)[:300]}
             record(art, entry)
             return entry
-    entry["kernel_ref"] = ref
-    status = poll_kernel_until_complete(ref, timeout_seconds=minutes * 60, poll_interval_seconds=60)
-    entry["minutes"] = round((time.monotonic() - started) / 60, 1)
-    if not status.startswith("complete"):
-        entry.update(status="not complete", detail=status[:300])
-    found, detail = _vault_from_log(ref)
-    entry["vault"] = found
-    if found is not None:
-        entry["status"] = entry["status"] or f"vault {found.get('status')}"
-        entry["idea"] = idea(art, round_num, found)
-    else:
-        entry.update(status=entry["status"] or "no vault result", detail=entry["detail"] or detail)
-    record(art, entry)
-    return entry
+    print(f"Pushed {ref}; waiting up to {minutes} min (collect later: --collect {ref})", flush=True)
+    return collect(art, round_num, ref, gpu=gpu, minutes=minutes)
 
 
 def lines(entry: dict[str, Any]) -> list[str]:

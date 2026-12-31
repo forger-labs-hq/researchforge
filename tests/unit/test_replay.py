@@ -172,3 +172,21 @@ def test_a_renamed_competition_metric_is_found_by_its_prefix(
     listing["out"] += "metric/casmi-top-1,CASMI: Top 1\n"  # two candidates: take neither
     assert vault.kaggle_metric_code("CASMI: Mean Average Precision") == ""
     assert vault.kaggle_metric_code("Mean Average Precision") == ""  # no prefix to go on
+
+
+def test_a_long_name_never_has_a_double_hyphen_kaggle_would_fold() -> None:
+    slug = replay._slug("enveda-CASMI26-molecule-id-mass-spectra", 87)
+    assert "--" not in slug and slug.startswith("rf-replay-enveda-casmi26-molecule-r87-")
+
+
+def test_a_pushed_replay_is_collected_later(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    art = _project(tmp_path, "2017-12-15 23:59:00")
+    _kaggle(monkeypatch, f"RF_VAULT {json.dumps(MEASURED)}\n")
+    entry = replay.collect(art, 7, "me/rf-replay-spooky-r7-abc123")
+    assert entry["kernel_ref"] == "me/rf-replay-spooky-r7-abc123"
+    assert entry["status"] == "vault measured" and entry["idea"] is not None
+    monkeypatch.setattr(api, "poll_kernel_until_complete", lambda *a, **k: "timeout (x)")
+    late = replay.collect(art, 7, "me/rf-replay-spooky-r7-abc123", minutes=1)
+    assert late["status"] == "not complete" and late["vault"] is None

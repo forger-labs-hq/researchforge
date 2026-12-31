@@ -1376,6 +1376,10 @@ def replay_round_cmd(
     round_num: Annotated[int, typer.Argument(help="The recorded round to replay")],
     gpu: Annotated[bool, typer.Option("--gpu", help="Run on Kaggle GPU (default: CPU)")] = False,
     minutes: Annotated[int, typer.Option("--minutes", help="Wait at most this long")] = 120,
+    collect: Annotated[
+        str,
+        typer.Option("--collect", help="Pick up a replay notebook already pushed (its ref)"),
+    ] = "",
     json_out: JsonOption = False,
 ) -> None:
     """Replay a recorded round of an ENDED competition with the vault (M-E acceptance).
@@ -1393,7 +1397,11 @@ def replay_round_cmd(
     art = _artifacts(competition)
     slug = OvernightOrchestrator._parse_slug(competition)
     try:
-        entry = replay.replay(art, slug, round_num, gpu=gpu, minutes=minutes)
+        entry = (
+            replay.collect(art, round_num, collect, gpu=gpu, minutes=minutes)
+            if collect
+            else replay.replay(art, slug, round_num, gpu=gpu, minutes=minutes)
+        )
     except ValueError as exc:
         typer.echo(f"Not replayed: {exc}", err=True)
         raise typer.Exit(1) from None

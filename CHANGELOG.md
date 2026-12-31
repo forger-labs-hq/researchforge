@@ -9,7 +9,8 @@
   competition ended (the vault's error groups, 3.2) can now be measured on its real
   rounds. The round's recorded code runs again in a private Kaggle notebook, wrapped in
   the vault, and the vault's worst error group becomes one idea. Kaggle CPU by default;
-  `--gpu` keeps the round's recorded GPU machine.
+  `--gpu` keeps the round's recorded GPU machine. `--collect <ref>` picks up a replay
+  notebook already pushed (after a timeout or a sleep).
   - Ended competitions only. An open one is refused: real rounds use `execute-round`,
     whose "ended" guard is unchanged.
   - Nothing is submitted, offered or queued. Only the notebook's log is downloaded, read
