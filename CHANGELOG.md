@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.80 — Replay an ended competition's round with the vault (2026-12-31)
+
 - **`researchforge kaggle replay-round <competition> <round>`: measure an ended
   competition's recorded round again (M-E acceptance, route A).** Features built after a
   competition ended (the vault's error groups, 3.2) can now be measured on its real
