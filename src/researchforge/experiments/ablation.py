@@ -5,7 +5,11 @@
   ancestors' patches included), re-measured as the control;
 - one variant per part with that part taken out.
 
-A part is a changed file, or a hunk when only one file changed. The plan goes through
+A part is a changed file, or a hunk when only one file changed. When that is one
+Python file whose hunks can't divide it (fewer than 3, or one holding almost all of
+it), the parts are read from the code instead (``split_python``): each member of a
+returned ensemble list, and each changed definition reverted to the baseline's; a
+part that can't run on its own is left out and named. The plan goes through
 the normal import, approval and run, so nothing runs without the person's yes, and on
 the same compute as every other run.
 
@@ -122,6 +126,36 @@ def without(full: str, index: int, cut: str) -> str:
     return header + "".join(h for i, h in enumerate(hunks) if i != index)
 
 
+def _finer(
+    repo_root: Path, baseline_commit: str, full: str
+) -> tuple[list[Part], list[str], list[str]] | None:
+    """Parts read from the code when one Python file's hunks can't divide the change.
+
+    Returns (parts, their variant patches, the parts left out and why), or None.
+    """
+    import subprocess
+
+    from researchforge.experiments import split_python
+
+    path = split_python.one_python_file(full)
+    if not path or not baseline_commit:
+        return None
+    shown = subprocess.run(
+        ["git", "-C", str(repo_root), "show", f"{baseline_commit}:{path}"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    base = shown.stdout if shown.returncode == 0 else ""  # a new file: nothing to revert to
+    try:
+        new = split_python.applied(base, full, path)
+        pieces, skipped = split_python.python_parts(base, new)
+    except (subprocess.CalledProcessError, SyntaxError, ValueError):
+        return None
+    found = [Part(label, "") for label, _ in pieces]
+    return found, [split_python.diff(path, base, v) for _, v in pieces], skipped
+
+
 def plan_ablation(
     conn: sqlite3.Connection, repo_root: Path, experiment_id: str, staging: Path
 ) -> tuple[Path, list[str]]:
@@ -130,13 +164,20 @@ def plan_ablation(
 
     Returns the plan file and the parts it switches off, in variant order.
     """
-    from researchforge.storage.experiment_repository import get_experiment
+    from researchforge.storage.experiment_repository import get_experiment, get_plan
 
     experiment = get_experiment(conn, experiment_id)
     if experiment is None:
         raise AblationError(f"no experiment {experiment_id}")
     full = full_patch(conn, repo_root, experiment_id)
     found, cut = parts(full)
+    variants = [without(full, i, cut) for i in range(len(found))]
+    skipped: list[str] = []
+    plan = get_plan(conn, experiment.plan_id)
+    finer = _finer(repo_root, plan.baseline_commit if plan else "", full)
+    if finer is not None and len(finer[0]) >= 2:
+        found, variants, skipped = finer
+        cut = "code"
     if len(found) < 2:
         raise AblationError(
             f"{experiment_id}'s change is one piece (one file, one hunk): there is nothing "
@@ -158,9 +199,7 @@ def plan_ablation(
     ]
     for i, part in enumerate(found):
         key = f"without-{i + 1}"
-        (staging / "patches" / f"{stem}-{key}.patch").write_text(
-            without(full, i, cut), encoding="utf-8"
-        )
+        (staging / "patches" / f"{stem}-{key}.patch").write_text(variants[i], encoding="utf-8")
         label = part.label.replace("'", "")
         lines += [
             f"  - key: {key}",
@@ -171,7 +210,14 @@ def plan_ablation(
     plan_file = staging / f"{stem}.yaml"
     plan_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
     (staging / f"{stem}.json").write_text(
-        json.dumps({"experiment": experiment_id, "cut": cut, "parts": [p.label for p in found]}),
+        json.dumps(
+            {
+                "experiment": experiment_id,
+                "cut": cut,
+                "parts": [p.label for p in found],
+                "left_out": skipped,
+            }
+        ),
         encoding="utf-8",
     )
     return plan_file, [p.label for p in found]

@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+## 0.4.82 — Ablation reads parts from the code (2027-01-01)
+
+- **Ablation reads the parts from the code when the hunks can't divide a change.** A
+  winner that rewrites one file is often one or two hunks: Spooky seed1's exp-019 was
+  2, with almost all its new code in the first, so `experiment ablate` could only
+  compare "everything" with "nothing". When the change is one Python file with fewer
+  than 3 hunks, or one hunk holding almost all of it, the parts now are:
+  - each member of a list or tuple a function returns, when it has 3 or more (an
+    ensemble's members: exp-019's seven stack bases);
+  - each function, class or constant the baseline also has and the winner changed,
+    switched off by putting the baseline's version back.
+
+  Each variant must compile and use no name it no longer defines before it is
+  planned. A part that can't run on its own is left out, and `experiment ablate` names
+  it and says why. At most 12 parts.
 ## 0.4.81 — Wait for private scores, then ask once (2027-01-01)
 
 - **After the deadline, RF waits for the private scores, then asks once.** A
