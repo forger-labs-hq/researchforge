@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.84 — An unjudged ablation says so (2027-01-01)
+
 - **An ablation with no noise measured no longer reads as a finding.** Its one-line
   summary said "No single part of exp-019 carries its score beyond the noise" when no
   noise had been measured, so nothing had been judged (Spooky exp-019, 1 Jan). It now
