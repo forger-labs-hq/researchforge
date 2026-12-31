@@ -9,12 +9,16 @@ its pass rate. One that failed every time is broken, not flaky, and the fast tie
 already says so. One that passed every time is reported as not flaky, with the run
 count, so a suspicion can be cleared rather than left open.
 
-Performance against the stored baseline and "what's new" in dependencies and papers
-are the deep tier's other parts (to come).
+The deep tier's other parts: performance against the stored baseline, new major
+versions of dependencies, deprecations the tests hit, and new papers on the repo's
+topic (information only, never scored).
 """
 
 from __future__ import annotations
 
+import contextlib
+import json
+import re
 import time
 from pathlib import Path
 
@@ -249,3 +253,179 @@ def check_new_majors(root: Path, fetch: object = None) -> Check:
         findings,
         took,
     )
+
+
+# ---------------------------------------------------------------------------
+# What's new: deprecations the tests hit, and new papers on the repo's topic
+# ---------------------------------------------------------------------------
+
+DEPRECATION_SECONDS = 1800
+_WARNED = re.compile(
+    r"^\s*(?P<where>\S+?):(?P<line>\d+): (?P<kind>DeprecationWarning|PendingDeprecationWarning|"
+    r"FutureWarning): (?P<msg>.+?)\s*$",
+    re.M,
+)
+
+
+def _own(root: Path, where: str) -> bool:
+    """A location in the repo's own code (not a dependency, not a virtualenv)."""
+    if any(part in where for part in ("site-packages", "dist-packages", "/.venv/", "/venv/")):
+        return False
+    path = Path(where)
+    try:
+        return not path.is_absolute() or path.resolve().is_relative_to(root.resolve())
+    except OSError:
+        return False
+
+
+def deprecations(root: Path, text: str) -> tuple[list[str], list[str]]:
+    """(the repo's own deprecated calls, the dependencies' own), counted and ranked."""
+    from collections import Counter
+
+    seen: Counter[tuple[bool, str, str, str]] = Counter()
+    for m in _WARNED.finditer(text):
+        where = m["where"]
+        rel = where
+        with contextlib.suppress(ValueError, OSError):
+            rel = str(Path(where).resolve().relative_to(root.resolve()))
+        seen[(_own(root, where), m["kind"], m["msg"][:160], f"{rel}:{m['line']}")] += 1
+    own: list[str] = []
+    deps: list[str] = []
+    for (mine, kind, msg, at), n in seen.most_common():
+        line = f"{kind} at {at} ({n}×): {msg}"
+        (own if mine else deps).append(line)
+    return own, deps
+
+
+def check_deprecations(root: Path, seconds: int = DEPRECATION_SECONDS) -> Check:
+    """Run the tests once with deprecation warnings shown; list what they hit.
+
+    A deprecated API the repo's own code calls is a task: it breaks when the dependency
+    removes it. A warning raised inside a dependency is listed for information only.
+    """
+    name, section = "deprecations", "what's new"
+    base = test_command(root)
+    if base is None or "pytest" not in " ".join(base):
+        return Check(name, section, "skipped", "the tests aren't pytest")
+    flags = ["-W", "default::DeprecationWarning", "-W", "default::PendingDeprecationWarning"]
+    cmd = [*base, *flags, "-W", "default::FutureWarning", "-p", "no:randomly"]
+    env = {"PYTHONPATH": str(root / "src")} if (root / "src").is_dir() else None
+    t0 = time.time()
+    code, out = _run(cmd, root, seconds, env)
+    took = round(time.time() - t0, 1)
+    if code is None:
+        return Check(
+            name, section, "skipped", f"the tests took over {seconds // 60} min", seconds=took
+        )
+    own, deps = deprecations(root, out)
+    findings = own[:10] + [f"(in a dependency) {d}" for d in deps[:5]]
+    summary = (
+        f"{len(own)} deprecated call(s) in this repo's code"
+        + (f", {len(deps)} inside dependencies (not this repo's to fix)" if deps else "")
+        if own or deps
+        else "the tests hit no deprecation warning"
+    )
+    return Check(name, section, "failed" if own else "passed", summary, findings, took)
+
+
+PAPERS_FILE = "health_papers.json"
+PAPERS_DAYS = 30
+PAPERS_MAX = 5
+_STOP_WORDS = (
+    "a an and are as at be by for from has in into is it its of on or that the this to with "
+    "using use improve improving make makes your our their via based new"
+)
+_STOP = frozenset(_STOP_WORDS.split())
+
+
+def topic(root: Path) -> tuple[str, str]:
+    """(what the repo is about, where that came from).
+
+    ``papers:`` in ``.researchforge/health.yaml`` first (the person's own words), then
+    the package's keywords, the contract's objective and the package description.
+    """
+    import yaml
+
+    from researchforge.health.checks import _pyproject
+    from researchforge.health.hooks import SETTINGS
+    from researchforge.score_audit import repo
+
+    try:
+        own = (yaml.safe_load((root / SETTINGS).read_text(encoding="utf-8")) or {}).get("papers")
+    except (OSError, yaml.YAMLError, AttributeError):
+        own = None
+    if isinstance(own, str) and own.strip():
+        return own.strip(), "health.yaml"
+    project = _pyproject(root).get("project", {})
+    keywords = [str(k) for k in project.get("keywords") or [] if str(k).strip()]
+    if keywords:
+        return " ".join(keywords), "the package keywords"
+    spec, _ = repo.load_contract(root)
+    if spec is not None and spec.objective.description:
+        return str(spec.objective.description).strip(), "the contract's objective"
+    return str(project.get("description") or "").strip(), "the package description"
+
+
+def _words(text: str) -> list[str]:
+    found = re.findall(r"[a-z][a-z0-9]{2,}", text.lower())
+    return list(dict.fromkeys(w for w in found if w not in _STOP))
+
+
+def _query(text: str) -> str:
+    return " AND ".join(f"abs:{w}" for w in _words(text)[:3])
+
+
+def _relevant(paper: object, words: list[str]) -> bool:
+    """Every search word in the title or abstract (arXiv's own match is loose)."""
+    text = f"{getattr(paper, 'title', '')} {getattr(paper, 'abstract', '')}".lower()
+    return all(w in text for w in words)
+
+
+def check_new_papers(root: Path, search: object = None, today: object = None) -> Check:
+    """New arXiv papers on the repo's topic since the last look (30 days the first time).
+
+    Information, never scored and never a task: titles and links to read. arXiv's free
+    API, no key and no AI; at most 5 papers.
+    """
+    from datetime import date, timedelta
+
+    from researchforge.health.checks import cache_dir
+
+    name, section = "new papers", "what's new"
+    about, source = topic(root)
+    query = _query(about)
+    if not query:
+        return Check(
+            name,
+            section,
+            "skipped",
+            "nothing to search for: set papers: in .researchforge/health.yaml",
+        )
+    now = today if isinstance(today, date) else date.today()
+    state_path = cache_dir(root) / PAPERS_FILE
+    try:
+        last = date.fromisoformat(json.loads(state_path.read_text())["checked"])
+    except (OSError, ValueError, KeyError, TypeError):
+        last = now - timedelta(days=PAPERS_DAYS)
+    t0 = time.time()
+    try:
+        if callable(search):
+            found = search(query, last)
+        else:
+            from researchforge.research.arxiv_client import ArxivClient
+
+            found = ArxivClient(submitted_since=last).search(query, max_results=4 * PAPERS_MAX)
+    except Exception as exc:  # offline or refused: try again next time
+        return Check(name, section, "skipped", f"arXiv unreachable ({type(exc).__name__})")
+    state_path.parent.mkdir(parents=True, exist_ok=True)
+    state_path.write_text(json.dumps({"checked": now.isoformat(), "query": query}))
+    words = _words(about)[:3]
+    kept = [p for p in found if _relevant(p, words)][:PAPERS_MAX]
+    lines = [f"{p.title[:120]} ({p.published_at:%d %b %Y}): {p.source_url}" for p in kept]
+    on = f"{' '.join(words)!r} (from {source}; change it with papers: in health.yaml)"
+    summary = (
+        f"{len(lines)} new paper(s) since {last:%d %b} on {on}, to read; not scored"
+        if lines
+        else f"no new paper since {last:%d %b} on {on}"
+    )
+    return Check(name, section, "skipped", summary, lines, round(time.time() - t0, 1))

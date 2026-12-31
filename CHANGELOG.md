@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- **`researchforge health --deep` lists what's new: deprecations and papers.** This
+  finishes the deep tier, which already had flaky tests, performance against the
+  baseline and new major versions of dependencies.
+  - **Deprecations:** the tests run once more with deprecation warnings shown
+    (`DeprecationWarning`, `PendingDeprecationWarning`, `FutureWarning`). A deprecated
+    API the repo's own code calls is a finding and a task, because it breaks when the
+    dependency removes it. A warning raised inside a dependency is listed for
+    information only.
+  - **Papers:** new arXiv papers on the repo's topic since the last look (30 days the
+    first time), at most 5, as titles and links to read. They're never scored and
+    never become tasks. The topic comes from `papers:` in `.researchforge/health.yaml`,
+    else the package keywords, the contract's objective or the package description.
+    The summary names the search words and where they came from. A paper is kept only
+    when its title or abstract has every search word, because arXiv's own match is
+    loose. It uses arXiv's free API, with no key and no AI.
+
 ## 0.4.82 — Ablation reads parts from the code (2027-01-01)
 
 - **Ablation reads the parts from the code when the hunks can't divide a change.** A

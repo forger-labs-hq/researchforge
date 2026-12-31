@@ -62,11 +62,14 @@ def health_command(
     integrity, the hygiene tools it already configures, and known-vulnerable
     dependencies. No AI; results are cached until the code changes.
 
-    --deep adds the deep tier (roadmap 8.4): every failing test, and every one named with
+    --deep adds the deep tier: every failing test, and every one named with
     --flaky, re-run on its own --reruns times (a test that both passes and fails is
     flaky); and, in a ResearchForge project, HEAD measured three times with the
     contract's benchmark against the stored baseline, a regression counting only beyond
-    the noise. That measurement is never stored as a baseline.
+    the noise. That measurement is never stored as a baseline. It also lists new major
+    versions of dependencies, the deprecated APIs the tests hit (the repo's own calls
+    count; a dependency's are noted), and new arXiv papers on the repo's topic (to read,
+    never scored).
     """
     from researchforge.health import deep as deep_tier
     from researchforge.health import hooks
@@ -81,6 +84,8 @@ def health_command(
     if deep:
         report.checks.append(deep_tier.check_performance(path.resolve()))
         report.checks.append(deep_tier.check_new_majors(path.resolve()))
+        report.checks.append(deep_tier.check_deprecations(path.resolve()))
+        report.checks.append(deep_tier.check_new_papers(path.resolve()))
     proposed = hooks.below_threshold(path.resolve(), report)
     if auto:
         from researchforge.health import auto as auto_mode
