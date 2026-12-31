@@ -231,6 +231,24 @@ def record_plan(base: Path, plan_id: str, plan_file: Path) -> None:
     (out / f"{plan_id}.json").write_text(json.dumps({"plan": plan_id, **meta}, indent=1))
 
 
+def _principle(experiment: str, rows: list[dict[str, Any]]) -> str:
+    """The finding in one line, and only what the measurements support."""
+    carries = [r["part"] for r in rows if r.get("verdict") == "carries the score"]
+    idle = [r["part"] for r in rows if r.get("verdict") in ("within noise", "hurts the score")]
+    if not any(r.get("margin") is not None for r in rows):
+        # Without a noise measurement nothing was judged: "no part carries the score"
+        # would read as a finding (Spooky exp-019's ablation, 1 Jan 2027).
+        return (
+            f"No part of {experiment} could be judged: the noise wasn't measured. "
+            "Measure it (researchforge baseline run --n-runs 3), then report again"
+        )
+    if carries:
+        return f"In {experiment}, the score comes from {', '.join(carries)}" + (
+            f"; {', '.join(idle)} can go without loss" if idle else ""
+        )
+    return f"No single part of {experiment} carries its score beyond the noise"
+
+
 def report(conn: sqlite3.Connection, base: Path, plan_id: str) -> dict[str, Any]:
     """Each part's measured contribution, judged against the noise; written to the
     plan's ablation file."""
@@ -307,14 +325,7 @@ def report(conn: sqlite3.Connection, base: Path, plan_id: str) -> dict[str, Any]
                 "index": i + 1,
             }
         )
-    carries = [r["part"] for r in rows if r.get("verdict") == "carries the score"]
-    idle = [r["part"] for r in rows if r.get("verdict") in ("within noise", "hurts the score")]
-    principle = (
-        f"In {meta['experiment']}, the score comes from {', '.join(carries)}"
-        + (f"; {', '.join(idle)} can go without loss" if idle else "")
-        if carries
-        else f"No single part of {meta['experiment']} carries its score beyond the noise"
-    )
+    principle = _principle(meta["experiment"], rows)
     out = {**meta, "control": control_value, "parts_measured": rows, "principle": principle}
     path.write_text(json.dumps(out, indent=1), encoding="utf-8")
     return out
