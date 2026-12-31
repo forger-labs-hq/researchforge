@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.81 — Wait for private scores, then ask once (2027-01-01)
+
 - **After the deadline, RF waits for the private scores, then asks once.** A
   competition ends three times: the deadline, the private scores (hours to days later
   in a code competition while Kaggle reruns notebooks, weeks to months in a forecasting
