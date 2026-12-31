@@ -208,6 +208,44 @@ guess.to_csv("submission.csv", index=False)
         assert len(_read(out / "submission.csv")) == 50
         assert 0.5 < result["vault"] < 2.0  # constant guesses: near -log(1/3)
 
+    def test_an_older_competitions_zipped_tables_are_vaulted_too(self, tmp_path: Path) -> None:
+        """Spooky's files on Kaggle are train.zip, test.zip and sample_submission.zip."""
+        import pandas as pd
+
+        rng = random.Random(6)
+        comp = tmp_path / "input" / SLUG
+        comp.mkdir(parents=True)
+        authors = ["EAP", "HPL", "MWS"]
+        train = pd.DataFrame(
+            {
+                "id": [f"id{i}" for i in range(600)],
+                "text": ["x" * rng.randint(1, 9) for _ in range(600)],
+                "author": [rng.choice(authors) for _ in range(600)],
+            }
+        )
+        train.to_csv(comp / "train.zip", index=False)
+        test = pd.DataFrame({"id": [f"t{i}" for i in range(50)], "text": "y"})
+        test.to_csv(comp / "test.zip", index=False)
+        sample = test[["id"]].assign(EAP=0.33, HPL=0.33, MWS=0.34)
+        sample.to_csv(comp / "sample_submission.zip", index=False)
+        code = """
+import pandas as pd
+train = pd.read_csv("{comp}/train.zip")
+t = pd.read_csv("{comp}/test.zip")
+print("training rows", len(train))
+guess = pd.DataFrame({{"id": t["id"], "EAP": 0.5, "HPL": 0.25, "MWS": 0.25}})
+guess.to_csv("submission.csv", index=False)
+"""
+        result, done, out = _run(
+            tmp_path,
+            code,
+            metric={"source": "standard", "name": "log_loss", "label": "Multiclass Loss"},
+        )
+        assert done.returncode == 0, done.stderr
+        assert result is not None and result["status"] == "measured", result
+        assert len(_read(out / "submission.csv")) == 50  # the vault rows taken back out
+        assert "training rows 600" not in done.stdout  # the round saw fewer: some are held back
+
     def test_the_test_set_comes_later_in_time_so_the_vault_is_the_latest_rows(
         self, tmp_path: Path
     ) -> None:

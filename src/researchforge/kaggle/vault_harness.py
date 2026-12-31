@@ -44,7 +44,7 @@ from typing import Any
 CFG: dict[str, Any] = {}  # set by vault.wrap()
 LINE = "RF_VAULT "
 INPUT = Path("/kaggle/input")
-TABLES = (".csv", ".parquet")
+TABLES = (".csv", ".parquet", ".zip")  # a .zip holds one CSV (older competitions: Spooky)
 BOOTSTRAP = 200
 
 
@@ -77,7 +77,8 @@ def find_comp_dir(slug: str, root: Path = INPUT) -> Path | None:
 
 
 def _norm(p: Path) -> str:
-    return p.stem.lower().replace("_", "").replace("-", "")
+    stem = p.stem[: -len(".csv")] if p.stem.lower().endswith(".csv") else p.stem  # train.csv.zip
+    return stem.lower().replace("_", "").replace("-", "")
 
 
 def _one(paths: list[Path], name: str) -> Path | None:
@@ -89,6 +90,10 @@ def _one(paths: list[Path], name: str) -> Path | None:
 
 def find_files(comp: Path) -> dict[str, Path] | str:
     tables = sorted(p for p in comp.iterdir() if p.is_file() and p.suffix.lower() in TABLES)
+    # A zipped table counts only when no plain table has its name: a test.zip of images
+    # next to test.csv must not make the test table ambiguous.
+    plain = {_norm(p) for p in tables if p.suffix.lower() != ".zip"}
+    tables = [p for p in tables if p.suffix.lower() != ".zip" or _norm(p) not in plain]
     sample = [p for p in tables if "samplesubmission" in _norm(p)]
     if not sample:
         return "no sample submission file, so the submission's format is unknown"

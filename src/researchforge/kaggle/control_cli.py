@@ -1370,6 +1370,40 @@ def idea_add_cmd(
     typer.echo(f"Added to the pool: {entry['idea']}  ({entry['credit']})")
 
 
+@kaggle_app.command("replay-round")
+def replay_round_cmd(
+    competition: SlugArg,
+    round_num: Annotated[int, typer.Argument(help="The recorded round to replay")],
+    gpu: Annotated[bool, typer.Option("--gpu", help="Run on Kaggle GPU (default: CPU)")] = False,
+    minutes: Annotated[int, typer.Option("--minutes", help="Wait at most this long")] = 120,
+    json_out: JsonOption = False,
+) -> None:
+    """Replay a recorded round of an ENDED competition with the vault (M-E acceptance).
+
+    Runs the round's recorded code again in a private Kaggle notebook, wrapped in the
+    vault, and turns the vault's worst error group into one idea (3.2). Nothing is
+    submitted or offered, and only the vault's line comes back: the notebook's log is
+    read and deleted. The result goes to replays.json; the round's own records stay as
+    they were. Refused while the competition is open: real rounds use execute-round.
+    """
+    import json
+
+    from researchforge.kaggle import replay
+
+    art = _artifacts(competition)
+    slug = OvernightOrchestrator._parse_slug(competition)
+    try:
+        entry = replay.replay(art, slug, round_num, gpu=gpu, minutes=minutes)
+    except ValueError as exc:
+        typer.echo(f"Not replayed: {exc}", err=True)
+        raise typer.Exit(1) from None
+    if json_out:
+        typer.echo(json.dumps(entry, indent=2))
+        return
+    for line in replay.lines(entry):
+        typer.echo(line)
+
+
 @kaggle_app.command("novelty")
 def novelty_cmd(
     competition: SlugArg,
