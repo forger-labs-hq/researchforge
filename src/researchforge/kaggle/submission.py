@@ -727,6 +727,14 @@ def _limit_reached(artifacts_dir: Path) -> str:
 # any send, Kaggle's own list is checked for the round.
 
 LOCK_FILE = "submitting.lock"
+# The network, not Kaggle, failed: DNS, a dropped connection, a timeout. On 30–31 Dec
+# a night without DNS turned five approved rounds into "refused" and closed them.
+_NETWORK = re.compile(
+    r"NameResolutionError|Temporary failure in name resolution|nodename nor servname|"
+    r"Max retries exceeded|ConnectionError|Connection (?:refused|reset|aborted)|"
+    r"RemoteDisconnected|timed out|Network is unreachable|SSLError",
+    re.IGNORECASE,
+)
 LOCK_STALE_SECONDS = 900  # for locks written before 0.4.75, which hold no process id
 _IN_FLIGHT: set[str] = set()  # sends this process has running, by project folder
 
@@ -790,6 +798,10 @@ def on_kaggle(slug: str, round_num: int) -> list[dict[str, str]] | None:
             found = json.loads(line[6:])
             return [x for x in found if isinstance(x, dict)]
         if line.startswith("RF_ERR "):
+            from researchforge.kaggle import rate_limit
+
+            if rate_limit.is_rate_limit(line):
+                rate_limit.hit()
             return None
     return None
 
@@ -856,11 +868,14 @@ def submit_round(artifacts_dir: Path, slug: str, round_num: int, title: str) -> 
         found = on_kaggle(slug, round_num)
         if found:
             return _record_found(artifacts_dir, round_num, found[0])
-        if found is None and interrupted:
+        if found is None:
+            # Never send without seeing Kaggle's list: after an interrupted send the round
+            # may already be there (S6E12 R66, 30 Dec), and a dead network fails the send
+            # anyway. It waits and is tried again at the next check.
+            why = "an earlier send was interrupted, and " if interrupted else ""
             raise SubmitWait(
-                f"an earlier send of a submission was interrupted, and Kaggle's list couldn't "
-                f"be read to see whether R{round_num} went through; it won't be sent again "
-                "until the list can be checked"
+                f"{why}Kaggle's submission list couldn't be read to check whether "
+                f"R{round_num} is already there; it isn't sent until it can be"
             )
         limit = _limit_reached(artifacts_dir)
         if limit:
@@ -935,7 +950,9 @@ def _send(cmd: list[str], slug: str) -> tuple[int, str]:
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600, check=False)
     except (OSError, subprocess.TimeoutExpired) as exc:
-        raise ValueError(f"kaggle submit did not run: {exc}") from None
+        raise SubmitWait(
+            f"kaggle submit did not run ({exc}); tried again at the next check"
+        ) from None
     return proc.returncode, (proc.stdout + proc.stderr).strip()
 
 
@@ -950,6 +967,11 @@ def _submit(artifacts_dir: Path, slug: str, round_num: int, title: str) -> str:
         said = _OUTDATED_CLI.sub("", reply).strip()
         from researchforge.kaggle import rate_limit
 
+        if _NETWORK.search(said):
+            raise SubmitWait(
+                f"Kaggle couldn't be reached ({_NETWORK.search(said).group(0)}); "  # type: ignore[union-attr]
+                f"R{round_num} is tried again at the next check"
+            )
         if rate_limit.is_rate_limit(said):
             wait = rate_limit.hit()
             raise SubmitWait(
