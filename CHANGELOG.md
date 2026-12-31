@@ -2,6 +2,34 @@
 
 ## Unreleased
 
+## 0.4.80 — Replay an ended competition's round with the vault (2026-12-31)
+
+- **`researchforge kaggle replay-round <competition> <round>`: measure an ended
+  competition's recorded round again (M-E acceptance, route A).** Features built after a
+  competition ended (the vault's error groups, 3.2) can now be measured on its real
+  rounds. The round's recorded code runs again in a private Kaggle notebook, wrapped in
+  the vault, and the vault's worst error group becomes one idea. Kaggle CPU by default;
+  `--gpu` keeps the round's recorded GPU machine. `--collect <ref>` picks up a replay
+  notebook already pushed (after a timeout or a sleep).
+  - Ended competitions only. An open one is refused: real rounds use `execute-round`,
+    whose "ended" guard is unchanged.
+  - Nothing is submitted, offered or queued. Only the notebook's log is downloaded, read
+    for the vault's line (scores and group sizes, no rows) and deleted, so no
+    competition data stays on this machine.
+  - The result goes to `replays.json`; the round's own records, the idea pool and the
+    round outputs stay as they were. It is an idea from the vault's errors, not a
+    score claim.
+- **The vault reads zipped tables.** Older competitions on Kaggle (Spooky) ship
+  `train.zip`, `test.zip` and `sample_submission.zip`, so the vault said "the training
+  data isn't one table". A zip holding one CSV now counts as a table, unless a plain
+  table has its name (a `test.zip` of images next to `test.csv` changes nothing).
+- **A competition's metric is found when its notebook has another name.** Enveda's
+  metric is listed as "CASMI: Mean Average Precision"; Kaggle's scoring notebook is
+  `metric/casmi-mean-reciprocal-rank` (one correct structure per molecule, so the two
+  are the same number). When the exact name has no notebook, the vault takes the one
+  metric notebook named for the competition's prefix ("CASMI"), only if there is
+  exactly one.
+
 ## 0.4.79 — A send recorded from Kaggle counts on Kaggle's day (2026-12-31)
 
 - **A send recorded from Kaggle's list counts on the day Kaggle took it.** 0.4.78
