@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.79 — A send recorded from Kaggle counts on Kaggle's day (2026-12-31)
+
 - **A send recorded from Kaggle's list counts on the day Kaggle took it.** 0.4.78
   recorded R66 as sent on 31 Dec, from Kaggle's list; Kaggle had taken it on 30 Dec.
   Today's count used the day of the record, so after R58, R64, R56 and R48 it said all
