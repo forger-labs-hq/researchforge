@@ -22,6 +22,12 @@
   `train.zip`, `test.zip` and `sample_submission.zip`, so the vault said "the training
   data isn't one table". A zip holding one CSV now counts as a table, unless a plain
   table has its name (a `test.zip` of images next to `test.csv` changes nothing).
+- **A competition's metric is found when its notebook has another name.** Enveda's
+  metric is listed as "CASMI: Mean Average Precision"; Kaggle's scoring notebook is
+  `metric/casmi-mean-reciprocal-rank` (one correct structure per molecule, so the two
+  are the same number). When the exact name has no notebook, the vault takes the one
+  metric notebook named for the competition's prefix ("CASMI"), only if there is
+  exactly one.
 
 ## 0.4.79 — A send recorded from Kaggle counts on Kaggle's day (2026-12-31)
 

@@ -136,15 +136,12 @@ def standard_key(name: str) -> str:
     return ""
 
 
-def kaggle_metric_code(name: str) -> str:
-    """Kaggle's own scoring code for a metric name: code only, never data."""
-    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
-    if not slug:
-        return ""
+def _pull_metric(ref: str) -> str:
+    """The scoring code of one Kaggle metric notebook ("metric/<slug>"), or ""."""
     with tempfile.TemporaryDirectory() as tmp:
         try:
             subprocess.run(
-                ["kaggle", "kernels", "pull", f"metric/{slug}", "-p", tmp],
+                ["kaggle", "kernels", "pull", ref, "-p", tmp],
                 capture_output=True,
                 text=True,
                 timeout=60,
@@ -157,6 +154,49 @@ def kaggle_metric_code(name: str) -> str:
             if re.search(r"^def score\(", code, re.MULTILINE):
                 return code
     return ""
+
+
+def _metric_by_prefix(name: str) -> str:
+    """The one Kaggle metric notebook named for the competition ("CASMI: ..."), or "".
+
+    A competition's own metric can keep a name its notebook no longer has: Enveda's is
+    "CASMI: Mean Average Precision", and its notebook is metric/casmi-mean-reciprocal-rank
+    (one correct answer per row, so the two are the same number). Taken only when exactly
+    one metric notebook has the prefix.
+    """
+    prefix = name.split(":", 1)[0].strip() if ":" in name else ""
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 ._-]{1,40}", prefix):
+        return ""
+    try:
+        listed = subprocess.run(
+            ["kaggle", "kernels", "list", "--user", "metric", "--search", prefix, "--csv"],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    want = re.sub(r"[^a-z0-9]+", "-", prefix.lower()).strip("-") + "-"
+    refs = sorted(
+        {
+            line.split(",", 1)[0].strip()
+            for line in listed.stdout.splitlines()
+            if line.lower().startswith(f"metric/{want}")
+        }
+    )
+    if len(refs) != 1:
+        return ""
+    code = _pull_metric(refs[0])
+    return f"# Kaggle metric notebook {refs[0]}\n{code}" if code else ""
+
+
+def kaggle_metric_code(name: str) -> str:
+    """Kaggle's own scoring code for a metric name: code only, never data."""
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+    if not slug:
+        return ""
+    return _pull_metric(f"metric/{slug}") or _metric_by_prefix(name)
 
 
 def _notebook_code(path: Path) -> str:

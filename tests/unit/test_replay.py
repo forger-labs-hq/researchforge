@@ -142,3 +142,33 @@ def test_zipped_tables_are_found_but_never_shadow_plain_ones(tmp_path: Path) -> 
         (new / name).write_text("id\na\n")
     found = vault_harness.find_files(new)
     assert isinstance(found, dict) and found["test"].name == "test.csv"
+
+
+def test_a_renamed_competition_metric_is_found_by_its_prefix(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Enveda: Kaggle lists "CASMI: Mean Average Precision"; the notebook is
+    metric/casmi-mean-reciprocal-rank. Taken only when exactly one notebook matches."""
+    import subprocess
+
+    calls: list[list[str]] = []
+    listing = {"out": "ref,title\nmetric/casmi-mean-reciprocal-rank,CASMI: Mean Reciprocal Rank\n"}
+
+    def run(cmd: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
+        calls.append(cmd)
+        if cmd[2] == "pull" and cmd[3] == "metric/casmi-mean-reciprocal-rank":
+            (Path(cmd[5]) / "m.py").write_text("def score(sol, sub, row_id):\n    return 1\n")
+        out = listing["out"] if cmd[2] == "list" else ""
+        return subprocess.CompletedProcess(cmd, 0, out, "")
+
+    monkeypatch.setattr(vault.subprocess, "run", run)
+    code = vault.kaggle_metric_code("CASMI: Mean Average Precision")
+    assert code.startswith("# Kaggle metric notebook metric/casmi-mean-reciprocal-rank\n")
+    assert "def score(" in code
+    assert [c[3] for c in calls if c[2] == "pull"] == [
+        "metric/casmi-mean-average-precision",
+        "metric/casmi-mean-reciprocal-rank",
+    ]
+    listing["out"] += "metric/casmi-top-1,CASMI: Top 1\n"  # two candidates: take neither
+    assert vault.kaggle_metric_code("CASMI: Mean Average Precision") == ""
+    assert vault.kaggle_metric_code("Mean Average Precision") == ""  # no prefix to go on
