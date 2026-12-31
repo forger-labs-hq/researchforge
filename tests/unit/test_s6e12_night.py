@@ -39,6 +39,7 @@ class Kaggle:
     def __init__(self, art: Path) -> None:
         self.art = art
         self.dns = True
+        self.send_dns = True  # DNS can also drop between the list check and the send
         self.list_429 = False
         self.rows: list[dict[str, str]] = []
         self.sent: list[int] = []
@@ -69,7 +70,7 @@ class Kaggle:
         return [r for r in self.rows if r["description"].startswith(f"RF R{n}:")]
 
     def send(self, cmd: list[str], slug: str) -> tuple[int, str]:
-        if not self.dns:
+        if not (self.dns and self.send_dns):
             return 1, DNS
         n = int(cmd[-1])
         assert n not in self.sent, f"R{n} sent twice"
@@ -145,6 +146,14 @@ def test_the_night_of_30_december(night: tuple[Path, Kaggle]) -> None:
     # One at a time: the head waits on Kaggle's list; none is refused, every yes stands.
     assert "couldn't be read" in queued[0].wait
     assert all(i.state == "queued" for i in queued)
+
+    # DNS drops between the list check and the send: a wait again, not a refusal.
+    kaggle.dns, kaggle.send_dns = True, False
+    _drain(art, 2)
+    head = submit_queue.pending(art)[0]
+    assert kaggle.sent == [] and "Kaggle couldn't be reached" in head.wait
+    assert all(i.state == "queued" for i in submit_queue.pending(art))
+    kaggle.send_dns = True
 
     # 3. The network is back but Kaggle's list answers 429: still nothing is sent.
     kaggle.dns, kaggle.list_429 = True, True
