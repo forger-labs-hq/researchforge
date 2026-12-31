@@ -422,6 +422,13 @@ def ablate_command(
     typer.echo(f"Plan {plan.plan_id}: {experiment_id} as a control, then without each of:")
     for i, label in enumerate(labels, start=1):
         typer.echo(f"  {i}. {label}")
+    import json
+
+    left_out = json.loads(plan_file.with_suffix(".json").read_text()).get("left_out") or []
+    if left_out:
+        typer.echo("Left out (they can't be switched off on their own):")
+        for why in left_out:
+            typer.echo(f"  - {why}")
     typer.echo(
         f"Next: researchforge experiment approve {plan.plan_id}, run it, then "
         f"researchforge experiment ablation {plan.plan_id}"
