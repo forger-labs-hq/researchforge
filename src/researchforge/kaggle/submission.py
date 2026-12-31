@@ -641,6 +641,28 @@ def _log_entries(artifacts_dir: Path) -> list[dict[str, Any]]:
     return out
 
 
+RECONCILED = "reconciled from Kaggle's submission list"
+_KAGGLE_DATE = re.compile(r"\((\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2})")
+
+
+def _kaggle_time(entry: dict[str, Any]) -> datetime | None:
+    """When Kaggle took a submission that was recorded from its list (UTC), else None.
+
+    Kaggle's list gives UTC times. Older records keep the time only in the reply.
+    """
+    if entry.get("command") != [RECONCILED]:
+        return None
+    raw = entry.get("kaggle_at")
+    if not raw:
+        m = _KAGGLE_DATE.search(str(entry.get("reply") or ""))
+        raw = m.group(1) if m else None
+    try:
+        when = datetime.fromisoformat(str(raw).replace(" ", "T"))
+    except ValueError:
+        return None
+    return when.replace(tzinfo=UTC) if when.tzinfo is None else when.astimezone(UTC)
+
+
 def daily_allowance(artifacts_dir: Path) -> dict[str, Any] | None:
     """Submissions left today on Kaggle, whose day ends at 00:00 UTC.
 
@@ -657,6 +679,13 @@ def daily_allowance(artifacts_dir: Path) -> dict[str, Any] | None:
     max_daily = snap.get("max_daily") if isinstance(snap.get("max_daily"), int) else None
     ours: list[dict[str, Any]] = []  # today's, newest first
     for entry in reversed(_log_entries(artifacts_dir)):
+        kaggle_at = _kaggle_time(entry)
+        if kaggle_at is not None:
+            # Recorded from Kaggle's list: it counts on the day Kaggle took it, which
+            # may be before the day it was written down (0.4.79).
+            if kaggle_at.date() == now.date():
+                ours.append(entry)
+            continue
         try:
             at = datetime.fromisoformat(str(entry["at"])).astimezone(UTC)
         except (KeyError, ValueError):
@@ -814,9 +843,10 @@ def _record_found(artifacts_dir: Path, round_num: int, found: dict[str, str]) ->
     entry = {
         "at": datetime.now().isoformat(timespec="seconds"),
         "round": round_num,
-        "command": ["reconciled from Kaggle's submission list"],
+        "command": [RECONCILED],
         "reply": reply,
         "kaggle_ref": found.get("ref"),
+        "kaggle_at": found.get("date"),
     }
     with (artifacts_dir / LOG_FILE).open("a", encoding="utf-8") as fh:
         fh.write(json.dumps(entry) + "\n")

@@ -1045,3 +1045,33 @@ def test_a_finished_round_whose_output_cannot_be_downloaded_stays_pending(
             "SELECT rejected_reason FROM experiments WHERE round_num = 2"
         ).fetchone()[0]
     assert classify_outcome(False, reason) == "infrastructure"
+
+
+def test_a_send_recorded_from_kaggle_counts_on_the_day_kaggle_took_it(tmp_path: Path) -> None:
+    """S6E12, 31 Dec: R66 went to Kaggle on the 30th but was written down on the 31st.
+    It must not use up one of the 31st's five; a reconciled send from today still does."""
+    from datetime import UTC, datetime, timedelta
+
+    d = _project(tmp_path)
+    (d / "submissions.json").write_text(json.dumps({"max_daily": 5, "submissions": []}))
+    now = datetime.now().isoformat(timespec="seconds")
+    yesterday = (datetime.now(UTC) - timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S.%f")
+    today = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S.%f")
+    old_style = {  # 0.4.78's record: Kaggle's time only in the reply
+        "at": now,
+        "round": 66,
+        "command": [submission.RECONCILED],
+        "reply": f"Already on Kaggle as 60720635 ({yesterday}): recorded, not sent again",
+        "kaggle_ref": "60720635",
+    }
+    with (d / submission.LOG_FILE).open("w") as fh:
+        fh.write(json.dumps(old_style) + "\n")
+        for n in (58, 64, 56, 48):
+            fh.write(json.dumps({"at": now, "round": n, "reply": ""}) + "\n")
+    left = submission.daily_allowance(d)
+    assert left is not None and left["remaining"] == 1
+    assert submission._limit_reached(d) == ""
+
+    with (d / submission.LOG_FILE).open("a") as fh:
+        fh.write(json.dumps({**old_style, "round": 41, "reply": "", "kaggle_at": today}) + "\n")
+    assert submission.daily_allowance(d)["remaining"] == 0  # type: ignore[index]
