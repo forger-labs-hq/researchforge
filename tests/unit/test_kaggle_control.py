@@ -411,7 +411,13 @@ class TestEndedCompetition:
 
         _deadline(overnight, (datetime.now(UTC) - timedelta(days=1)).isoformat())
         for sensor in control.ENDED_STOPS:
-            assert "the competition ended" in control.stopped_by_end(overnight, sensor)
+            if sensor != "submission_status_sensor":
+                assert "the competition ended" in control.stopped_by_end(overnight, sensor)
+        # Waiting for the private scores: one look at Kaggle's list a day, no more.
+        assert control.stopped_by_end(overnight, "submission_status_sensor") == ""
+        assert "the competition ended" in control.stopped_by_end(
+            overnight, "submission_status_sensor"
+        )
         assert "morning_briefing_sensor" in control.ENDED_STOPS  # no daily "0 experiments"
         assert control.stopped_by_end(overnight, "experiment_heartbeat_sensor") == ""
         (overnight / "submissions.json").write_text(
@@ -464,7 +470,13 @@ class TestAfterTheEndNothingLooksActive:
         (overnight / "submissions.json").unlink()
         (overnight / "close_report.json").unlink()
         _deadline(overnight, (datetime.now(UTC) - timedelta(days=4)).isoformat())
-        assert "nothing has been left to score" in control.watcher_done(overnight)
+        # 0.4.81: no private scores yet, so it keeps its once-a-day look (30 days).
+        assert control.watcher_done(overnight) == ""
+        _deadline(overnight, (datetime.now(UTC) - timedelta(days=31)).isoformat())
+        from researchforge.kaggle import ending
+
+        assert "gave up waiting" in ending.apply(overnight)
+        assert "no private scores after 30 days" in control.watcher_done(overnight)
 
     def test_retiring_records_why_and_removes_the_service(
         self, overnight: Path, monkeypatch: pytest.MonkeyPatch

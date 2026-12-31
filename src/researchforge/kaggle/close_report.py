@@ -550,7 +550,11 @@ def render_lessons(rep: Report) -> str:
 
 def write(artifacts_dir: Path, rep: Report) -> None:
     (artifacts_dir / REPORT_MD).write_text(render_md(rep), encoding="utf-8")
-    (artifacts_dir / LESSONS_FILE).write_text(render_lessons(rep), encoding="utf-8")
+    from researchforge.lessons import proposed
+
+    # Lessons the person already kept or dropped don't come back on a rewrite.
+    text = proposed.without_decided(artifacts_dir, render_lessons(rep))
+    (artifacts_dir / LESSONS_FILE).write_text(text, encoding="utf-8")
     atomic_write_json(artifacts_dir / REPORT_JSON, asdict(rep))
     # One experience row per finished round, private scores included (roadmap 5.7).
     try:
@@ -583,12 +587,27 @@ def apply(artifacts_dir: Path) -> str:
         return ""
     write(artifacts_dir, rep)
     if not old:
+        # One notification with everything: the report, its lessons and the replay offer.
+        from researchforge.kaggle import ending
+        from researchforge.lessons import proposed
+
+        offered = ending.offer(artifacts_dir, rep)
+        n = len(proposed.pending(artifacts_dir))
+        lessons = (
+            f" {n} proposed lesson(s) wait for you to keep or drop: researchforge lessons "
+            f"proposed {artifacts_dir.parent}."
+            if n
+            else ""
+        )
+        ask = " A one-time replay offer is on the dashboard." if offered else ""
         control.notify(
             artifacts_dir,
             "briefing",
             (
-                f"{rep.slug} has closed: the close report is in the project folder "
-                f"({REPORT_MD}). " + (rep.headline[0] if rep.headline else "")
-            )[:300],
+                f"{rep.slug}'s private scores are out: the close report is in the project "
+                f"folder ({REPORT_MD}). " + (rep.headline[0] if rep.headline else "")
+            )[:300]
+            + lessons
+            + ask,
         )
     return f"close report written ({len(subs)} private scores)"

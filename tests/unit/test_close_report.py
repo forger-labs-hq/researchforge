@@ -221,7 +221,7 @@ class TestWhenItRuns:
         d = _enveda(tmp_path)
         assert "close report written (14 private scores)" in close_report.apply(d)
         assert (d / close_report.REPORT_MD).is_file()
-        assert len(alerts) == 1 and "has closed" in alerts[0]
+        assert len(alerts) == 1 and "private scores are out" in alerts[0]
         assert close_report.apply(d) == ""  # nothing new: not rewritten, no second alert
         assert len(alerts) == 1
 

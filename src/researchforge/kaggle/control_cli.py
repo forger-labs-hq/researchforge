@@ -1354,7 +1354,7 @@ def idea_add_cmd(
         str, typer.Option("--source", help="web, writeup, github, forum, docs, blog or qa")
     ] = "web",
 ) -> None:
-    """Add an idea found on the web to the pool, with its URL and author (roadmap 3.4).
+    """Add an idea found on the web to the pool, with its URL and author.
 
     A replay of a closed competition refuses sources dated after its cutoff.
     """
@@ -1370,6 +1370,63 @@ def idea_add_cmd(
     typer.echo(f"Added to the pool: {entry['idea']}  ({entry['credit']})")
 
 
+@kaggle_app.command("replay-offer")
+def replay_offer_cmd(
+    competition: SlugArg,
+    run: Annotated[
+        bool, typer.Option("--run", help="Run the accepted offer's replays now (one by one)")
+    ] = False,
+    wait_days: Annotated[
+        int,
+        typer.Option("--wait-days", help="Days after the end to wait for private scores"),
+    ] = 0,
+) -> None:
+    """After the end: the wait for private scores, and the one-time replay offer.
+
+    Shows where an ended competition stands: waiting for its private scores (checked
+    once a day), the close report, and the replay offer with its rounds. --wait-days
+    changes how long RF waits (30 by default). --run replays the accepted offer's rounds
+    one at a time, each after any live competition's round; a "yes" starts it on its own.
+    """
+    from researchforge.kaggle import control, ending
+
+    art = _artifacts(competition)
+    if wait_days:
+        ending.set_wait_days(art, wait_days)
+        typer.echo(f"RF waits up to {wait_days} days after the end for private scores.")
+    state = ending._state(art)
+    if run:
+        offer_id = state.get("offer_id")
+        item = next((i for i in control.load_interactions(art) if i.id == offer_id), None)
+        if item is None or item.answer != ending.YES:
+            typer.echo("No accepted replay offer: nothing runs without your yes.", err=True)
+            raise typer.Exit(1)
+        for entry in ending.run_offer(art):
+            typer.echo(f"R{entry['round']}: {entry['status']}")
+        return
+    ended = control.competition_ended(art)
+    if ended is None:
+        typer.echo("The competition hasn't ended.")
+        return
+    typer.echo(f"Ended {ended.astimezone():%d %b %Y %H:%M}.")
+    if (art / "close_report.json").exists():
+        typer.echo("Private scores are out: the close report is written.")
+    elif ending.waiting(art):
+        typer.echo(
+            f"Waiting for private scores: checked once a day, up to {ending.wait_days(art)} days."
+        )
+    elif state.get("gave_up_at"):
+        typer.echo(f"No private scores after {ending.wait_days(art)} days: RF stopped checking.")
+    rows = state.get("offer_rounds") or []
+    if rows:
+        offer_id = state.get("offer_id")
+        item = next((i for i in control.load_interactions(art) if i.id == offer_id), None)
+        answer = (item.answer or item.status) if item is not None else "unknown"
+        typer.echo(f"Replay offer ({answer}): " + ", ".join(f"R{r['round']}" for r in rows))
+        for n in state.get("replayed") or []:
+            typer.echo(f"  replayed R{n}")
+
+
 @kaggle_app.command("replay-round")
 def replay_round_cmd(
     competition: SlugArg,
@@ -1382,7 +1439,7 @@ def replay_round_cmd(
     ] = "",
     json_out: JsonOption = False,
 ) -> None:
-    """Replay a recorded round of an ENDED competition with the vault (M-E acceptance).
+    """Replay a recorded round of an ENDED competition with the vault.
 
     Runs the round's recorded code again in a private Kaggle notebook, wrapped in the
     vault, and turns the vault's worst error group into one idea (3.2). Nothing is
@@ -1422,7 +1479,7 @@ def novelty_cmd(
     ] = "",
     credit: Annotated[str, typer.Option("--credit", help="Who the idea came from, if anyone")] = "",
 ) -> None:
-    """Has someone already done this? Check an idea against public notebooks (roadmap 3.3).
+    """Has someone already done this? Check an idea against public notebooks.
 
     A public notebook counts only when the monitor saw it run before the idea (now, or
     the round's start with --replay). Verdicts: public_rerun (runs a notebook's code;
@@ -1472,7 +1529,7 @@ def github_ideas_cmd(
     query: Annotated[str, typer.Argument(help="What to search GitHub issues and PRs for")],
     limit: Annotated[int, typer.Option("--limit")] = 8,
 ) -> None:
-    """Search GitHub issues and pull requests (free API, no key) for ideas (roadmap 3.4).
+    """Search GitHub issues and pull requests (free API, no key) for ideas.
 
     Prints them with URL, author and date; add the useful ones with `idea-add`. In a
     replay only those opened before its cutoff are searched.
@@ -1496,7 +1553,7 @@ def practice_cmd(
     competition: SlugArg,
     as_json: Annotated[bool, typer.Option("--json", help="Print JSON")] = False,
 ) -> None:
-    """Grade the pick rule and the reviewer against the private scores (roadmap 5.4).
+    """Grade the pick rule and the reviewer against the private scores.
 
     For an ended competition whose private scores Kaggle shows: from records only, no
     runs and no submissions.

@@ -390,7 +390,7 @@ def import_command(
 def ablate_command(
     experiment_id: Annotated[str, typer.Argument(help="The measured experiment to explain.")],
 ) -> None:
-    """Why does it work? Plan switching off one part of a winner at a time (roadmap 2.4).
+    """Why does it work? Plan switching off one part of a winner at a time.
 
     Writes and imports an ordinary plan: the winner's whole change as a control, and one
     variant per changed file (or per hunk, for a one-file change) with that part taken
@@ -433,7 +433,7 @@ def ablation_command(
     plan_id: Annotated[str, typer.Argument(help="The ablation plan (from `experiment ablate`).")],
     json_output: JsonOption = False,
 ) -> None:
-    """Which parts of a winner carry its score, judged against the noise (roadmap 2.4)."""
+    """Which parts of a winner carry its score, judged against the noise."""
     import json as _json
 
     from researchforge.experiments.ablation import AblationError, report
