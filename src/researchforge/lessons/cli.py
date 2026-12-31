@@ -89,6 +89,57 @@ def list_cmd(
                 typer.echo(f"    evidence: {' · '.join(bits)[:240]}")
 
 
+@lessons_app.command("proposed")
+def proposed_cmd(
+    project: Annotated[Path, typer.Argument(help="The Kaggle project folder")],
+    keep: Annotated[str, typer.Option("--keep", help="Numbers to keep, e.g. 1,3")] = "",
+    drop: Annotated[str, typer.Option("--drop", help="Numbers to drop, e.g. 2")] = "",
+    keep_all: Annotated[bool, typer.Option("--keep-all", help="Keep every one")] = False,
+) -> None:
+    """A finished project's proposed lessons: keep (file in the ledger) or drop each one.
+
+    Nothing reaches the ledger without this. A kept lesson stays "proposed" there
+    (advice from one project) until outcomes confirm it; a dropped one never returns.
+    """
+    from researchforge.lessons import proposed
+
+    art = (
+        project
+        if project.name.startswith(".overnight_")
+        else next(iter(sorted(project.glob(".overnight_*"))), None)
+    )
+    if art is None:
+        typer.echo(f"No Kaggle project in {project}.", err=True)
+        raise typer.Exit(1)
+    waiting = proposed.pending(art)
+
+    def nums(text: str) -> list[int]:
+        try:
+            return [int(x) for x in text.replace(" ", "").split(",") if x]
+        except ValueError:
+            typer.echo(f"Not numbers: {text!r}", err=True)
+            raise typer.Exit(1) from None
+
+    picks = [x["n"] for x in waiting] if keep_all else nums(keep)
+    if picks or drop:
+        try:
+            said = proposed.decide(art, picks, nums(drop))
+        except ValueError as exc:
+            typer.echo(f"Nothing changed: {exc}", err=True)
+            raise typer.Exit(1) from None
+        typer.echo("; ".join(said))
+        waiting = proposed.pending(art)
+    if not waiting:
+        typer.echo("No proposed lessons wait for you.")
+        return
+    for x in waiting:
+        typer.echo(f"{x['n']}. [{x.get('kind')}] {x['claim']}")
+        for e in x.get("evidence") or []:
+            if isinstance(e, dict) and e.get("numbers"):
+                typer.echo(f"     evidence: {str(e['numbers'])[:220]}")
+    typer.echo("Keep with --keep 1,3 (or --keep-all); drop with --drop 2.")
+
+
 @lessons_app.command("show")
 def show_cmd(lesson_id: Annotated[str, typer.Argument(help="L-001")]) -> None:
     """One lesson in full."""

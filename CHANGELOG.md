@@ -2,6 +2,38 @@
 
 ## Unreleased
 
+## 0.4.81 — Wait for private scores, then ask once (2027-01-01)
+
+- **After the deadline, RF waits for the private scores, then asks once.** A
+  competition ends three times: the deadline, the private scores (hours to days later
+  in a code competition while Kaggle reruns notebooks, weeks to months in a forecasting
+  one) and the final ranks. The watcher used to stop 3 days after the deadline, so
+  private scores that came later were never read and the close report was never
+  written.
+  - **At the deadline:** one quiet line. The private scores aren't out yet; RF checks
+    Kaggle once a day for up to 30 days, and nothing else runs.
+    `researchforge kaggle replay-offer <competition> --wait-days N` changes the wait.
+  - **When they land:** one notification with the close report, its proposed lessons
+    and a one-time replay offer naming the exact rounds, minutes and compute.
+  - **If they never come:** after the wait, one last notice, and the same offer without
+    lessons (there is nothing to learn from yet).
+- **The replay offer runs nothing without your yes.** "No", no answer or closing the
+  card means nothing ever runs, and there is no reminder. An AI driver's "yes" is
+  refused: only you can start replays, on the dashboard or in your terminal. A yes
+  covers exactly the rounds listed, each on the Kaggle CPU or GPU it needs (never Colab
+  or paid), one at a time. Each replay waits while a live competition's round is
+  running, so it never takes that round's notebook slot or GPU. It is the one question
+  that stays open after the end; every other one still closes.
+- **`researchforge lessons proposed <project>`: keep or drop each proposed lesson.**
+  The close report and the replays propose lessons; nothing reaches the ledger without
+  this. `--keep 1,3` (or `--keep-all`) files them with the next `L-NNN` id, still
+  "proposed" (advice from one project) until outcomes confirm them; `--drop 2` removes
+  one for good. A close report rewritten when more private scores arrive never brings
+  a decided lesson back. A replay's idea arrives labelled "an idea from the vault, not
+  proven".
+- **Help text no longer shows internal roadmap tags** such as "(roadmap 3.3)" or
+  "(M-E acceptance)".
+
 ## 0.4.80 — Replay an ended competition's round with the vault (2026-12-31)
 
 - **`researchforge kaggle replay-round <competition> <round>`: measure an ended

@@ -530,6 +530,13 @@ def _respond(artifacts_dir: Path, interaction_id: str, answer: str, comment: str
             raise ValueError(f"Pick one of {match.options}{hint}")
     if match.options and answer not in match.options:
         raise ValueError(f"Answer must be one of {match.options}")
+    import os
+
+    from researchforge.kaggle import ending
+
+    replay_yes = match.answer_key == ending.OFFER_KEY and answer == ending.YES
+    if replay_yes and os.environ.get("RESEARCHFORGE_AUTO_RUN") == "1":
+        raise ValueError("only the person can start replays (on the dashboard or in a terminal)")
     # Settings first: if one is refused, the question stays open with the reason.
     match.applied = _apply_actions(artifacts_dir, match, answer)
     match.status = "answered"
@@ -537,6 +544,9 @@ def _respond(artifacts_dir: Path, interaction_id: str, answer: str, comment: str
     match.comment = comment.strip()
     match.answered_at = datetime.now().isoformat(timespec="seconds")
     _save_interactions(artifacts_dir, items)
+    if replay_yes:
+        match.applied = [ending.accepted(artifacts_dir, match)]
+        _save_interactions(artifacts_dir, items)
 
     if match.answer_key and match.kind == "domain_question":
         from researchforge.kaggle.human_questions import UserAnswers
@@ -781,8 +791,12 @@ def withdraw_offers_after_end(artifacts_dir: Path) -> list[str]:
     ended = competition_ended(artifacts_dir)
     if ended is None:
         return []
+    from researchforge.kaggle.ending import OFFER_KEY
+
     closed = []
     for item in open_interactions(artifacts_dir):
+        if item.answer_key == OFFER_KEY:
+            continue  # the one question made for after the end: the replay offer
         why = (
             "so Kaggle takes no more submissions"
             if item.kind == "submission_approval"
@@ -818,6 +832,12 @@ def watcher_done(artifacts_dir: Path) -> str:
     when = f"the competition ended {ended.astimezone():%d %b %Y}"
     if (artifacts_dir / "close_report.json").exists():
         return f"{when} and its close report is written"
+    from researchforge.kaggle import ending
+
+    if ending.waiting(artifacts_dir):
+        return ""  # its private scores may still come: checked once a day (0.4.81)
+    if ending.done(artifacts_dir):
+        return f"{when}; no private scores after {ending.wait_days(artifacts_dir)} days"
     if datetime.now(UTC) - ended >= timedelta(days=SCORING_GRACE_DAYS):
         return f"{when}; nothing has been left to score for {SCORING_GRACE_DAYS} days"
     return ""
@@ -883,6 +903,11 @@ def stopped_by_end(artifacts_dir: Path, sensor: str) -> str:
     ended = competition_ended(artifacts_dir)
     if ended is None:
         return ""
+    if sensor == "submission_status_sensor":
+        from researchforge.kaggle import ending
+
+        if ending.private_check_due(artifacts_dir):
+            return ""  # waiting for the private scores: one look a day (0.4.81)
     if sensor == "submission_status_sensor" and datetime.now(UTC) - ended < timedelta(
         days=SCORING_GRACE_DAYS
     ):

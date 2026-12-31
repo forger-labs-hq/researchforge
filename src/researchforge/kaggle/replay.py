@@ -47,9 +47,12 @@ def recorded_round(art: Path, round_num: int) -> tuple[str, dict[str, Any]]:
         if db.is_file():
             uri = f"file:{db}?mode=ro"
             with closing(sqlite3.connect(uri, uri=True)) as conn:
-                row = conn.execute(
-                    "SELECT patch_code FROM experiments WHERE round_num = ?", (round_num,)
-                ).fetchone()
+                try:
+                    row = conn.execute(
+                        "SELECT patch_code FROM experiments WHERE round_num = ?", (round_num,)
+                    ).fetchone()
+                except sqlite3.Error:  # an older log without the code
+                    row = None
             code = str(row[0] or "") if row else ""
     if not code.strip():
         raise ValueError(f"R{round_num} has no recorded code to replay")
