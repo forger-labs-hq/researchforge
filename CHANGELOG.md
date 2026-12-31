@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.83 — health --deep: deprecations and papers (2027-01-01)
+
 - **`researchforge health --deep` lists what's new: deprecations and papers.** This
   finishes the deep tier, which already had flaky tests, performance against the
   baseline and new major versions of dependencies.
