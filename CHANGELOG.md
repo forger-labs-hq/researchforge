@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.82 — Ablation reads parts from the code (2027-01-01)
+
 - **Ablation reads the parts from the code when the hunks can't divide a change.** A
   winner that rewrites one file is often one or two hunks: Spooky seed1's exp-019 was
   2, with almost all its new code in the first, so `experiment ablate` could only
