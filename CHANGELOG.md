@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 0.4.79 — A send recorded from Kaggle counts on Kaggle's day (2026-12-31)
+
+- **A send recorded from Kaggle's list counts on the day Kaggle took it.** 0.4.78
+  recorded R66 as sent on 31 Dec, from Kaggle's list; Kaggle had taken it on 30 Dec.
+  Today's count used the day of the record, so after R58, R64, R56 and R48 it said all
+  5 of the 31st's submissions were used, and held R41 although Kaggle listed only 4.
+  Such a record now carries Kaggle's time (older ones read it from the reply), and
+  counts on that day.
+
 ## 0.4.78 — Network failures wait; nothing is sent blind (2026-12-31)
 
 - **A night without DNS no longer closes approved submissions.** On 30–31 Dec this
