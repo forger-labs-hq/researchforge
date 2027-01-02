@@ -82,7 +82,7 @@ def test_a_round_whose_push_is_refused_ends_at_once(
     def no_poll(*args: object, **kwargs: object) -> str:
         raise AssertionError("polled a notebook that was never created")
 
-    monkeypatch.setattr(api, "poll_kernel_until_complete", no_poll)
+    monkeypatch.setattr(api, "wait_for_kernel", no_poll)
     setup = SimpleNamespace(
         selected_gpu=GPUBackend.KAGGLE_GPU,
         artifacts_dir=tmp_path,
