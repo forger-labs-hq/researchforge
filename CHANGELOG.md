@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.85 — Kaggle's queue isn't a run's time (2027-01-02)
+
 - **Time in Kaggle's queue no longer counts against a run's time limit.** Kaggle queues a
   notebook until a machine is free. On a busy GPU day (2 Jan) two notebooks waited 100
   and 190 min before running for about 40 min, and a wait that counted from the push gave
