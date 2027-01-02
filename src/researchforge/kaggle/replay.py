@@ -177,17 +177,19 @@ def collect(
     Also how a replay is picked up later (``--collect REF``): after a timeout, a sleep, or
     a poll that lost its notebook.
     """
-    from researchforge.kaggle.api import poll_kernel_until_complete
+    from researchforge.kaggle.api import wait_for_kernel
 
     why = refusal(art)
     if why:
         raise ValueError(why)
-    started = time.monotonic()
     entry = {**_entry(round_num, gpu), "kernel_ref": ref}
-    status = poll_kernel_until_complete(ref, timeout_seconds=minutes * 60, poll_interval_seconds=60)
-    entry["minutes"] = round((time.monotonic() - started) / 60, 1)
-    if not status.startswith("complete"):
-        entry.update(status="not complete", detail=status[:300])
+    # ``minutes`` is the run's own limit, from when Kaggle starts it; the wait in its
+    # queue before that has its own allowance (api.QUEUE_HOURS) and isn't compute.
+    wait = wait_for_kernel(ref, minutes * 60, poll_interval_seconds=60)
+    entry["minutes"] = wait.ran_minutes
+    entry["queued_minutes"] = wait.queued_minutes
+    if wait.status != "complete":
+        entry.update(status="not complete", detail=wait.why()[:300])
         record(art, entry)
         return entry
     found, detail = _vault_from_log(ref)
@@ -220,7 +222,11 @@ def replay(
             entry = {**_entry(round_num, gpu), "status": "push failed", "detail": str(exc)[:300]}
             record(art, entry)
             return entry
-    print(f"Pushed {ref}; waiting up to {minutes} min (collect later: --collect {ref})", flush=True)
+    print(
+        f"Pushed {ref}; waiting up to {minutes} min once it starts, after any wait in Kaggle's "
+        f"queue (collect later: --collect {ref})",
+        flush=True,
+    )
     return collect(art, round_num, ref, gpu=gpu, minutes=minutes)
 
 

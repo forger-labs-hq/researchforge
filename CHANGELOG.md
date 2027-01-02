@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+## 0.4.85 — Kaggle's queue isn't a run's time (2027-01-02)
+
+- **Time in Kaggle's queue no longer counts against a run's time limit.** Kaggle queues a
+  notebook until a machine is free. On a busy GPU day (2 Jan) two notebooks waited 100
+  and 190 min before running for about 40 min, and a wait that counted from the push gave
+  up on them while they were still queued. The limit now counts from when Kaggle starts
+  the notebook, and the queue has its own allowance.
+  - **`kaggle replay-round`** (and a replay you say yes to): a replay that queued past its
+    limit was recorded "not complete" even though it then finished. Now it waits up to
+    12 h in the queue, then its own minutes. `replays.json` records the run's minutes
+    and the queue's minutes separately, and one that never started says so.
+  - **`kaggle execute-round`:** a queued round is still never lost (the monitor collects it
+    when it finishes), but it said "still running" when it hadn't started. It now waits
+    the round's time limit once the notebook starts, plus the same again for the queue,
+    and says which it was. A round's recorded time is its run, so a replay offer's
+    minutes estimate no longer includes a queue.
+
 ## 0.4.84 — An unjudged ablation says so (2027-01-01)
 
 - **An ablation with no noise measured no longer reads as a finding.** Its one-line

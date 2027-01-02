@@ -64,7 +64,8 @@ def _kaggle(monkeypatch: pytest.MonkeyPatch, log: str) -> dict[str, Any]:
 
     monkeypatch.setattr(api, "get_kaggle_username", lambda: "me")
     monkeypatch.setattr(api, "push_kernel_versioned", push)
-    monkeypatch.setattr(api, "poll_kernel_until_complete", lambda *a, **k: "complete")
+    done = api.KernelWait("complete", 3.0, 21.6, 30, "", started=True)
+    monkeypatch.setattr(api, "wait_for_kernel", lambda *a, **k: done)
     monkeypatch.setattr(api, "fetch_kernel_output", fetch)
     return seen
 
@@ -187,6 +188,9 @@ def test_a_pushed_replay_is_collected_later(
     entry = replay.collect(art, 7, "me/rf-replay-spooky-r7-abc123")
     assert entry["kernel_ref"] == "me/rf-replay-spooky-r7-abc123"
     assert entry["status"] == "vault measured" and entry["idea"] is not None
-    monkeypatch.setattr(api, "poll_kernel_until_complete", lambda *a, **k: "timeout (x)")
+    queued = api.KernelWait("queued", 720.0, 0.0, 720, "queued")
+    monkeypatch.setattr(api, "wait_for_kernel", lambda *a, **k: queued)
     late = replay.collect(art, 7, "me/rf-replay-spooky-r7-abc123", minutes=1)
     assert late["status"] == "not complete" and late["vault"] is None
+    assert "hasn't started on Kaggle after 720 min in its queue" in late["detail"]
+    assert late["minutes"] == 0.0 and late["queued_minutes"] == 720.0

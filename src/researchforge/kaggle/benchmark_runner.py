@@ -627,8 +627,8 @@ class BenchmarkRunner:
             KaggleAPIError,
             build_kernel_metadata,
             get_kaggle_username,
-            poll_kernel_until_complete,
             push_kernel_versioned,
+            wait_for_kernel,
         )
         from researchforge.kaggle.experiment_loop import BenchmarkResult
 
@@ -702,46 +702,46 @@ class BenchmarkRunner:
 
             print(
                 f"  Kernel pushed: {kernel_ref} — polling every 30s (up to {time_budget / 60:.0f} "
-                "min)...",
+                "min once it starts; Kaggle's queue has its own allowance)...",
                 flush=True,
             )
 
-            # Poll until done (up to time_budget).
-            # Bug #19 fix: the status includes the raw output on timeout.
-            final_status = poll_kernel_until_complete(
+            # The round's limit counts from when Kaggle starts the notebook: time in its
+            # queue isn't the round's compute (2 Jan 2027: 100 and 190 min queued, then
+            # about 40 min run). The queue gets the same allowance again, so the round
+            # holds execute_round.lock at most twice its limit.
+            wait = wait_for_kernel(
                 kernel_ref,
-                timeout_seconds=time_budget,
+                time_budget,
+                queue_seconds=time_budget,
                 poll_interval_seconds=30,
             )
-
-            # poll returns "complete", "error", or "timeout (after N polls, last raw: ...)"
-            if final_status.startswith("timeout"):
-                # The kernel keeps running on Kaggle; the monitor collects it when it
+            if not wait.finished:
+                # The kernel keeps going on Kaggle; the monitor collects it when it
                 # finishes (late_rounds), so the round is not lost as a 0.0 failure.
                 return BenchmarkResult(
                     passed=False,
                     metric_value=baseline_score,
                     metric_improved=False,
                     duration_seconds=time.monotonic() - start,
-                    error_message=(
-                        f"still running on Kaggle as {kernel_ref} after "
-                        f"{time_budget / 60:.0f} min; collected when it finishes"
-                    ),
+                    error_message=f"{kernel_ref} {wait.summary()}; collected when it finishes",
                     outputs={
                         "kernel_ref": kernel_ref,
                         "kernel_version": kernel_version,
                         "pending": True,
                     },
                 )
-            if not final_status.startswith("complete"):
+            if wait.status != "complete":
                 return BenchmarkResult(
                     passed=False,
                     metric_value=baseline_score,
                     metric_improved=False,
                     duration_seconds=time.monotonic() - start,
-                    error_message=f"Kernel ended with status: {final_status}",
+                    error_message=f"Kernel ended with status: {wait.status}",
                 )
-        return self.collect_kernel(kernel_ref, kernel_version, time.monotonic() - start)
+        # The round's own time: its run, not the queue before it (replay offers estimate
+        # their compute from this).
+        return self.collect_kernel(kernel_ref, kernel_version, wait.ran_minutes * 60)
 
     def collect_kernel(
         self, kernel_ref: str, kernel_version: int | None, duration: float

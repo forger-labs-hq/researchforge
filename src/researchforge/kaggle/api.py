@@ -416,33 +416,117 @@ def get_kernel_run_status(kernel_ref: str) -> tuple[str, str]:
         return "unknown", "kaggle status command timed out after 15s"
 
 
+_FINISHED = ("complete", "error", "cancelacknowledged")
+# How long a replay may wait in Kaggle's queue before it has started. Queue time isn't
+# compute: on a busy GPU day a notebook can wait hours and then run normally.
+QUEUE_HOURS = 12
+
+
+@dataclass
+class KernelWait:
+    """How a wait for a Kaggle notebook ended.
+
+    ``status`` is Kaggle's last answer: "complete", "error" or "cancelacknowledged" when
+    it finished, otherwise what it was doing when the wait gave up ("queued" when it
+    never started, "running" when it outran its time).
+    """
+
+    status: str
+    queued_minutes: float
+    ran_minutes: float
+    polls: int
+    last_raw: str
+    started: bool = False
+
+    @property
+    def finished(self) -> bool:
+        return self.status in _FINISHED
+
+    def summary(self) -> str:
+        """Why the wait stopped, in a few words."""
+        if self.finished:
+            return self.status
+        if not self.started:
+            return f"hasn't started on Kaggle after {self.queued_minutes:.0f} min in its queue"
+        return (
+            f"still running on Kaggle after {self.ran_minutes:.0f} min "
+            f"(it waited {self.queued_minutes:.0f} min in the queue first)"
+        )
+
+    def why(self) -> str:
+        """The summary with Kaggle's last answer, for a record."""
+        if self.finished:
+            return self.status
+        return f"{self.summary()}; status {self.status}, last raw: {self.last_raw[:200]}"
+
+
+def wait_for_kernel(
+    kernel_ref: str,
+    run_seconds: float,
+    *,
+    queue_seconds: float = QUEUE_HOURS * 3600,
+    poll_interval_seconds: int = 30,
+    clock: Any = None,
+    sleep: Any = None,
+) -> KernelWait:
+    """Wait for a pushed notebook: its time limit counts from when it starts running.
+
+    Kaggle queues a notebook until a machine is free, which on a busy GPU day took 100
+    and 190 min (2 Jan 2027) before runs of about 40 min. Counting that against the run's
+    own limit failed runs that then finished normally. So the wait has two clocks: up to
+    ``queue_seconds`` before Kaggle first says "running" (a just-pushed notebook that
+    answers 404 is still on its way, so it counts as queued), then ``run_seconds`` from
+    there.
+    """
+    clock = clock or time.monotonic
+    sleep = sleep or time.sleep
+    started_at = clock()
+    running_since: float | None = None
+    status, raw, polls = "unknown", "(no polls completed)", 0
+    while True:
+        status, raw = get_kernel_run_status(kernel_ref)
+        polls += 1
+        now = clock()
+        if status == "running" and running_since is None:
+            running_since = now
+        queued_until = running_since if running_since is not None else now
+        wait = KernelWait(
+            status=status,
+            queued_minutes=round((queued_until - started_at) / 60, 1),
+            ran_minutes=round((now - running_since) / 60, 1) if running_since else 0.0,
+            polls=polls,
+            last_raw=raw,
+            started=running_since is not None or status in _FINISHED,
+        )
+        if status in _FINISHED:
+            return wait
+        if running_since is None:
+            left = started_at + queue_seconds - now
+        else:
+            left = running_since + run_seconds - now
+        if left <= 0:
+            return wait
+        sleep(min(poll_interval_seconds, left))
+
+
 def poll_kernel_until_complete(
     kernel_ref: str,
     timeout_seconds: float = 7200,
     poll_interval_seconds: int = 30,
+    queue_seconds: float = QUEUE_HOURS * 3600,
 ) -> str:
-    """Poll kernel status every poll_interval_seconds until done or timed out.
+    """ "complete", "error", "cancelacknowledged", or "timeout (<why>)".
 
-    Returns:
-        Final status string: "complete", "error", or "timeout:<last_raw_output>"
-        The last raw output is embedded in the timeout return value so callers
-        can surface it in error messages instead of discarding it.
+    ``timeout_seconds`` is the run's own limit, counted from when it starts running;
+    time waiting in Kaggle's queue has its own allowance (see :func:`wait_for_kernel`).
     """
-    deadline = time.monotonic() + timeout_seconds
-    last_raw = "(no polls completed)"
-    poll_count = 0
-    while time.monotonic() < deadline:
-        status, raw = get_kernel_run_status(kernel_ref)
-        last_raw = raw
-        poll_count += 1
-        if status in ("complete", "error", "cancelacknowledged"):
-            return status
-        remaining = deadline - time.monotonic()
-        sleep_time = min(poll_interval_seconds, max(0, remaining))
-        if sleep_time <= 0:
-            break
-        time.sleep(sleep_time)
-    return f"timeout (after {poll_count} polls, last raw: {last_raw[:200]})"
+    wait = wait_for_kernel(
+        kernel_ref,
+        timeout_seconds,
+        queue_seconds=queue_seconds,
+        poll_interval_seconds=poll_interval_seconds,
+    )
+    return wait.status if wait.finished else f"timeout ({wait.why()})"
 
 
 def fetch_kernel_output(
